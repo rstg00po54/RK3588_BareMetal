@@ -36,7 +36,7 @@ static uint32_t rd(void *ctx,uintptr_t a){struct mock *m=ctx;m->reads++;uint32_t
     if(a==c+0x94){unsigned mr=(get(m,c+0x84)>>8)&255,rank=(get(m,c+0x80)>>4)&3;
         assert(rank==1||rank==2);
         if(s->stage==P528_CA){assert(mr==12&&rank==1);unsigned d=(get(m,phy+0xa2c)>>6)&31;return d>=8&&d<=14?0x5c:0;}
-        if(s->stage==P528_MR14_CHECK){assert(ch==0&&rank==1&&mr==14);m->checked++;return fail?0x5d:0x40;}
+        if(s->stage==P528_MR14_CHECK){assert(ch==0&&rank==1&&mr==14);m->checked++;return fail?0x40:0x5d;}
         if(mr==8)return rank==2&&m->width?0x50:0x10;
         if(mr==0)return m->width==2?2:0;
         if(rank==2&&!m->dual&&mr==12)return 0;
