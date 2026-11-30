@@ -2,7 +2,7 @@
 function analyze(blob,options={}){
 const B=0xff001000,P=0xff081000,T=0xff082000,R=0xff080000,H=0xff083000,STOP=0xff090000,CTL=0xf7000000,PHY=0xfe0c0000;
 const buf=new Uint8Array(0x100000);buf.set(blob,B-0xff000000);const dv=new DataView(buf.buffer);
-const regs=Array(32).fill(0n), mmio=new Map(), trace=[];let pc=0,steps=0,curpc=0,N=0,Z=0,C=0,V=0,phase="";
+const regs=Array(32).fill(0n), mmio=new Map(), trace=[];let pc=0,steps=0,curpc=0,checkpoints=[],N=0,Z=0,C=0,V=0,phase="";
 const mask=n=>(1n<<BigInt(n))-1n;
 const trunc=(v,n)=>v&mask(n),sign=(v,n)=>BigInt.asIntN(n,BigInt(v));
 const sx=(x,n)=>Number(sign(BigInt(x),n));
@@ -18,6 +18,22 @@ function logical(N,imms,immr,n){const len=31-Math.clz32((N<<6)|((~imms)&63));if(
 function ismm(a){return (a>=CTL&&a<CTL+0x400000&& !options.post50bc)||(a>=PHY&&a<PHY+0x1000)|| (options.post50bc&&((a>=CTL&&a<CTL+0x4000000&&((a-CTL)%0x1000000)<0x400000)||(a>=PHY&&a<PHY+0x40000)||(a>=0xfe000000&&a<0xfe008000)||(a>=0xfd580000&&a<0xfd5a0000)||(a>=0xfd7c0000&&a<0xfd8e0000)))}
 function read(a,n){a=Number(a);if(ismm(a)){if(n!==4||a%4)throw Error("MMIO width");let v=mmio.get(a)||0;if(a===CTL+0x10c84&&phase==="electrical"){if(mmio.get(CTL+0x10c80)!==1)throw Error("commit");v=1;}// Scripted acknowledgements for the same native-test seed. The PC
 // discriminates the initial DFI start and later switch wait; not a PHY model.
+// Main-run synthetic replies. Model the measured single rank per channel.
+// CA windows and mode8 data are scripted; not a physical DDR simulation.
+if(phase==="main"&&a>=CTL&&a<CTL+0x4000000){
+let off=(a-CTL)%0x1000000,base=a-off,ch=(base-CTL)/0x1000000,p=PHY+ch*0x10000;
+if(off===0x10c84)v=1;
+if(off===0x10080)v&=0x7fffffff;
+if(off===0x10090)v=0x10000;
+if(off===0x10514)v=(curpc-B===0x29c0)?0:1;
+if(off===0x10014)v=curpc-B===0x9a34?0:1;
+if(off===0x10094){let mr=(mmio.get(base+0x10084)>>>8)&255,rank=(mmio.get(base+0x10080)>>>4)&3,d=((mmio.get(p+0xa2c)||0)>>>6)&31;
+if(mr===12)v=rank===2?0:(d>=8&&d<=18&&!(d&1)?0x5c:0);
+else if(mr===14)v=0x5d;else if(mr===8)v=0x12;else if(mr===5)v=1;else v=0;
+}
+}
+if(phase==="main"&&a>=PHY&&a<PHY+0x40000){let off=(a-PHY)%0x10000;if(off===0xb4)v=0x5dfc01ff;if(off===0x3cc)v=1;if(off===0xa24&&(v&1))v|=2;if(off>=0x1f0&&off<=0x254)v=off===0x254?0:0x00e000d8;}
+if(phase==="main"&&a>=0xfd800000&&a<0xfd810000&&(a-0xfd800000)%0x4000===0x18)v=0x8000;
 if(phase==="full89dc"&&a>=CTL&&a<CTL+0x4000000){
 let off=(a-CTL)%0x1000000;
 if(off===0x10c84)v=1;
@@ -42,7 +58,15 @@ function call(off,args,label){
 phase=label;trace.length=0;regs.fill(0n);args.forEach((v,j)=>put(j,BigInt(v)));regs[31]=0xff0f0000n;regs[30]=BigInt(STOP);pc=B+off;steps=0;
 while(pc!==STOP){
 if(++steps>(options.post50bc?200000:10000))throw Error("limit "+label+" "+(pc-B).toString(16));
-if(options.full89dc&&(pc===B+0x105fc||pc===B+0x100f4)){pc=Number(regs[30]);continue}
+if(options.mainRun&&phase==="main"&&[0x9e24,0xa8b8,0xaa04,0xaa68,0xab40].includes(pc-B)){
+ const args=regs.slice(0,8).map(x=>x.toString(16));
+ const H0=Number(read(B+0x12610,8)),R0=Number(read(B+0x12618,8));
+ const flags=Array.from({length:7},(_,j)=>Number(read(H0+0xe8+4*j,4)));
+ const geo=Array.from({length:4},(_,ch)=>Array.from({length:12},(_,j)=>Number(read(R0+ch*0x6c+j*4,4))));
+ checkpoints.push({pc:(pc-B).toString(16),steps,args,flags,geo,writes:trace.filter(x=>x[0]==="W").length});
+ if(pc===B+(options.stopAt||0xaa68))break;
+}
+if((options.full89dc||options.mainRun)&&[B+0x105fc,B+0x100f4,B+0x10070].includes(pc)){pc=Number(regs[30]);continue}
 if(pc===B+0xa0c){for(let j=0n;j<regs[2];j++)write(regs[0]+j,regs[1],1);pc=Number(regs[30]);continue}
 curpc=pc;const cur=pc,w=dv.getUint32(pc-0xff000000,true);pc+=4;
 const match=(m,v)=>((w&m)>>>0)===v;
@@ -87,6 +111,11 @@ throw Error("unsupported");
 }catch(e){throw Error(label+" at "+(cur-B).toString(16)+" word "+w.toString(16)+" step "+steps+": "+e.message+" regs "+regs.slice(0,8).map(x=>x.toString(16)).join(","))}
 }
 return {steps,rc:Number(regs[0]),trace:trace.slice()};
+}
+if(options.mainRun){
+ if(!options.post50bc)throw Error("mainRun requires expanded MMIO ranges");
+ try{const v=call(0x992c,[],"main");return {steps:v.steps,checkpoints,stoppedAt:(pc-B).toString(16),reads:v.trace.filter(x=>x[0]==="R").length,writes:v.trace.filter(x=>x[0]==="W").length,last:v.trace.slice(-12)};}
+ catch(e){return {error:String(e),checkpoints,last:trace.slice(-12),pc:(curpc-B).toString(16)};}
 }
 const hex=x=>Number(x).toString(16);
 const setup=()=>{write(H,CTL,8);write(H+8,PHY,8);for(const [o,v] of [[0xe8,0],[0xec,13],[0xf0,1],[0xf4,1],[0xf8,0]])write(H+o,v,4)};
@@ -144,7 +173,7 @@ const diffs=[];for(const [addr,value] of mmio){if(snapshot0.get(addr)!==value)di
 return {baseline,profiles:[c,e,p,c1,e1,p1].map(o=>o.trace.filter(x=>x[0]==='W').map(x=>x.slice(1))),second:{steps:[g.steps,c1.steps,e1.steps,p1.steps],counts:[c1.trace.length,e1.trace.length,p1.trace.length],geom:Array.from({length:15},(_,j)=>Number(read(R+j*4,4))),diffs,controllerWrites:c1.trace.filter(x=>x[0]==="W").map(x=>x.slice(1).map(hex)),phyWrites:p1.trace.filter(x=>x[0]==="W").map(x=>x.slice(1).map(hex))}};
 }
 if(require.main===module){
-const fs=require('fs'),crypto=require('crypto');const blob=fs.readFileSync(process.argv[2]);if(crypto.createHash('sha1').update(blob).digest('hex')!=='26e6d5213061dde0d8cb9aceb322c4706b864365')throw Error('wrong blob');console.log(JSON.stringify(analyze(blob,{post50bc:process.argv.includes('--post50bc')||process.argv.includes('--full89dc'),full89dc:process.argv.includes('--full89dc'),first89dc:process.argv.includes('--first89dc'),trainedDfi:process.argv.includes('--trained-dfi')}),null,2));
+const fs=require('fs'),crypto=require('crypto');const blob=fs.readFileSync(process.argv[2]);if(crypto.createHash('sha1').update(blob).digest('hex')!=='26e6d5213061dde0d8cb9aceb322c4706b864365')throw Error('wrong blob');console.log(JSON.stringify(analyze(blob,{post50bc:process.argv.includes('--post50bc')||process.argv.includes('--full89dc')||process.argv.includes('--main-run'),mainRun:process.argv.includes('--main-run'),full89dc:process.argv.includes('--full89dc'),first89dc:process.argv.includes('--first89dc'),trainedDfi:process.argv.includes('--trained-dfi')}),null,2));
 
 }
 module.exports=analyze;
