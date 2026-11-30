@@ -22,12 +22,14 @@ $(O)/live.o: $(A)/ddr528_second_live.c $(A)/ddr528_bus_snapshot.h FORCE | $(O)
 	$(AARCH64_CC) $(CFLAGS) -Dddr528_live_main=boot_main -Dddr528_live_fatal=boot_fatal -DDDR528_MAP_SMOKE -DDDR528_BUS_DIAG $(LIVE_CPPFLAGS) -c $< -o $@
 $(O)/reference.o: $(A)/ddr528_bus_ref.c $(A)/ddr528_bus_snapshot.h | $(O)
 	$(AARCH64_CC) $(CFLAGS) -c $< -o $@
+$(O)/ref_entry.o: $(A)/ddr528_bus_ref_entry.S | $(O)
+	$(AARCH64_CC) -c $< -o $@
 $(O)/memops.o: $(A)/ddr_memops.c | $(O)
 	$(AARCH64_CC) $(CFLAGS) -c $< -o $@
 $(O)/cold.elf: $(OBJS) boot/sram/link.ld
 	$(AARCH64_LD) --no-undefined -T boot/sram/link.ld -o $@ $(OBJS)
-$(O)/reference.elf: $(O)/entry.o $(O)/reference.o boot/sram/link.ld
-	$(AARCH64_LD) --no-undefined -T boot/sram/link.ld -o $@ $(O)/entry.o $(O)/reference.o
+$(O)/reference.elf: $(O)/ref_entry.o $(O)/reference.o boot/sram/link.ld
+	$(AARCH64_LD) --no-undefined -T boot/sram/link.ld -o $@ $(O)/ref_entry.o $(O)/reference.o
 $(O)/%.bin: $(O)/%.elf
 	$(AARCH64_OBJCOPY) -O binary $< $@
 	python3 -c 'import pathlib; p=pathlib.Path("$@"); b=p.read_bytes(); p.write_bytes(b+bytes((-len(b))%4))'
