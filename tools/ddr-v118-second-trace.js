@@ -135,7 +135,7 @@ return {steps,rc:Number(regs[0]),trace:trace.slice()};
 }
 if(options.mainRun){
  if(!options.post50bc)throw Error("mainRun requires expanded MMIO ranges");
- try{const v=call(0x992c,[],"main");return {calls:options.audit?calls:undefined,dramReads,dramWrites,bases:[...dramBases],rc:v.rc,returned:pc===STOP,steps:v.steps,checkpoints,stoppedAt:(pc-B).toString(16),reads:v.trace.filter(x=>x[0]==="R").length,writes:v.trace.filter(x=>x[0]==="W").length,last:v.trace.slice(-12),allWrites:v.trace.filter(x=>x[0]==="W").map(x=>x.slice(1))};}
+ try{const v=call(0x992c,[],"main");return {handoff:options.handoff?[0x104000,0x1fe000,0x110000].map((address,j)=>({address,bytes:Array.from({length:[320,780,80][j]},(_,k)=>dram.get(address+k)||0)})):undefined,calls:options.audit?calls:undefined,dramReads,dramWrites,bases:[...dramBases],rc:v.rc,returned:pc===STOP,steps:v.steps,checkpoints,stoppedAt:(pc-B).toString(16),reads:v.trace.filter(x=>x[0]==="R").length,writes:v.trace.filter(x=>x[0]==="W").length,last:v.trace.slice(-12),allWrites:v.trace.filter(x=>x[0]==="W").map(x=>x.slice(1))};}
  catch(e){return {dramReads,dramWrites,bases:[...dramBases],error:String(e),checkpoints,last:trace.slice(-12),pc:(curpc-B).toString(16)};}
 }
 if(options.score){
@@ -209,7 +209,7 @@ const diffs=[];for(const [addr,value] of mmio){if(snapshot0.get(addr)!==value)di
 return {baseline,profiles:[c,e,p,c1,e1,p1].map(o=>o.trace.filter(x=>x[0]==='W').map(x=>x.slice(1))),second:{steps:[g.steps,c1.steps,e1.steps,p1.steps],counts:[c1.trace.length,e1.trace.length,p1.trace.length],geom:Array.from({length:15},(_,j)=>Number(read(R+j*4,4))),diffs,controllerWrites:c1.trace.filter(x=>x[0]==="W").map(x=>x.slice(1).map(hex)),phyWrites:p1.trace.filter(x=>x[0]==="W").map(x=>x.slice(1).map(hex))}};
 }
 if(require.main===module){
-const fs=require('fs'),crypto=require('crypto');const blob=fs.readFileSync(process.argv[2]);if(crypto.createHash('sha1').update(blob).digest('hex')!=='26e6d5213061dde0d8cb9aceb322c4706b864365')throw Error('wrong blob');console.log(JSON.stringify(analyze(blob,{post50bc:process.argv.includes('--post50bc')||process.argv.includes('--full89dc')||process.argv.includes('--main-run')||process.argv.includes('--main-528'),mainRun:process.argv.includes('--main-run')||process.argv.includes('--main-528'),main528:process.argv.includes('--main-528'),mainComplete:process.argv.includes('--main-complete'),audit:process.argv.includes('--audit'),scanSamples:process.argv.includes('--scan-samples'),full89dc:process.argv.includes('--full89dc'),first89dc:process.argv.includes('--first89dc'),trainedDfi:process.argv.includes('--trained-dfi')}),null,2));
+const fs=require('fs'),crypto=require('crypto');const blob=fs.readFileSync(process.argv[2]);if(crypto.createHash('sha1').update(blob).digest('hex')!=='26e6d5213061dde0d8cb9aceb322c4706b864365')throw Error('wrong blob');console.log(JSON.stringify(analyze(blob,{post50bc:process.argv.includes('--post50bc')||process.argv.includes('--full89dc')||process.argv.includes('--main-run')||process.argv.includes('--main-528'),mainRun:process.argv.includes('--main-run')||process.argv.includes('--main-528'),main528:process.argv.includes('--main-528'),mainComplete:process.argv.includes('--main-complete'),audit:process.argv.includes('--audit'),handoff:process.argv.includes('--handoff'),scanSamples:process.argv.includes('--scan-samples'),full89dc:process.argv.includes('--full89dc'),first89dc:process.argv.includes('--first89dc'),trainedDfi:process.argv.includes('--trained-dfi')}),null,2));
 
 }
 module.exports=analyze;
