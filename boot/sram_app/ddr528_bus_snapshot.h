@@ -21,7 +21,9 @@ static int bus_snapshot(void){
         0xfd7c0280,0xfd7c0304,0xfd7c0594,
         0xfd8d8110,0xfd8d8118,0xfd8d8120,0xfd8d8154,
         0xfd8d8160,0xfd8d8180,0xfd8d8184,0xfd8d81d8,
-        0xfd59e010,0xfd59800c
+        0xfd59e010,0xfd59800c,
+        /* v1.18 ce24 writes these CRU registers in its late path. */
+        0xfd7c0850,0xfd7c0854,0xfd7c0858,0xfd7c085c,0xfd7c0860,0xfd7c0864
     };
     static const uint32_t ctl[]={
         0x10000,0x10008,0x10010,0x10014,0x10180,0x10184,0x1018c,
@@ -32,16 +34,23 @@ static int bus_snapshot(void){
         0x30004,0x3000c,0x30010,0x30014,0x30018,0x3001c,
         0x30020,0x30024,0x30028,0x3002c,0x30030
     };
-    static const uint32_t phy[]={0,4,8,0x10,0x14,0x50,0xb0,0xb4,0xb8,0xe8,0xec,0x3cc,0x688,0xa2c,0xbf4};
+    static const uint32_t phy[]={0,4,8,0x10,0x14,0x18,0x50,0xb0,0xb4,0xb8,0xe8,0xec,0x3cc,0x580,0x688,0xdc0,0xdc4,0xa2c,0xbf4};
     for(unsigned j=0;j<sizeof(global)/sizeof(global[0]);j++)bus_reg(global[j]);
     for(unsigned j=0;j<8;j++){bus_reg(0xfd586300UL+4*j);bus_reg(0xfd587240UL+4*j);}
+    /* Read-only DDR/DSU region state as defined by upstream TF-A secure.h.
+     * No access-control writes or permission changes. */
+    for(unsigned j=0;j<16;j++){bus_reg(0xfe010000UL+4*j);bus_reg(0xfe030000UL+4*j);}
+    for(unsigned j=0;j<2;j++)bus_reg(0xfe010040UL+4*j);
+    for(unsigned j=0;j<42;j++)bus_reg(0xfe030040UL+4*j);
+    for(unsigned j=0;j<4;j++)bus_reg(0xfe0100f0UL+4*j);
+    bus_reg(0xfe0300f0UL);
     for(unsigned ch=0;ch<4;ch++){
         uintptr_t b=0xf7000000UL+ch*0x1000000UL,p=0xfe0c0000UL+ch*0x10000UL;
         uintptr_t g=(ch<2?0xfd59c000UL:0xfd59d000UL),k=0x30*(ch&1);
         uintptr_t pc=0xfd800000UL+ch*0x4000UL;
         for(unsigned j=0;j<sizeof(ctl)/sizeof(ctl[0]);j++)bus_reg(b+ctl[j]);
         for(unsigned j=0;j<sizeof(phy)/sizeof(phy[0]);j++)bus_reg(p+phy[j]);
-        bus_reg(g+k+4);bus_reg(g+k+0x18);bus_reg(g+k+0x24);bus_reg(g+0x130+4*(ch&1));
+        bus_reg(g+k+4);bus_reg(g+k+0x18);bus_reg(g+k+0x1c);bus_reg(g+k+0x24);bus_reg(g+0x130+4*(ch&1));
         bus_reg(pc);bus_reg(pc+4);bus_reg(pc+0x18);bus_reg(pc+0x20);bus_reg(pc+0x24);
         bus_reg(pc+0x38);bus_reg(pc+0x300);bus_reg(pc+0xa00);
         /* TRM Part2 Table 1-1, DDRSCH registers 0..0x40. */
@@ -54,6 +63,9 @@ static int bus_snapshot(void){
     }
     puts1("[BUS] snapshot complete; read-only DDR probe follows\n");flush();
     int ok=bus_reg(0x02000000UL);
+    /* In-range addresses with different channel-hash address bits. */
+    bus_reg(0x02000020UL);bus_reg(0x02000040UL);bus_reg(0x02000060UL);
+    bus_reg(0x00200000UL);bus_reg(0x10000000UL);
     puts1("[BUS] END\n");flush();return ok;
 }
 #endif
