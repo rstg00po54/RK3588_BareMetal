@@ -1,0 +1,100 @@
+/* Fixed-board experimental DDR bring-up. Default is locked. No flash,
+ * firewall changes, boot handoff, or execution from DDR. */
+#include "../ddr_cold/main528_access.h"
+#include "../ddr_cold/cold528_guard.h"
+extern int probe32(uintptr_t,uint32_t *);
+extern int probe_store32(uintptr_t,uint32_t);
+#define SYS(reg) ({uint64_t x;__asm__ volatile("mrs %0, " #reg:"=r"(x));x;})
+#define UART 0xfeb50000UL
+#define SCRATCH 0x02000000UL
+volatile uint32_t main528_status,main528_reads,main528_writes,main528_value;
+volatile uintptr_t main528_address;
+volatile uint64_t main528_esr,main528_elr,main528_far;
+struct cold528_snapshot main528_snapshot;
+struct main528_result main528_state;
+static struct main528_access policy;
+static const uint8_t tags[780],param[320];
+static void halt(void){for(;;)__asm__ volatile("wfe");}
+/* UART is a separate, pre-existing SRAM-shell debug path; no UART setup. */
+static void tx(char c){uint32_t v;for(unsigned j=0;j<20000;j++){if(!probe32(UART+0x14,&v))return;if(v&0x20){(void)probe_store32(UART,(uint8_t)c);return;}}}
+static void msg(const char*s){while(*s){if(*s=='\n')tx('\r');tx(*s++);}}
+static void hex(uint64_t v){for(int j=60;j>=0;j-=4)tx("0123456789abcdef"[(v>>j)&15]);}
+static void val(const char*s,uint64_t v){msg(s);hex(v);msg("\n");}
+static void stop(uint32_t s){main528_status=s;val("status ",s);val("stage ",main528_state.stage);val("channel ",main528_state.ch);val("address ",main528_address);val("value ",main528_value);val("reads ",main528_reads);val("writes ",main528_writes);halt();}
+void boot_fatal(uint64_t e,uint64_t l,uint64_t f){main528_esr=e;main528_elr=l;main528_far=f;main528_status=0x528f00fe;halt();}
+static int preallowed(uintptr_t a){
+ if(a&3)return 0;
+ if((a>=0xfd58a208UL&&a<=0xfd58a214UL)||a==0xf7010014UL||a==0xfd8d8110UL||a==0xfd7c0280UL||a==0xfd7c0304UL)return 1;
+ for(unsigned ch=0;ch<4;ch++){
+  uintptr_t p=0xfd800000UL+ch*0x4000UL;
+  if(a==p||a==p+4||a==p+0x20||a==p+0x24||a==p+0xa00||a==0xfd7c0000UL+4*(0x294+ch+ch/2)||a==(ch<2?0xfd59c000UL:0xfd59d000UL)+0x130+(ch&1)*4)return 1;
+ }return 0;
+}
+static uint32_t load(uintptr_t a){uint32_t v;main528_address=a;if(!probe32(a,&v))stop(0x528f00fc);main528_value=v;main528_reads++;return v;}
+static void store(uintptr_t a,uint32_t v){main528_address=a;main528_value=v;if(!probe_store32(a,v))stop(0x528f00fb);main528_writes++;}
+static uint32_t pread(void*ctx,uintptr_t a){(void)ctx;if(!preallowed(a)){main528_address=a;stop(0x528f00fd);}return load(a);}
+static uint32_t rd(void*ctx,uintptr_t a){(void)ctx;if(!main528_access_allowed(&policy,a,0)){main528_address=a;stop(0x528f00fd);}return load(a);}
+static void wr(void*ctx,uintptr_t a,uint32_t v){(void)ctx;if(!main528_access_allowed(&policy,a,1)){main528_address=a;main528_value=v;stop(0x528f00fd);}store(a,v);}
+static void delay(void*ctx,unsigned us){(void)ctx;uint64_t t=SYS(CNTPCT_EL0);for(unsigned j=0;j<1000000;j++)if(SYS(CNTPCT_EL0)-t>=24ULL*us)return;stop(0x528f00fa);}
+#ifdef DDR528_COLD_SIGNATURE
+#include DDR528_COLD_SIGNATURE
+static int matches(const struct cold528_snapshot*s){if(s->mode!=expected_cold.mode||s->sel!=expected_cold.sel)return 0;for(unsigned ch=0;ch<4;ch++)if(s->reset[ch]!=expected_cold.reset[ch]||s->phy_reset[ch]!=expected_cold.phy_reset[ch]||s->grf[ch]!=expected_cold.grf[ch])return 0;return 1;}
+#endif
+static int gate(void*ctx,const struct main528_result*r){(void)ctx;if(main528_access_enter(&policy,r->stage,r->ch))return -90;
+ val("stage ",r->stage);val("channel ",r->ch);
+ if(r->stage==MAIN528_WALK){
+#ifndef DDR528_ALLOW_TEMP_WALK
+  return -91;
+#else
+  /* All 64 locations must be readable before any destructive store.
+   * Readability does not prove correct mapping; explicit opt-in required. */
+  for(unsigned ch=0;ch<4;ch++)for(unsigned j=0;j<16;j++)(void)load(((uint64_t)ch<<33)+4*j);
+#endif
+ }
+ return 0;
+}
+static int memwrite(void*ctx,uint64_t a,uint32_t v){(void)ctx;if(!main528_access_walk(&policy,a))return -1;
+#ifdef DDR528_ALLOW_TEMP_WALK
+ store(a,v);return 0;
+#else
+ (void)v;return -1;
+#endif
+}
+static int memread(void*ctx,uint64_t a,uint32_t*v){(void)ctx;if(!v||!main528_access_walk(&policy,a))return -1;
+#ifdef DDR528_ALLOW_TEMP_WALK
+ *v=load(a);return 0;
+#else
+ return -1;
+#endif
+}
+/* This is a DDR diagnostic, not a loader: deliberately omit both payloads. */
+static int publish(void*ctx,uintptr_t a,const uint8_t*p,size_t n){(void)ctx;(void)p;if(policy.slot!=14||!((a==0x1fe000&&n==780)||(a==0x104000&&n==320)))return -1;msg("handoff intentionally skipped\n");return 0;}
+#ifdef DDR528_ALLOW_TEMP_WALK
+static void scratch(void){
+ /* After final map, only the previously used isolated 4KiB scratch.
+  * No security-policy workaround if access aborts. */
+ for(unsigned j=0;j<1024;j++)(void)load(SCRATCH+4*j);
+ for(unsigned k=0;k<3;k++){
+  for(unsigned j=0;j<1024;j++){uint32_t v=(SCRATCH+4*j)^0xa5c39e71U;store(SCRATCH+4*j,k==0?v:k==1?~v:(j&1?0x55555555U:0xaaaaaaaaU));}
+  for(unsigned j=0;j<1024;j++){uint32_t v=(SCRATCH+4*j)^0xa5c39e71U;uint32_t expect=k==0?v:k==1?~v:(j&1?0x55555555U:0xaaaaaaaaU);if(load(SCRATCH+4*j)!=expect){val("expected ",expect);stop(0x528f00f9);}}
+ }
+}
+#endif
+void boot_main(void){main528_status=0x528f0001;
+ if(SYS(CurrentEL)!=12||(SYS(SCTLR_EL3)&0x1005)||SYS(CNTFRQ_EL0)!=24000000){main528_status=0x528f00f8;return;}
+ msg("DDR528 physical candidate; fresh cold boot only\n");
+ const struct cold_io pre={0,pread,0,0};if(cold528_snapshot(&pre,&main528_snapshot))stop(0x528f00f7);
+#ifndef DDR528_COLD_SIGNATURE
+ msg("locked: no reviewed cold signature\n");stop(0x528f00f6);
+#else
+ if(!matches(&main528_snapshot))stop(0x528f00f5);
+#endif
+ delay(0,1);
+ const struct main528_platform p={.mmio={0,rd,wr,delay},.memory={0,memwrite,memread},.gate=gate,.publish=publish,.tags=tags,.param=param};
+ int rc=main528_flow(&p,1000,&main528_state);val("flow rc ",(uint32_t)rc);if(rc){val("probe stage ",main528_state.probe.stage);val("first stage ",main528_state.probe.first.stage);val("second stage ",main528_state.second.stage);val("late stage ",main528_state.late.stage);val("map step ",main528_state.final.map.step);stop(rc==-91?0x528f0002:0x528f00f4);}
+#ifdef DDR528_ALLOW_TEMP_WALK
+ scratch();msg("4KiB scratch PASS (not full RAM validation)\n");stop(0x528f0000);
+#else
+ stop(0x528f00f4);
+#endif
+}
