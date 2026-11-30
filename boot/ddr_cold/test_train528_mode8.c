@@ -36,5 +36,12 @@ int main(int argc,char **argv){(void)argv;struct mock m;struct cold_io i={&m,rd,
     init(&m,0,0,0);r.period=999;assert(cold_train528_mode8(&i,0,4,&r)==-3&&r.period==999&&!m.pulses);
     init(&m,0,0,1);assert(cold_train528_mode8(&i,0,4,&r)==-3&&r.period==999&&!m.pulses);
     init(&m,0,0,256);assert(cold_train528_mode8(&i,4,4,&r)==COLD_BAD_ARG&&!m.pulses);
+    init(&m,0,0,256);
+    assert(cold_train528_mode8_held(&i,0,4,&r)==COLD_BAD_ARG&&!m.pulses);
+    set(&m,m.c+0x280,0xa0000000U);set(&m,m.c+0x208,0x11U);
+    set(&m,m.p+0xb0,0x2082ef7fU);
+    assert(!cold_train528_mode8_held(&i,0,4,&r));
+    assert(get(&m,m.c+0x280)==0x20000000U&&!get(&m,m.c+0x208));
+    assert(!(get(&m,m.p+0xb0)&0x800000U)&&m.pulses==3);
     printf("mode8: %u successful vectors, 5 injected failures, invalid argument PASS\n",cases);
 }
