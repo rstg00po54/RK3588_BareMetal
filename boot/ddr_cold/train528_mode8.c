@@ -7,15 +7,22 @@ static void rmw(const struct cold_io *i,uintptr_t a,uint32_t keep,uint32_t bits)
 static void pulse(const struct cold_io *i,uintptr_t p){
     rmw(i,p+0x50,~0U,0x80000);i->delay_us(i->ctx,1);rmw(i,p+0x50,0xfff7ffff,0);
 }
-int cold_train528_mode8(const struct cold_io *i,unsigned ch,unsigned polls,struct cold_mode8_result *out){
+static int mode8_impl(const struct cold_io *i,unsigned ch,unsigned polls,struct cold_mode8_result *out,unsigned held){
     if(!i||!i->read||!i->write||!i->delay_us||ch>=4||!polls||!out)return COLD_BAD_ARG;
     uintptr_t c=0xf7010000UL+ch*0x1000000UL,p=0xfe0c0000UL+ch*0x10000UL;
     struct cold_mode8_result r={0};
-    int restore=!(rd(i,c+0x280)&0x80000000U);
-    if(restore)rmw(i,c+0x280,~0U,0x80000000);
-    rmw(i,c+0x208,~0U,1);wr(i,c+0x208,rd(i,c+0x208)^16);
-    rmw(i,p+4,0xffbfffff,0);rmw(i,p+0x50,0xefffffff,0);
-    rmw(i,p+0xb0,~0U,0x800000);rmw(i,p+8,0xf80fffff,0x800000);
+    int restore;
+    if(held){
+        if(!(rd(i,c+0x280)&0x80000000U)||rd(i,c+0x208)!=0x11U||
+           !(rd(i,p+0xb0)&0x800000U))return COLD_BAD_ARG;
+        restore=1; /* CA hold only accepts initially cleared ZQ gate. */
+    }else{
+        restore=!(rd(i,c+0x280)&0x80000000U);
+        if(restore)rmw(i,c+0x280,~0U,0x80000000);
+        rmw(i,c+0x208,~0U,1);wr(i,c+0x208,rd(i,c+0x208)^16);
+        rmw(i,p+4,0xffbfffff,0);rmw(i,p+0x50,0xefffffff,0);
+        rmw(i,p+0xb0,~0U,0x800000);rmw(i,p+8,0xf80fffff,0x800000);
+    }
     if(rd(i,p+0xb8)>>30)return COLD_BAD_ARG;
     (void)rd(i,p+4); /* original frequency/bit29 check, constant at 528 */
     rmw(i,p+4,~0U,0x4000000);rmw(i,p+0x14,0xffffffc0,0);rmw(i,p+0x160,0xfffffffd,0);
@@ -56,3 +63,6 @@ int cold_train528_mode8(const struct cold_io *i,unsigned ch,unsigned polls,struc
     rmw(i,c+0x208,0xfffffffe,0);wr(i,c+0x208,rd(i,c+0x208)^16);
     *out=r;return COLD_OK;
 }
+
+int cold_train528_mode8(const struct cold_io *i,unsigned ch,unsigned polls,struct cold_mode8_result *out){return mode8_impl(i,ch,polls,out,0);}
+int cold_train528_mode8_held(const struct cold_io *i,unsigned ch,unsigned polls,struct cold_mode8_result *out){return mode8_impl(i,ch,polls,out,1);}
