@@ -30,5 +30,11 @@ int main(int argc,char **argv){(void)argv;struct mock m;struct cold_io i={&m,rd,
     }
     for(unsigned f=1;f<=5;f++){init(&m,0,10,0x5500,f);r=(struct cold_ca_result){.base=99};assert(cold_train528_ca(&i,0,4,&r)==(f==5?-4:COLD_TIMEOUT));assert(r.base==99);assert(m.commits==(f==5?10:1));}
     init(&m,0,10,0,0);assert(cold_train528_ca(&i,4,4,&r)==COLD_BAD_ARG&&m.commits==0);
+    init(&m,0,10,0x55500,0);
+    assert(!cold_train528_ca_hold(&i,0,4,&r));
+    assert(get(&m,m.c+0x280)==0xa0000000U&&get(&m,m.c+0x208)==0x11U);
+    assert(get(&m,m.p+0xb0)&0x800000U);assert(m.delay==0);
+    init(&m,0,10,0x55500,0);set(&m,m.c+0x208,1);
+    assert(cold_train528_ca_hold(&i,0,4,&r)==COLD_BAD_ARG&&!m.commits);
     printf("CA training: %u success, %u rejected windows, 5 injected failure paths PASS\n",pass,reject);
 }
