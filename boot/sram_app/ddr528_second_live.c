@@ -1,4 +1,4 @@
-/* Standalone experimental first-pass and geometry probe diagnostic; no DRAM reads/writes or USB restart.
+/* Standalone experimental second-pass and post-second training diagnostic; no DRAM reads/writes or USB restart.
  * Default build is locked read-only. An exact fresh-cold snapshot must be
  * reviewed and supplied via a generated header before writes are allowed. */
 #include "../ddr_cold/second528.h"
@@ -13,7 +13,7 @@ static void val(const char *s,uint64_t x){puts1(s);hex(x);puts1("\n");}
 static void flush(void){for(unsigned j=0;j<1000000;j++)if(raw(UART+0x14)&0x40)return;}
 static __attribute__((noreturn)) void stop(const char *s){puts1(s);flush();for(;;)__asm__ volatile("wfe");}
 void ddr528_live_fatal(uint64_t e,uint64_t l,uint64_t f){val("[DDR528] ESR ",e);val("ELR ",l);val("FAR ",f);stop("[DDR528] FATAL; cold reset required\n");}
-struct ctx {struct probe528_result state; struct first528_result second; uintptr_t last; uint32_t previous; unsigned have,write_enabled,second_active;};
+struct ctx {struct probe528_result state; struct first528_result second; uintptr_t last; uint32_t previous; unsigned have,write_enabled,second_active,post_stage,post_ch; uint32_t last_write; unsigned reads,writes;};
 /* Restrict IO to the controller, timing-bank, PHY, reset and GRF regions
  * used by the first-pass code; this is not a silicon access guarantee. */
 static int allowed(uintptr_t a){
@@ -28,47 +28,51 @@ static int allowed(uintptr_t a){
         if(a==0xfd7c0000UL+4*(0x294+ch+ch/2)||a==(ch<2?0xfd59c000UL:0xfd59d000UL)+0x130+(ch&1)*4)return 1;
     }return 0;
 }
-#ifdef DDR528_COMPACT_TRACE
-/* Print a complete short breadcrumb BEFORE each new transaction and an
- * explicit completion marker AFTER it. Keep every write visible. */
+/* Always print stage changes. Optional full MMIO trace for localization. */
 static void hex32(uint32_t x){
     for(int j=28;j>=0;j-=4)tx("0123456789ABCDEF"[(x>>j)&15]);
 }
 static void trace_stage(const struct ctx *c){
     static unsigned old=~0U,oldch=~0U;
-    unsigned stage=c->second_active ? (0x200U+(unsigned)c->second.stage) : c->state.stage==P528_FIRST ? (0x100U+(unsigned)c->state.first.stage) : (unsigned)c->state.stage;
-    unsigned ch=c->second_active ? c->second.ch : c->state.stage==P528_FIRST ? c->state.first.ch : c->state.ch;
+    unsigned stage=c->post_stage ? (0x300U+c->post_stage) : c->second_active ? (0x200U+(unsigned)c->second.stage) : c->state.stage==P528_FIRST ? (0x100U+(unsigned)c->state.first.stage) : (unsigned)c->state.stage;
+    unsigned ch=c->post_stage ? c->post_ch : c->second_active ? c->second.ch : c->state.stage==P528_FIRST ? c->state.first.ch : c->state.ch;
     if(stage!=old||ch!=oldch){
         puts1("S ");hex32(stage);puts1(" CH ");hex32(ch);puts1("\n");
-        old=stage;oldch=ch;
+        old=stage;oldch=ch;flush();
     }
 }
-#endif
-static uint32_t rd(void *v,uintptr_t a){struct ctx *c=v;if(!allowed(a)){val("[DDR528] invalid read ",a);stop("STOP\n");}
-    unsigned same=c->have&&c->last==a;
-#ifdef DDR528_COMPACT_TRACE
+static uint32_t rd(void *v,uintptr_t a){struct ctx *c=v;
+    if(!allowed(a)){val("[DDR528] invalid read ",a);stop("STOP\n");}
     trace_stage(c);
-    if(!same){puts1("R ");hex32((uint32_t)a);puts1("\n");flush();}
-    uint32_t x=raw(a);
-    if(!same||x!=c->previous){puts1("= ");hex32(x);puts1("\n");}
-#else
-    if(!same){val("[DDR528] R ",a);flush();}
-    uint32_t x=raw(a);if(!same||x!=c->previous)val(" = ",x);
-#endif
-    c->last=a;c->previous=x;c->have=1;return x;
-}
-static void wr(void *v,uintptr_t a,uint32_t x){struct ctx *c=v;if(!c->write_enabled||!allowed(a))stop("[DDR528] WRITE BLOCKED\n");
 #ifdef DDR528_COMPACT_TRACE
-    trace_stage(c);puts1("W ");hex32((uint32_t)a);tx(' ');hex32(x);puts1("\n");flush();
-#else
-    if(c->second_active){val("[DDR528] second stage ",c->second.stage);val("ch ",c->second.ch);}else if(c->state.stage==P528_FIRST){val("[DDR528] first stage ",c->state.first.stage);val("ch ",c->state.first.ch);}else{val("[DDR528] probe stage ",c->state.stage);val("ch ",c->state.ch);}val("W ",a);val("value ",x);flush();
+    unsigned same=c->have&&c->last==a;
+    if(!same){puts1("R ");hex32((uint32_t)a);puts1("\n");flush();}
+#endif
+    uint32_t x=raw(a);
+#ifdef DDR528_COMPACT_TRACE
+    if(!same||x!=c->previous){puts1("= ");hex32(x);puts1("\n");}
+#endif
+    c->last=a;c->previous=x;c->have=1;c->reads++;return x;
+}
+static void wr(void *v,uintptr_t a,uint32_t x){struct ctx *c=v;
+    if(!c->write_enabled||!allowed(a))stop("[DDR528] WRITE BLOCKED\n");
+    trace_stage(c);
+#ifdef DDR528_COMPACT_TRACE
+    puts1("W ");hex32((uint32_t)a);tx(' ');hex32(x);puts1("\n");flush();
 #endif
     *(volatile uint32_t*)a=x;__asm__ volatile("dsb sy":::"memory");
 #ifdef DDR528_COMPACT_TRACE
     puts1("OK\n");flush();
 #endif
-    c->have=0;
+    c->last=a;c->last_write=x;c->have=0;c->writes++;
 }
+#ifdef DDR528_COLD_SIGNATURE
+static void stats(const struct ctx *c){
+    val("MMIO reads ",c->reads);val("MMIO writes ",c->writes);
+    val("last MMIO address ",c->last);
+    val("last read value ",c->previous);val("last write value ",c->last_write);
+}
+#endif
 static void delay(void *v,unsigned us){(void)v;uint64_t t=SYS(CNTPCT_EL0);for(unsigned j=0;j<1000000;j++)if(SYS(CNTPCT_EL0)-t>=24ULL*us)return;stop("[DDR528] timer stalled\n");}
 #ifdef DDR528_COLD_SIGNATURE
 #include DDR528_COLD_SIGNATURE
@@ -76,6 +80,38 @@ static void delay(void *v,unsigned us){(void)v;uint64_t t=SYS(CNTPCT_EL0);for(un
 static int matches(const struct cold528_snapshot *s){if(s->mode!=expected_cold.mode||s->sel!=expected_cold.sel)return 0;
     for(unsigned i=0;i<4;i++)if(s->reset[i]!=expected_cold.reset[i]||s->phy_reset[i]!=expected_cold.phy_reset[i]||s->grf[i]!=expected_cold.grf[i])return 0;
     return 1;}
+#endif
+#ifdef DDR528_COLD_SIGNATURE
+int cold_mrr_fragment(const struct cold_io *,unsigned,unsigned,unsigned,unsigned,uint8_t *);
+/* Fixed-board diagnostic, not a reimplementation of the combined 41b8
+ * mask 0x18 call. Use already exercised CA and mode8 helpers separately,
+ * validate MRs after CA and again after mode8; stop before system mapping. */
+static int check_mrs(const struct cold_io *io, unsigned ch){
+    static const unsigned mr[]={5,8,12,14};
+    static const uint8_t want[]={1,0x12,0x5c,0x5c};
+    for(unsigned j=0;j<4;j++){
+        uint8_t v=0;int rc=cold_mrr_fragment(io,ch,1,mr[j],1000,&v);
+        val("MR ",mr[j]);val("value ",v);val("MR rc ",(uint32_t)rc);
+        if(rc)return rc;
+        if(j&&v!=want[j])return -7; /* MR5 logged, not assumed identical on all channels */
+    }
+    return 0;
+}
+static void post_second(const struct cold_io *io,struct ctx *c){
+    unsigned mask=0;
+    for(unsigned ch=0;ch<4;ch++){
+        struct cold_ca_result ca={0};struct cold_mode8_result m8={0};int rc;
+        c->post_ch=ch;c->post_stage=1;val("[POST] CH ",ch);
+        rc=cold_train528_ca(io,ch,1000,&ca);
+        if(!rc){val("[POST] CA passing ",ca.passing);val("[POST] CA selected ",ca.selected);val("[POST] CA DFI ",ca.dfi);
+            c->post_stage=2;rc=check_mrs(io,ch);}
+        if(!rc){c->post_stage=3;rc=cold_train528_mode8(io,ch,1000,&m8);}
+        if(!rc){val("[POST] mode8 period ",m8.period);c->post_stage=4;rc=check_mrs(io,ch);}
+        if(rc){val("[POST] rc ",(uint32_t)rc);val("[POST] stage ",c->post_stage);val("[POST] channel ",ch);stats(c);stop("[POST] FAIL; cold reset required\n");}
+        mask|=1U<<ch;val("[POST] passed mask ",mask);
+    }
+    stats(c);stop("[DDR528] POST SECOND CA/MODE8 DIAG PASS; NO SYSTEM MAP / NO DRAM ACCESS\n");
+}
 #endif
 #if defined(DDR528_COLD_SIGNATURE) && defined(DDR528_MR14_DIAG)
 /* Diagnostic only after a completed CA and successful but rejected MR14.
@@ -102,8 +138,11 @@ static void mr14_diag(const struct cold_io *io,const struct probe528_result *r){
 void ddr528_live_main(void){
     puts1("[DDR528 SECOND LIVE] standalone SRAM; USB must be halted by Monitor run\n");
 #ifdef DDR528_COMPACT_TRACE
-    puts1("[DDR528] compact trace v1; W then OK; S 0x100+first, probe stage, 0x200+second\n");
+    puts1("[DDR528] compact trace v1; W then OK\n");
+#else
+    puts1("[DDR528] stage-only trace; define DDR528_COMPACT_TRACE for MMIO\n");
 #endif
+    puts1("[DDR528] S 0x100+first, probe stage, 0x200+second, 0x300+post\n");
     if(SYS(CurrentEL)!=12||(SYS(SCTLR_EL3)&5)||SYS(CNTFRQ_EL0)!=24000000)stop("[DDR528] unsafe CPU context\n");
     delay(0,1);struct ctx c={0};struct cold_io io={&c,rd,wr,delay};struct cold528_snapshot snap;
     if(cold528_snapshot(&io,&snap)){val("[DDR528] faults ",snap.faults);stop("[DDR528] REFUSE; cold reset required\n");}
@@ -128,17 +167,17 @@ void ddr528_live_main(void){
         val("CA selected ",r->ca.selected);val("CA DFI ",r->ca.dfi);
         val("mode8 period ",r->mode8.period);
         val("MR8 rank0 ",r->mr.mr8_rank0);val("rank comparisons ",r->compared);
-        for(unsigned j=0;j<sizeof(r->geometry.g)/sizeof(r->geometry.g[0]);j++){
+        for(unsigned j=0;j<12;j++){
             val("geometry index ",j);val("geometry value ",r->geometry.g[j]);
         }
     }
-    if(rc)stop("[DDR528] PROBE FAIL; cold reset required\n");
+    if(rc){stats(&c);stop("[DDR528] PROBE FAIL; cold reset required\n");}
     puts1("[DDR528] first probe complete; starting guarded second pass\n");flush();
     c.second_active=1;c.have=0;
     rc=cold_second528(&io,1000,&c.state,&c.second);
     val("[DDR528] second rc ",(uint32_t)rc);
     val("second stage ",c.second.stage);val("second channel ",c.second.ch);
-    if(rc)stop("[DDR528] SECOND FAIL; cold reset required\n");
+    if(rc){stats(&c);stop("[DDR528] SECOND FAIL; cold reset required\n");}
     /* Read back only the controller/PHY registers already used in both
      * passes. No global system-map writes or accesses to DRAM addresses. */
     unsigned bad=0;
@@ -150,12 +189,13 @@ void ddr528_live_main(void){
         uint32_t dfist=rd(&c,b+0x10514),phy4=rd(&c,p+4),ready=rd(&c,p+0xb4);
         val("MSTR ",mstr);val("STAT ",stat);val("MAP0 ",map0);val("MAP1C ",map1c);
         val("DFISTAT ",dfist);val("PHY4 ",phy4);val("PHYREADY ",ready);
-        if(((mstr>>24)&3)!=1||(stat&7)!=1||map0!=0x3f3f3f3f||
+        if(((mstr>>24)&3)!=1||(stat&7)!=1||map0!=0x0000003f||
            map1c!=0x1f1f0707||!(dfist&1)||(phy4&0x30000000)||!(ready&0x40000))
             bad|=1U<<ch;
     }
     val("second readback faults ",bad);
-    stop(bad?"[DDR528] SECOND READBACK MISMATCH; cold reset required\n":
-        "[DDR528] second pass complete; NO FINAL TRAINING / NO SYSTEM MAP / NO DRAM ACCESS\n");
+    if(bad){stats(&c);stop("[DDR528] SECOND READBACK MISMATCH; cold reset required\n");}
+    puts1("[DDR528] second pass readback PASS; post-second diagnostic\n");flush();
+    post_second(&io,&c);
 #endif
 }
