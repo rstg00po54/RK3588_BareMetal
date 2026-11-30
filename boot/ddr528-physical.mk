@@ -2,9 +2,10 @@
 O := out/ddr528-physical
 D := boot/ddr_cold
 A := boot/sram_app
-AARCH64_CC ?= clang --target=aarch64-none-elf
-AARCH64_LD ?= ld.lld
-AARCH64_OBJCOPY ?= llvm-objcopy
+CROSS_COMPILE ?= aarch64-linux-gnu-
+AARCH64_CC ?= $(CROSS_COMPILE)gcc
+AARCH64_LD ?= $(CROSS_COMPILE)ld
+AARCH64_OBJCOPY ?= $(CROSS_COMPILE)objcopy
 NAMES := first528 probe528 second528 second528_plan ctl528 phy528 dfi_fragments freq528 ca_scan train528 train528_mode8 lp4x_geometry post528_50bc post528_recovered post528_scheduler posttrain post528_walk post528_late_channel post528_scan_boundary post528_scan_score post528_scan_sweep map528 post528_finalize post528_late main528_flow main528_access cold528_guard
 OBJS := $(addprefix $(O)/,$(addsuffix .o,$(NAMES))) $(O)/entry.o $(O)/physical.o $(O)/memops.o
 HDR := $(wildcard $(D)/*.h) $(D)/main528_access_table.inc
