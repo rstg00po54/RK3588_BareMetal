@@ -73,6 +73,16 @@ sync_handler:
     cmp x3, x4
     b.ne fatal
 probe_recover:
+    /* Preserve the synchronous data-abort syndrome for the C reporter. */
+    mrs x3, esr_el3
+    adr x4, main528_esr
+    str x3, [x4]
+    mrs x3, elr_el3
+    adr x4, main528_elr
+    str x3, [x4]
+    mrs x3, far_el3
+    adr x4, main528_far
+    str x3, [x4]
     adr x3, probe_fail
     msr elr_el3, x3
     eret
