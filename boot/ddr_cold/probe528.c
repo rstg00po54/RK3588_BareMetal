@@ -16,7 +16,8 @@ int cold_probe528(const struct cold_io *i,unsigned polls,struct probe528_result 
         uintptr_t b=0xf7000000UL+ch*0x1000000UL,c=b+0x10000,p=0xfe0c0000UL+ch*0x10000UL;
         out->stage=P528_CA;TRY(cold_train528_ca(i,ch,polls,&r->ca));
         if(!ch){uint8_t v;out->stage=P528_MR14_CHECK;TRY(cold_mrr_fragment(i,ch,1,14,polls,&v));
-            if(v==0x5d){out->rc=-5;return -5;}}
+            /* v1.18 9fa0..9fbc: CCMP executes only on NE; type8 accepts 0x5d. */
+            if(v!=0x5d){out->rc=-5;return -5;}}
         out->stage=P528_MR14_WRITE;TRY(cold_mrw_fragment(i,ch,3,14,rd(i,b+0x50c)&255,polls));
         out->stage=P528_MODE8;TRY(cold_train528_mode8(i,ch,polls,&r->mode8));
         out->stage=P528_PULSE;rmw(i,p+4,~0U,0x20);rmw(i,p+0x10,~0U,0x200);
