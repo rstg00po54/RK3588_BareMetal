@@ -21,7 +21,7 @@ int cold_probe528(const struct cold_io *i,unsigned polls,struct probe528_result 
         out->stage=P528_MR14_WRITE;TRY(cold_mrw_fragment(i,ch,3,14,rd(i,b+0x50c)&255,polls));
         out->stage=P528_MODE8;TRY(cold_train528_mode8(i,ch,polls,&r->mode8));
         out->stage=P528_PULSE;rmw(i,p+4,~0U,0x20);rmw(i,p+0x10,~0U,0x200);
-        rmw(i,p+0x50,~0U,0x80000);i->delay_us(i->ctx,1);rmw(i,p+0x50,0xfff7ffff,0);rmw(i,p+0x10,0xfffffdff,0);
+        rmw(i,p+0x50,~0U,0x01000000);i->delay_us(i->ctx,1);rmw(i,p+0x50,0xfeffffff,0);rmw(i,p+0x10,0xfffffdff,0);
         out->stage=P528_MR8;TRY(cold_mrr_fragment(i,ch,1,8,polls,&r->mr.mr8_rank0));
         uint32_t saved=rd(i,c+0x180);wr(i,c+0x180,0);
         static const unsigned mrs[]={12,5,14};unsigned same=1;
