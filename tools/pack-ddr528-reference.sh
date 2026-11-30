@@ -7,8 +7,9 @@ o=out/ddr528-bus-diag
 src="$r/bin/rk35/rk3588_ddr_lp4_1848MHz_lp5_2400MHz_v1.18.bin"
 dst="$o/vendor-ddr528.bin"
 test -s "$o/reference.bin"
-printf '%s  %s\n' 8d5e55ebf63d94618b448b79757b1f07733fd076 "$src" | sha1sum -c -
+printf '%s  %s\n' 26e6d5213061dde0d8cb9aceb322c4706b864365 "$src" | sha1sum -c -
 cp "$src" "$dst"
+# SHA1 above is raw file content; Git blob ID is 8d5e55ebf63d94618b448b79757b1f07733fd076.
 # Use only the documented frequency and DFS knobs. Leave other fields blank.
 sed -e 's/^lp4x_freq=.*/lp4x_freq=528/' \
     -e 's/^dfs_disable=.*/dfs_disable=1/' \
@@ -32,5 +33,5 @@ rm -f "$o/vendor-ref528.bin"
 (cd "$r" && ./tools/boot_merger ../../out/ddr528-bus-diag/ref528.ini)
 test -s "$o/vendor-ref528.bin"
 # Confirm the original did not change.
-printf '%s  %s\n' 8d5e55ebf63d94618b448b79757b1f07733fd076 "$src" | sha1sum -c -
+printf '%s  %s\n' 26e6d5213061dde0d8cb9aceb322c4706b864365 "$src" | sha1sum -c -
 echo 'RAM ONLY: db, never flash; verify LPDDR4X 528MHz in UART'
