@@ -23,6 +23,10 @@ static int iabs(int v){return v<0?-v:v;}
 static uint32_t rd(void *ctx,uintptr_t a){struct mock*m=ctx;assert(main528_access_allowed(&m->access,a,0));uint32_t v=get(m,a);
     #ifdef DDR528_TRACE_FULL
     if(m->phase==5){
+#ifdef DDR528_TEST_POWERDOWN
+        if(a>=0xf7000000UL&&a<0xfb000000UL&&(a&0xffffffUL)==0x10014)return 2;
+        if(a>=0xf7000000UL&&a<0xfb000000UL&&(a&0xffffffUL)==0x10180)return 0x210;
+#endif
         /* Separate guarded-finalize model: board readback defaults, not raw
          * command words. The original interpreter omits these semantics. */
         if(a>=0xf7000000UL&&a<0xfb000000UL&&(a&0xffffffUL)==0x30004)return v&0x3fU;
