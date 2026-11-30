@@ -4,6 +4,12 @@
 #include "../ddr_cold/second528.h"
 #include "../ddr_cold/cold528_guard.h"
 #include "../ddr_cold/map528.h"
+#if defined(DDR528_PHY_POST_PULSE_ONLY) && !defined(DDR528_PHY_POST_COMPARE)
+#error Pulse-only comparison requires PHY post comparison
+#endif
+#if defined(DDR528_PHY_POST_COMPARE) && !defined(DDR528_PHY_POST_PULSE_ONLY) && !defined(DDR528_ALLOW_REGRESSED_PHYPOST)
+#error Full PHYPOST regressed on hardware; explicitly select PULSE_ONLY or ALLOW_REGRESSED_PHYPOST
+#endif
 #if defined(DDR528_PHY_POST_COMPARE) && !defined(DDR528_DSU_GRF_COMPARE)
 #error PHY post comparison requires the previous GRF comparison configuration
 #endif
@@ -165,7 +171,11 @@ static void wr(void *v,uintptr_t a,uint32_t x){struct ctx *c=v;
 #ifdef DDR528_PHY_POST_COMPARE
     if(c->post_stage==10){
         uintptr_t p=0xfe0c0000UL+c->post_ch*0x10000UL;
+#ifdef DDR528_PHY_POST_PULSE_ONLY
+        if(c->post_ch>=4||(a!=p+4&&a!=p+0x10&&a!=p+0x50))
+#else
         if(c->post_ch>=4||(a!=p+4&&a!=p+0x10&&a!=p+0x50&&a!=p+0xafc&&a!=p+0xb4))
+#endif
             stop("[PHYPOST] WRITE BLOCKED\n");
     }
 #endif
@@ -240,6 +250,12 @@ static int phy_post_compare(const struct cold_io *io,unsigned ch){
     x=io->read(io->ctx,p+0x10);io->write(io->ctx,p+0x10,x&~0x200U);
     ready=io->read(io->ctx,p+0xb4);
     if((ready&0xfffff800U)!=0x5dfc0000U)return -2;
+#ifdef DDR528_PHY_POST_PULSE_ONLY
+    x=io->read(io->ctx,p+0xafc);
+    val("[PHYPOST] PULSE ONLY; AFC unchanged ",x);
+    val("[PHYPOST] B4 after ",ready);
+    return x==old?0:-3;
+#else
     uint32_t want=(io->read(io->ctx,p+0xafc)&0xfffff800U)|(ready>>21);
     io->write(io->ctx,p+0xafc,want);
     x=io->read(io->ctx,p+0xb4);io->write(io->ctx,p+0xb4,x|0x20000U);
@@ -248,6 +264,7 @@ static int phy_post_compare(const struct cold_io *io,unsigned ch){
     val("[PHYPOST] AFC expected ",want);val("[PHYPOST] AFC actual ",x);
     val("[PHYPOST] B4 after ",io->read(io->ctx,p+0xb4));
     return x==want?0:-3;
+#endif
 }
 #endif
 static void post_second(const struct cold_io *io,struct ctx *c){
