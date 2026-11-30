@@ -20,6 +20,8 @@ int main528_access_enter(struct main528_access *a,enum main528_stage s,unsigned 
 }
 int main528_access_allowed(const struct main528_access *a,uintptr_t addr,unsigned write){
     if(!a||a->rejected||a->slot<1||a->slot>14||write>1||(addr&3)||addr>UINT32_MAX)return 0;
+    /* Additional read-only guard of autonomous power-down after resume. */
+    if(a->slot==14&&!write)for(unsigned ch=0;ch<4;ch++)if(addr==0xf7010180UL+ch*0x1000000UL)return 1;
     unsigned lo=0,hi=sizeof spans/sizeof spans[0];
     while(lo<hi){unsigned m=lo+(hi-lo)/2;const struct span *s=&spans[m];
         if(addr<s->first)hi=m;else if(addr>s->last)lo=m+1;else return !!((write?s->wr:s->rd)&(1U<<(a->slot-1)));}
