@@ -34,7 +34,7 @@ int cold_phy528_electrical(const struct cold_io *i,unsigned ch,unsigned polls){
     rmw(i,b+0x50c,0xffff,mr22<<16);
     return commit(i,c,polls);
 }
-int cold_phy528_timing(const struct cold_io *i,unsigned ch){
+static int timing528(const struct cold_io *i,unsigned ch,unsigned mode){
     if(!valid(i,ch))return COLD_BAD_ARG;
     uintptr_t p=0xfe0c0000UL+ch*0x10000UL,b=0xf7000000UL+ch*0x1000000UL;
     wr(i,p+0xa2c,0x00020146);wr(i,p+0xa30,0x67c28808);wr(i,p+0xa34,0x01818280);
@@ -51,7 +51,7 @@ int cold_phy528_timing(const struct cold_io *i,unsigned ch){
     v=rd(i,b+0x504);rmw(i,p,0xf7ffffff,((v>>17)&1)<<27);
     rmw(i,p+0xb8,0xfffff000,0x210);
     rmw(i,p+0xb0,0xfff800fe,0x2ef01);
-    rmw(i,p+4,0xcfffffff,0x30000000);
+    rmw(i,p+4,0xcfffffff,mode?0:0x30000000);
     wr(i,p+0xc,0x04050300);
     rmw(i,p+0x14,0xffbfffff,0);
     rmw(i,p,0xfbff7fbf,0);
@@ -61,3 +61,7 @@ int cold_phy528_timing(const struct cold_io *i,unsigned ch){
     rmw(i,p+0xa1c,0xfffbffff,0);
     return COLD_OK;
 }
+
+int cold_phy528_timing(const struct cold_io *i,unsigned ch){return timing528(i,ch,0);}
+/* 6214 mode1: clear PHY+4[29:28], same fixed 528 parameters. */
+int cold_phy528_timing_second(const struct cold_io *i,unsigned ch){return timing528(i,ch,1);}
