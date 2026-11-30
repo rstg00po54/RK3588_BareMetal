@@ -14,6 +14,9 @@ static void val(const char *s,uint64_t x){puts1(s);hex(x);puts1("\n");}
 static void flush(void){for(unsigned j=0;j<1000000;j++)if(raw(UART+0x14)&0x40)return;}
 #if defined(DDR528_BUS_DIAG) && defined(DDR528_COLD_SIGNATURE)
 #include "ddr528_bus_snapshot.h"
+#ifdef DDR528_GRF_DIAG
+int post528_grf(const struct cold_io *,unsigned);
+#endif
 #endif
 static __attribute__((noreturn)) void stop(const char *s){puts1(s);flush();for(;;)__asm__ volatile("wfe");}
 void ddr528_live_fatal(uint64_t e,uint64_t l,uint64_t f){val("[DDR528] ESR ",e);val("ELR ",l);val("FAR ",f);stop("[DDR528] FATAL; cold reset required\n");}
@@ -36,6 +39,9 @@ static int allowed(const struct ctx *c,uintptr_t a){
         for(unsigned k=1;k<=3;k++)if(a==b+k*0x100000UL+0x804)return 1;
         if((a>=p&&a<=p+0xbf4)||(a>=p+0xdd0&&a<=p+0xddc))return 1;
         if((a>=pc&&a<=pc+0x38)||a==pc+0x300||a==pc+0xa00)return 1;
+#if defined(DDR528_BUS_DIAG) && defined(DDR528_GRF_DIAG)
+        if(c->post_stage==7&&a==(ch<2?0xfd59c000UL:0xfd59d000UL)+0x30*(ch&1)+0x18)return 1;
+#endif
         if(a==0xfd7c0000UL+4*(0x294+ch+ch/2)||a==(ch<2?0xfd59c000UL:0xfd59d000UL)+0x130+(ch&1)*4)return 1;
     }return 0;
 }
@@ -136,7 +142,19 @@ static void post_second(const struct cold_io *io,struct ctx *c){
 #ifdef DDR528_BUS_DIAG
     puts1("[BUS] INDEPENDENT COLD; snapshot after map, no DDR stores\n");
     val("SCTLR_EL3 ",SYS(SCTLR_EL3));val("SCR_EL3 ",SYS(SCR_EL3));
+#ifdef DDR528_GRF_DIAG
+    if(bus_snapshot())stop("[BUS] baseline read OK; no GRF change\n");
+    puts1("[GRF] baseline abort; apply calculated latency only\n");flush();
+    c->post_stage=7;rc=post528_grf(io,mask);
+    val("[GRF] rc ",(uint32_t)rc);
+    if(rc)stop("[GRF] gate failed; cold reset required\n");
+    for(unsigned ch=0;ch<4;ch++)bus_reg((ch<2?0xfd59c000UL:0xfd59d000UL)+0x30*(ch&1)+0x18);
+    puts1("[GRF] read retry; no DDR stores\n");flush();
+    if(bus_reg(DDR528_SCRATCH_BASE))stop("[GRF] READ OK; data not validated\n");
+    stop("[GRF] STILL ABORT; cold reset required\n");
+#else
     bus_snapshot();stop("[BUS] independent reference complete\n");
+#endif
 #else
     val("[RAM] scratch start ",DDR528_SCRATCH_BASE);val("[RAM] bytes ",DDR528_SCRATCH_SIZE);
     puts1("[RAM] destructive scratch experiment; first write follows\n");flush();
