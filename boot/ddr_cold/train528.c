@@ -11,11 +11,12 @@ static int commit(const struct cold_io *i,uintptr_t c,unsigned n){
     while(n--){if(rd(i,c+0xc84)&1)return COLD_OK;if(n)i->delay_us(i->ctx,1);}
     return COLD_TIMEOUT;
 }
-int cold_train528_ca(const struct cold_io *i,unsigned ch,unsigned polls,struct cold_ca_result *out){
+static int ca_impl(const struct cold_io *i,unsigned ch,unsigned polls,struct cold_ca_result *out,unsigned hold){
     if(!i||!i->read||!i->write||!i->delay_us||ch>=4||!polls||!out)return COLD_BAD_ARG;
     uintptr_t b=0xf7000000UL+ch*0x1000000UL,c=b+0x10000,p=0xfe0c0000UL+ch*0x10000UL;
     struct cold_ca_result r={0};
     int restore_zq=!(rd(i,c+0x280)&0x80000000U);
+    if(hold&&(!restore_zq||rd(i,c+0x208)!=0||(rd(i,p+0xb0)&0x800000)))return COLD_BAD_ARG;
     if(restore_zq)rmw(i,c+0x280,0xffffffff,0x80000000);
     rmw(i,c+0x208,0xffffffff,1);wr(i,c+0x208,rd(i,c+0x208)^16);
     rmw(i,p+4,0xffbfffff,0);rmw(i,p+0x50,0xefffffff,0);
@@ -42,6 +43,8 @@ int cold_train528_ca(const struct cold_io *i,unsigned ch,unsigned polls,struct c
     unsigned expected=rd(i,b+0x508)&0xffff;uint8_t v=0;
     if(cold_mrr_fragment(i,ch,1,12,polls,&v))return COLD_TIMEOUT;
     if(v!=expected)return -4;
+    /* Combined 0x18 experiment: keep common 3114/PHY entry state until mode8 finishes. */
+    if(hold){*out=r;return COLD_OK;}
     rmw(i,p+0xb0,0xff7fffff,0);rmw(i,p+0x160,0xfffffffe,0);
     /* 16c0: pulse PHY+0x50 bit19 for 1 us. */
     rmw(i,p+0x50,0xffffffff,0x80000);i->delay_us(i->ctx,1);rmw(i,p+0x50,0xfff7ffff,0);
@@ -49,3 +52,6 @@ int cold_train528_ca(const struct cold_io *i,unsigned ch,unsigned polls,struct c
     rmw(i,c+0x208,0xfffffffe,0);wr(i,c+0x208,rd(i,c+0x208)^16);
     *out=r;return COLD_OK;
 }
+
+int cold_train528_ca(const struct cold_io *i,unsigned ch,unsigned polls,struct cold_ca_result *out){return ca_impl(i,ch,polls,out,0);}
+int cold_train528_ca_hold(const struct cold_io *i,unsigned ch,unsigned polls,struct cold_ca_result *out){return ca_impl(i,ch,polls,out,1);}
