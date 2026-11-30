@@ -24,16 +24,28 @@ static void flush(void){for(unsigned j=0;j<1000000;j++)if(raw(UART+0x14)&0x40)re
 int post528_dsu_secure(const struct cold_io *,unsigned,int (*)(void));
 #ifdef DDR528_DSU_PATTERN_DIAG
 #include "../ddr_cold/ddr528_pattern.h"
+#include "../ddr_cold/ddr528_bitdiag.h"
 extern int probe_store32(uintptr_t,uint32_t);
 static int pattern_addr(uintptr_t a){return !(a&3)&&a>=DDR528_PATTERN_BASE&&a<DDR528_PATTERN_BASE+DDR528_PATTERN_BYTES;}
 static int pattern_load(uintptr_t a,uint32_t *v){return pattern_addr(a)&&probe32(a,v);}
 static int pattern_store(uintptr_t a,uint32_t v){return pattern_addr(a)&&probe_store32(a,v);}
+static void bitdiag_report(const struct ddr528_bitstats *s){
+    val("[BITS] phase ",s->phase);val("[BITS] reads ",s->reads);
+    val("[BITS] errors ",s->errors);val("[BITS] 1->0 ",s->low);val("[BITS] 0->1 ",s->high);
+    if(s->errors){
+        val("[BITS] first address ",s->first.address);val("[BITS] expected ",s->first.expected);
+        val("[BITS] actual ",s->first.actual);
+        for(unsigned i=0;i<32;i++)if(s->bit[i]){val("[BITS] bit ",i);val("[BITS] count ",s->bit[i]);}
+        for(unsigned i=0;i<16;i++)if(s->word[i]){val("[BITS] word64 offset ",4U*i);val("[BITS] word errors ",s->word[i]);}
+    }
+    flush();
+}
 static int dsu_probe(void){
     struct ddr528_pattern_result r;
     __asm__ volatile("dsb sy; isb":::"memory");
     if(!bus_reg(DDR528_PATTERN_BASE))return 0;
-    puts1("[RAM] destructive 4KiB scratch; first store follows\n");flush();
-    int rc=ddr528_pattern(pattern_load,pattern_store,&r);
+    puts1("[RAM] BITDIAG v2; destructive 4KiB scratch; first store follows\n");flush();
+    int rc=ddr528_bitdiag(pattern_load,pattern_store,bitdiag_report,&r);
     val("[RAM] pattern rc ",(uint32_t)rc);val("[RAM] phase ",r.phase);
     val("[RAM] address ",r.address);val("[RAM] expected ",r.expected);val("[RAM] actual ",r.actual);flush();
     return rc==0;
