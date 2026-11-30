@@ -7,7 +7,7 @@ AARCH64_OBJCOPY ?= $(CROSS_COMPILE)objcopy
 O := out/sram-ddr-second-live
 D := boot/ddr_cold
 CFLAGS := -Os -std=c11 -Wall -Wextra -Werror -ffreestanding -fpie -fno-builtin -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -mgeneral-regs-only -mstrict-align -fstack-usage
-NAMES := first528 ctl528 phy528 dfi_fragments freq528 cold528_guard probe528 train528 ca_scan train528_mode8 lp4x_geometry second528 second528_plan
+NAMES := first528 ctl528 phy528 dfi_fragments freq528 cold528_guard probe528 train528 ca_scan train528_mode8 lp4x_geometry second528 second528_plan map528
 OBJS := $(addprefix $(O)/,$(addsuffix .o,$(NAMES))) $(O)/entry.o $(O)/live.o $(O)/memops.o
 .PHONY: all clean FORCE
 all: $(O)/ddr528-second-live.bin
