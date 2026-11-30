@@ -1,7 +1,12 @@
 /* Fixed-board experimental DDR bring-up. Default is locked. No flash,
- * firewall changes, boot handoff, or execution from DDR. */
+ * persistent firewall changes, boot handoff, or execution from DDR.
+ * Optional original DSU prelude is limited to isolated cold-board tests. */
 #include "../ddr_cold/main528_access.h"
 #include "../ddr_cold/cold528_guard.h"
+#include "../ddr_cold/post528_dsu_prelude.h"
+#if defined(DDR528_VENDOR_DSU_PRELUDE) && (!defined(DDR528_COLD_SIGNATURE) || !defined(DDR528_ALLOW_TEMP_WALK))
+#error Vendor DSU experiment requires reviewed signature and explicit temporary-walk enable
+#endif
 extern int probe32(uintptr_t,uint32_t *);
 extern int probe_store32(uintptr_t,uint32_t);
 #define SYS(reg) ({uint64_t x;__asm__ volatile("mrs %0, " #reg:"=r"(x));x;})
@@ -21,8 +26,17 @@ static void tx(char c){uint32_t v;for(unsigned j=0;j<20000;j++){if(!probe32(UART
 static void msg(const char*s){while(*s){if(*s=='\n')tx('\r');tx(*s++);}}
 static void hex(uint64_t v){for(int j=60;j>=0;j-=4)tx("0123456789abcdef"[(v>>j)&15]);}
 static void val(const char*s,uint64_t v){msg(s);hex(v);msg("\n");}
-static void stop(uint32_t s){main528_status=s;val("status ",s);val("stage ",main528_state.stage);val("channel ",main528_state.ch);val("address ",main528_address);val("value ",main528_value);val("reads ",main528_reads);val("writes ",main528_writes);halt();}
-void boot_fatal(uint64_t e,uint64_t l,uint64_t f){main528_esr=e;main528_elr=l;main528_far=f;main528_status=0x528f00fe;if(!fatal_reporting){fatal_reporting=1;msg("FATAL EL3\n");val("ESR ",e);val("ELR ",l);val("FAR ",f);val("last address ",main528_address);}halt();}
+#ifdef DDR528_VENDOR_DSU_PRELUDE
+static struct dsu528_state dsu;
+static int dsu_rd(void *ctx,uintptr_t a,uint32_t *v){(void)ctx;return probe32(a,v)?0:-1;}
+static int dsu_wr(void *ctx,uintptr_t a,uint32_t v){(void)ctx;return probe_store32(a,v)?0:-1;}
+static const struct dsu528_io dsu_io={0,dsu_rd,dsu_wr};
+static int restore_dsu(void){if(!dsu.pending)return 0;int rc=dsu528_prelude_restore(&dsu_io,&dsu);val("DSU restore rc ",(uint32_t)rc);val("DSU pending ",dsu.pending);return rc;}
+#else
+static int restore_dsu(void){return 0;}
+#endif
+static void stop(uint32_t s){main528_status=s;val("status ",s);val("stage ",main528_state.stage);val("channel ",main528_state.ch);val("address ",main528_address);val("value ",main528_value);val("reads ",main528_reads);val("writes ",main528_writes);if(s==0x528f00fc||s==0x528f00fb){val("ESR ",main528_esr);val("ELR ",main528_elr);val("FAR ",main528_far);}if(restore_dsu()){main528_status=0x528f00f2;msg("DSU restore failed; power-cycle required\n");}halt();}
+void boot_fatal(uint64_t e,uint64_t l,uint64_t f){main528_esr=e;main528_elr=l;main528_far=f;main528_status=0x528f00fe;if(!fatal_reporting){fatal_reporting=1;msg("FATAL EL3\n");val("ESR ",e);val("ELR ",l);val("FAR ",f);val("last address ",main528_address);(void)restore_dsu();}halt();}
 static int preallowed(uintptr_t a){
  if(a&3)return 0;
  if((a>=0xfd58a208UL&&a<=0xfd58a214UL)||a==0xf7010014UL||a==0xfd8d8110UL||a==0xfd7c0280UL||a==0xfd7c0304UL)return 1;
@@ -49,7 +63,8 @@ static int gate(void*ctx,const struct main528_result*r){(void)ctx;if(main528_acc
 #else
   /* All 64 locations must be readable before any destructive store.
    * Readability does not prove correct mapping; explicit opt-in required. */
-  for(unsigned ch=0;ch<4;ch++)for(unsigned j=0;j<16;j++)(void)load(((uint64_t)ch<<33)+4*j);
+  for(unsigned ch=0;ch<4;ch++){val("TEMP window ",(uint64_t)ch<<33);for(unsigned j=0;j<16;j++)(void)load(((uint64_t)ch<<33)+4*j);}
+  msg("TEMP pre-read PASS\n");
 #endif
  }
  return 0;
@@ -94,6 +109,12 @@ void boot_main(void){main528_status=0x528f0001;
  msg("cold signature PASS\n");
 #endif
  delay(0,1);msg("timer PASS\n");
+#ifdef DDR528_VENDOR_DSU_PRELUDE
+ msg("DSU vendor 9a0 prelude; four CON words only\n");
+ for(unsigned j=0;j<4;j++){uint32_t v;if(!probe32(0xfe0100f0UL+4*j,&v))stop(0x528f00f3);val("DSU pre ",v);}
+ int dsu_rc=dsu528_prelude_begin(&dsu_io,&dsu);val("DSU begin rc ",(uint32_t)dsu_rc);if(dsu_rc)stop(0x528f00f3);
+ msg("DSU prelude PASS\n");
+#endif
  const struct main528_platform p={.mmio={0,rd,wr,delay},.memory={0,memwrite,memread},.gate=gate,.publish=publish,.tags=tags,.param=param};
  int rc=main528_flow(&p,1000,&main528_state);val("flow rc ",(uint32_t)rc);if(rc){val("probe stage ",main528_state.probe.stage);val("first stage ",main528_state.probe.first.stage);val("second stage ",main528_state.second.stage);val("late stage ",main528_state.late.stage);val("map step ",main528_state.final.map.step);stop(rc==-91?0x528f0002:0x528f00f4);}
 #ifdef DDR528_ALLOW_TEMP_WALK
