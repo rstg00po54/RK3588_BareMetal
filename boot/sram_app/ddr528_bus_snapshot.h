@@ -7,13 +7,13 @@ extern int probe32(uintptr_t, uint32_t *);
 static void bus_hex32(uint32_t v){
     for(int n=28;n>=0;n-=4)tx("0123456789ABCDEF"[(v>>n)&15]);
 }
-static void bus_reg(uintptr_t a){
+static int bus_reg(uintptr_t a){
     uint32_t v=0;
     puts1("BUS ");bus_hex32((uint32_t)a);tx(' ');flush();
-    if(probe32(a,&v))bus_hex32(v);else puts1("ABORT");
-    puts1("\n");flush();
+    int ok=probe32(a,&v);if(ok)bus_hex32(v);else puts1("ABORT");
+    puts1("\n");flush();return ok;
 }
-static void bus_snapshot(void){
+static int bus_snapshot(void){
     /* Documented controller offsets and vendor-observed global addresses.
      * Include all four channels and both map banks; no scanning unknown MMIO. */
     static const uint32_t global[]={
@@ -44,6 +44,8 @@ static void bus_snapshot(void){
         bus_reg(g+k+4);bus_reg(g+k+0x18);bus_reg(g+k+0x24);bus_reg(g+0x130+4*(ch&1));
         bus_reg(pc);bus_reg(pc+4);bus_reg(pc+0x18);bus_reg(pc+0x20);bus_reg(pc+0x24);
         bus_reg(pc+0x38);bus_reg(pc+0x300);bus_reg(pc+0xa00);
+        /* TRM Part2 Table 1-1, DDRSCH registers 0..0x40. */
+        for(unsigned j=0;j<=0x40;j+=4)bus_reg(0xfe000000UL+ch*0x2000UL+j);
         uint32_t bank;
         if(probe32(b+0x10008,&bank)){
             uintptr_t t=b+(bank&3U)*0x100000UL;
@@ -51,7 +53,7 @@ static void bus_snapshot(void){
         }
     }
     puts1("[BUS] snapshot complete; read-only DDR probe follows\n");flush();
-    bus_reg(0x02000000UL);
-    puts1("[BUS] END\n");flush();
+    int ok=bus_reg(0x02000000UL);
+    puts1("[BUS] END\n");flush();return ok;
 }
 #endif
