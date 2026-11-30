@@ -14,6 +14,12 @@ static void val(const char *s,uint64_t x){puts1(s);hex(x);puts1("\n");}
 static void flush(void){for(unsigned j=0;j<1000000;j++)if(raw(UART+0x14)&0x40)return;}
 #if defined(DDR528_BUS_DIAG) && defined(DDR528_COLD_SIGNATURE)
 #include "ddr528_bus_snapshot.h"
+#if defined(DDR528_LATE_DIAG) && defined(DDR528_GRF_DIAG)
+#error Select only one post-map experiment
+#endif
+#ifdef DDR528_LATE_DIAG
+int post528_late(const struct cold_io *,unsigned);
+#endif
 #ifdef DDR528_GRF_DIAG
 int post528_grf(const struct cold_io *,unsigned);
 #endif
@@ -33,8 +39,14 @@ static int allowed(const struct ctx *c,uintptr_t a){
     (void)c;
 #endif
     if((a>=0xfd58a208UL&&a<=0xfd58a214UL)||a==0xfd8d8110UL||a==0xfd7c0280UL||a==0xfd7c0304UL||a==0xfd7c0594UL)return 1;
+#if defined(DDR528_BUS_DIAG) && defined(DDR528_LATE_DIAG)
+    if(c->post_stage==8&&a>=0xfd7c0850UL&&a<=0xfd7c0864UL)return 1;
+#endif
     for(unsigned ch=0;ch<4;ch++){
         uintptr_t b=0xf7000000UL+ch*0x1000000UL,p=0xfe0c0000UL+ch*0x10000UL,pc=0xfd800000UL+ch*0x4000UL;
+#if defined(DDR528_BUS_DIAG) && defined(DDR528_LATE_DIAG)
+        if(c->post_stage==8&&a==(ch<2?0xfd59c000UL:0xfd59d000UL)+0x30*(ch&1)+0x1c)return 1;
+#endif
         if((a>=b&&a<=b+0x10d04)||(a>=b+0x20000&&a<=b+0x20090)||(a>=b+0x30000&&a<=b+0x3002c))return 1;
         for(unsigned k=1;k<=3;k++)if(a==b+k*0x100000UL+0x804)return 1;
         if((a>=p&&a<=p+0xbf4)||(a>=p+0xdd0&&a<=p+0xddc))return 1;
@@ -142,7 +154,17 @@ static void post_second(const struct cold_io *io,struct ctx *c){
 #ifdef DDR528_BUS_DIAG
     puts1("[BUS] INDEPENDENT COLD; snapshot after map, no DDR stores\n");
     val("SCTLR_EL3 ",SYS(SCTLR_EL3));val("SCR_EL3 ",SYS(SCR_EL3));
-#ifdef DDR528_GRF_DIAG
+#if defined(DDR528_LATE_DIAG)
+    if(bus_snapshot())stop("[LATE] baseline read OK; no change\n");
+    puts1("[LATE] baseline abort; guarded ce24 experiment\n");flush();
+    c->post_stage=8;rc=post528_late(io,mask);
+    val("[LATE] rc ",(uint32_t)rc);
+    if(rc)stop("[LATE] gate/readback failed; cold reset required\n");
+    c->post_stage=6;
+    puts1("[LATE] 18 writes checked; second snapshot, no DDR stores\n");flush();
+    if(bus_snapshot())stop("[LATE] READ returned; data not validated\n");
+    stop("[LATE] STILL ABORT; cold reset required\n");
+#elif defined(DDR528_GRF_DIAG)
     if(bus_snapshot())stop("[BUS] baseline read OK; no GRF change\n");
     puts1("[GRF] baseline abort; apply calculated latency only\n");flush();
     c->post_stage=7;rc=post528_grf(io,mask);
