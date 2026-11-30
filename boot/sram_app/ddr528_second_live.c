@@ -4,6 +4,9 @@
 #include "../ddr_cold/second528.h"
 #include "../ddr_cold/cold528_guard.h"
 #include "../ddr_cold/map528.h"
+#if defined(DDR528_DSU_REPEAT_DIAG) && !defined(DDR528_DSU_PATTERN_DIAG)
+#error Repeat diagnostic requires guarded pattern diagnostic
+#endif
 #if defined(DDR528_DSU_PATTERN_DIAG) && (!defined(DDR528_DSU_SECURE_DIAG) || !defined(DDR528_BUS_DIAG) || !defined(DDR528_COLD_SIGNATURE) || !defined(DDR528_MAP_SMOKE))
 #error Pattern requires the guarded DSU cold bus diagnostic
 #endif
@@ -24,11 +27,35 @@ static void flush(void){for(unsigned j=0;j<1000000;j++)if(raw(UART+0x14)&0x40)re
 int post528_dsu_secure(const struct cold_io *,unsigned,int (*)(void));
 #ifdef DDR528_DSU_PATTERN_DIAG
 #include "../ddr_cold/ddr528_pattern.h"
+#ifdef DDR528_DSU_REPEAT_DIAG
+#include "../ddr_cold/ddr528_repeatdiag.h"
+#else
 #include "../ddr_cold/ddr528_bitdiag.h"
+#endif
 extern int probe_store32(uintptr_t,uint32_t);
 static int pattern_addr(uintptr_t a){return !(a&3)&&a>=DDR528_PATTERN_BASE&&a<DDR528_PATTERN_BASE+DDR528_PATTERN_BYTES;}
 static int pattern_load(uintptr_t a,uint32_t *v){return pattern_addr(a)&&probe32(a,v);}
 static int pattern_store(uintptr_t a,uint32_t v){return pattern_addr(a)&&probe_store32(a,v);}
+#ifdef DDR528_DSU_REPEAT_DIAG
+static void repeatdiag_report(const struct repeat528_result *r){
+    val("[REPEAT] mode ",r->mode);val("[REPEAT] pattern ",r->pattern);
+    val("[REPEAT] address ",r->address);val("[REPEAT] expected ",r->expected);
+    val("[REPEAT] reads ",r->reads);val("[REPEAT] errors ",r->bad);
+    val("[REPEAT] groups ",r->groups);val("[REPEAT] stable wrong ",r->stable_bad);
+    val("[REPEAT] variable ",r->variable);
+    if(r->bad){val("[REPEAT] first bad ",r->first_bad);val("[REPEAT] 1->0 ",r->low);
+        val("[REPEAT] 0->1 ",r->high);val("[REPEAT] variation ",r->variation);}
+    if(r->abort)val("[REPEAT] abort ",r->abort);
+    flush();
+}
+static int dsu_probe(void){
+    __asm__ volatile("dsb sy; isb":::"memory");
+    if(!bus_reg(DDR528_PATTERN_BASE))return 0;
+    puts1("[RAM] REPEAT528 v1; 4KiB scratch; first store follows\n");flush();
+    int rc=ddr528_repeatdiag(pattern_load,pattern_store,repeatdiag_report);
+    val("[REPEAT] rc ",(uint32_t)rc);flush();return rc==0;
+}
+#else
 static void bitdiag_report(const struct ddr528_bitstats *s){
     val("[BITS] phase ",s->phase);val("[BITS] reads ",s->reads);
     val("[BITS] errors ",s->errors);val("[BITS] 1->0 ",s->low);val("[BITS] 0->1 ",s->high);
@@ -50,6 +77,7 @@ static int dsu_probe(void){
     val("[RAM] address ",r.address);val("[RAM] expected ",r.expected);val("[RAM] actual ",r.actual);flush();
     return rc==0;
 }
+#endif
 #else
 static int dsu_probe(void){
     __asm__ volatile("dsb sy; isb":::"memory");
@@ -181,7 +209,12 @@ static void post_second(const struct cold_io *io,struct ctx *c){
         if(!rc){val("[POST] CA passing ",ca.passing);val("[POST] CA selected ",ca.selected);val("[POST] CA DFI ",ca.dfi);
             c->post_stage=2;rc=check_mrs(io,ch);}
         if(!rc){c->post_stage=3;rc=cold_train528_mode8(io,ch,1000,&m8);}
-        if(!rc){val("[POST] mode8 period ",m8.period);c->post_stage=4;rc=check_mrs(io,ch);}
+        if(!rc){val("[POST] mode8 period ",m8.period);
+#ifdef DDR528_DSU_REPEAT_DIAG
+            for(unsigned j=0;j<10;j++){val("[POST] mode8 sample ",j);val("[POST] mode8 raw ",m8.raw[j]);val("[POST] mode8 fine ",m8.fine[j]);}
+            val("[POST] mode8 coarse lo ",m8.coarse_lo);val("[POST] mode8 coarse hi ",m8.coarse_hi);
+#endif
+            c->post_stage=4;rc=check_mrs(io,ch);}
         if(rc){val("[POST] rc ",(uint32_t)rc);val("[POST] stage ",c->post_stage);val("[POST] channel ",ch);stats(c);stop("[POST] FAIL; cold reset required\n");}
         mask|=1U<<ch;val("[POST] passed mask ",mask);
     }
@@ -213,8 +246,13 @@ static void post_second(const struct cold_io *io,struct ctx *c){
     __asm__ volatile("dsb sy; isb":::"memory");
     puts1("[DSU] original permission restored\n");flush();
 #ifdef DDR528_DSU_PATTERN_DIAG
+    #ifdef DDR528_DSU_REPEAT_DIAG
+    if(rc==1)stop("[DDR528] REPEAT DIAG PASS; sampled reads only; cold reset required\n");
+    stop("[DDR528] REPEAT DIAG FAIL; cold reset required\n");
+#else
     if(rc==1)stop("[DDR528] 4KiB PATTERN PASS; cold reset required\n");
     stop("[DDR528] 4KiB PATTERN FAIL; cold reset required\n");
+#endif
 #else
     if(rc==1)stop("[DSU] READ returned; data not validated; cold reset required\n");
     stop("[DSU] STILL ABORT; cold reset required\n");
