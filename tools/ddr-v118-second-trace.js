@@ -1,5 +1,5 @@
 // Offline exact-v1.18 instruction subset, no physical IO.
-function analyze(blob){
+function analyze(blob,options={}){
 const B=0xff001000,P=0xff081000,T=0xff082000,R=0xff080000,H=0xff083000,STOP=0xff090000,CTL=0xf7000000,PHY=0xfe0c0000;
 const buf=new Uint8Array(0x100000);buf.set(blob,B-0xff000000);const dv=new DataView(buf.buffer);
 const regs=Array(32).fill(0n), mmio=new Map(), trace=[];let pc=0,steps=0,N=0,Z=0,C=0,V=0,phase="";
@@ -15,14 +15,21 @@ function cond(c){return [Z,!Z,C,!C,N,!N,V,!V,C&&!Z,!C||Z,N===V,N!==V,!Z&&N===V,Z
 function logicflags(v,n){N=Number(!!(v&(1n<<BigInt(n-1))));Z=Number(!v);C=V=0}
 function ext(x,o){const n=[8,16,32,64,8,16,32,64][o];return o>=4?sign(x,n):trunc(x,n)}
 function logical(N,imms,immr,n){const len=31-Math.clz32((N<<6)|((~imms)&63));if(len<1)throw Error("logical immediate");const e=1<<len,s=imms&(e-1),r=immr&(e-1);let v=rot(mask(s+1),r,e),out=0n;for(let j=0;j<n;j+=e)out|=v<<BigInt(j);return out;}
-function ismm(a){return (a>=CTL&&a<CTL+0x400000)||(a>=PHY&&a<PHY+0x1000)}
-function read(a,n){a=Number(a);if(ismm(a)){if(n!==4||a%4)throw Error("MMIO width");let v=mmio.get(a)||0;if(a===CTL+0x10c84&&phase==="electrical"){if(mmio.get(CTL+0x10c80)!==1)throw Error("commit");v=1;}trace.push(["R",a,v]);return BigInt(v)}
+function ismm(a){return (a>=CTL&&a<CTL+0x400000&& !options.post50bc)||(a>=PHY&&a<PHY+0x1000)|| (options.post50bc&&((a>=CTL&&a<CTL+0x4000000&&((a-CTL)%0x1000000)<0x400000)||(a>=PHY&&a<PHY+0x40000)||(a>=0xfe000000&&a<0xfe008000)||(a>=0xfd580000&&a<0xfd5a0000)||(a>=0xfd7c0000&&a<0xfd8e0000)))}
+function read(a,n){a=Number(a);if(ismm(a)){if(n!==4||a%4)throw Error("MMIO width");let v=mmio.get(a)||0;if(a===CTL+0x10c84&&phase==="electrical"){if(mmio.get(CTL+0x10c80)!==1)throw Error("commit");v=1;}if(phase==="post50bc"&&a>=CTL&&a<CTL+0x4000000){
+let off=(a-CTL)%0x1000000,base=a-off;
+if(off===0x10c84)v=1;
+if(off===0x10080)v&=0x7fffffff;
+if(off===0x10090)v=0x10000;
+if(off===0x10094){const mr=(mmio.get(base+0x10084)>>>8)&255;v=mr===8?0x12:mr===5?1:0x5c;}
+}
+trace.push(["R",a,v]);return BigInt(v)}
 let k=a-0xff000000;if(k<0||k+n>buf.length)throw Error("read "+a.toString(16));return n===8?dv.getBigUint64(k,true):BigInt(n===4?dv.getUint32(k,true):n===2?dv.getUint16(k,true):dv.getUint8(k));}
 function write(a,v,n){a=Number(a);v=trunc(BigInt(v),8*n);if(ismm(a)){if(n!==4||a%4)throw Error("MMIO width");mmio.set(a,Number(v));trace.push(["W",a,Number(v)]);return}let k=a-0xff000000;if(k<0||k+n>buf.length)throw Error("write "+a.toString(16));if(n===8)dv.setBigUint64(k,v,true);else if(n===4)dv.setUint32(k,Number(v),true);else if(n===2)dv.setUint16(k,Number(v),true);else dv.setUint8(k,Number(v));}
 function call(off,args,label){
 phase=label;trace.length=0;regs.fill(0n);args.forEach((v,j)=>put(j,BigInt(v)));regs[31]=0xff0f0000n;regs[30]=BigInt(STOP);pc=B+off;steps=0;
 while(pc!==STOP){
-if(++steps>10000)throw Error("limit "+label+" "+(pc-B).toString(16));
+if(++steps>(options.post50bc?200000:10000))throw Error("limit "+label+" "+(pc-B).toString(16));
 if(pc===B+0xa0c){for(let j=0n;j<regs[2];j++)write(regs[0]+j,regs[1],1);pc=Number(regs[30]);continue}
 const cur=pc,w=dv.getUint32(pc-0xff000000,true);pc+=4;
 const match=(m,v)=>((w&m)>>>0)===v;
@@ -77,11 +84,30 @@ if(JSON.stringify(baseline.steps)!==JSON.stringify([641,497,436,313])||baseline.
 const snapshot0=new Map(mmio);
 for(let ch=0;ch<4;ch++)for(let j=0;j<12;j++)write(R+ch*0x6c+j*4,[1,10,3,1,1,0,16,0,0,0,16,0][j],4);
 let g=call(0x6dc4,[R,P,T,528,8,1],"generator1");mmio.clear();setup();let c1=call(0x5e38,[H,0,R,1],"controller1");seed();let e1=call(0x32a0,[H,0,R,0,0,0],"electrical");let p1=call(0x6aac,[H,0,R,0,1,0],"phy1");
+if(options.post50bc){
+// Isolated synthetic checkpoint, not the full original main path.
+// Fill descriptor bases by executing cf38 itself. All four channels
+// share the generated CH0 starting profile; MRR/commit replies scripted.
+const initial=[...mmio];
+for(let ch=1;ch<4;ch++)for(const [addr,value] of initial){
+ if(addr>=CTL&&addr<CTL+0x400000)mmio.set(addr+ch*0x1000000,value);
+ if(addr>=PHY&&addr<PHY+0x1000)mmio.set(addr+ch*0x10000,value);
+}
+call(0xcf38,[H],"descriptor");
+for(let ch=0;ch<4;ch++){
+ write(H+0xd8+4*ch,ch,4);
+ if(options.trainedDfi)mmio.set(CTL+ch*0x1000000+0x580,0x07110204);
+}
+const input=[...mmio];
+const r=call(0x50bc,[H,R],"post50bc");
+// Function returns void; the x0 value at RET is not a status.
+return {steps:r.steps,seedRegs:input,reads:r.trace.filter(x=>x[0]==="R").length,writes:r.trace.filter(x=>x[0]==="W").map(x=>x.slice(1))};
+}
 const diffs=[];for(const [addr,value] of mmio){if(snapshot0.get(addr)!==value)diffs.push([hex(addr),hex(snapshot0.get(addr)||0),hex(value)])}for(const [addr,value] of snapshot0)if(!mmio.has(addr))diffs.push([hex(addr),hex(value),"absent"]);
 return {baseline,profiles:[c,e,p,c1,e1,p1].map(o=>o.trace.filter(x=>x[0]==='W').map(x=>x.slice(1))),second:{steps:[g.steps,c1.steps,e1.steps,p1.steps],counts:[c1.trace.length,e1.trace.length,p1.trace.length],geom:Array.from({length:15},(_,j)=>Number(read(R+j*4,4))),diffs,controllerWrites:c1.trace.filter(x=>x[0]==="W").map(x=>x.slice(1).map(hex)),phyWrites:p1.trace.filter(x=>x[0]==="W").map(x=>x.slice(1).map(hex))}};
 }
 if(require.main===module){
-const fs=require('fs'),crypto=require('crypto');const blob=fs.readFileSync(process.argv[2]);if(crypto.createHash('sha1').update(blob).digest('hex')!=='26e6d5213061dde0d8cb9aceb322c4706b864365')throw Error('wrong blob');console.log(JSON.stringify(analyze(blob),null,2));
+const fs=require('fs'),crypto=require('crypto');const blob=fs.readFileSync(process.argv[2]);if(crypto.createHash('sha1').update(blob).digest('hex')!=='26e6d5213061dde0d8cb9aceb322c4706b864365')throw Error('wrong blob');console.log(JSON.stringify(analyze(blob,{post50bc:process.argv.includes('--post50bc'),trainedDfi:process.argv.includes('--trained-dfi')}),null,2));
 
 }
 module.exports=analyze;
