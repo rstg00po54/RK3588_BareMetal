@@ -7,4 +7,6 @@ struct cold_mode8_result {
 };
 /* First type8 528 MHz training, bank0, rank index0. Failure is terminal. */
 int cold_train528_mode8(const struct cold_io *,unsigned,unsigned,struct cold_mode8_result *);
+/* Only following successful CA hold on the same channel. */
+int cold_train528_mode8_held(const struct cold_io *,unsigned,unsigned,struct cold_mode8_result *);
 #endif
