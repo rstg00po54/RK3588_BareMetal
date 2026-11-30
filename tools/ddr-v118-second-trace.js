@@ -68,8 +68,8 @@ trace.push(["R",a,v]);return BigInt(v)}
 let k=a-0xff000000;if(k<0||k+n>buf.length)throw Error("read "+a.toString(16));return n===8?dv.getBigUint64(k,true):BigInt(n===4?dv.getUint32(k,true):n===2?dv.getUint16(k,true):dv.getUint8(k));}
 function write(a,v,n){a=Number(a);v=trunc(BigInt(v),8*n);if(isdram(a,n)){dramWrites++;dramBases.add(Math.floor(a/0x200000000)*0x200000000);if(dram.size>65536)throw Error("DDR model limit");for(let j=0;j<n;j++)dram.set(a+j,Number(v>>BigInt(j*8)&255n));return;}if(ismm(a)){if(n!==4||a%4)throw Error("MMIO width");mmio.set(a,Number(v));trace.push(options.audit?["W",a,Number(v),curpc-B]:["W",a,Number(v)]);return}let k=a-0xff000000;if(k<0||k+n>buf.length)throw Error("write "+a.toString(16));if(n===8)dv.setBigUint64(k,v,true);else if(n===4)dv.setUint32(k,Number(v),true);else if(n===2)dv.setUint16(k,Number(v),true);else dv.setUint8(k,Number(v));}
 function call(off,args,label){
-phase=label;trace.length=0;regs.fill(0n);args.forEach((v,j)=>put(j,BigInt(v)));regs[31]=0xff0f0000n;regs[30]=BigInt(STOP);pc=B+off;steps=0;
-while(pc!==STOP){
+phase=label;trace.length=0;regs.fill(0n);args.forEach((v,j)=>put(j,BigInt(v)));regs[31]=0xff0f0000n;regs[30]=BigInt(STOP);pc=B+off;steps=0;if(label==="score"){put(21,BigInt(PHY));put(26,BigInt(options.score.coarse));put(8,BigInt(options.score.fine));put(2,0xff080000n);put(3,0n);put(4,12n);}
+while(pc!==STOP){if(label==="score"&&pc===B+0xb6ac)break;
 if(++steps>(options.post50bc?200000:10000))throw Error("limit "+label+" "+(pc-B).toString(16));
 if(options.mainRun&&phase==="main"&&[0x9e24,0xa8b8,0xaa04,0xaa68,0xab40,0xab44,0xb92c,0xb930,0xb96c].concat(options.mainComplete?[]:[0xac20]).includes(pc-B)){
  const args=regs.slice(0,8).map(x=>x.toString(16));
@@ -88,7 +88,7 @@ const a=get(rn,n),b=get(rm,n);
 try{
 if(w===0xd503201f)continue;
 if(match(0x9f000000,0x90000000)||match(0x9f000000,0x10000000)){let d=sx(((w>>>5)&0x7ffff)*4+((w>>>29)&3),21);put(rd,BigInt((sf?(cur&~4095)>>>0:cur)+(sf?d*4096:d)));continue}
-if(match(0x7c000000,0x14000000)){if(sf){put(30,BigInt(pc));if(options.audit&&phase==="main"&&cur-B>=0xab44&&cur-B<0xb978){const to=cur-B+4*sx(w&0x3ffffff,26);if(to!==0x100f4)calls.push({pc:cur-B,to,steps,writes:trace.filter(x=>x[0]==="W").length,args:regs.slice(0,8).map(x=>x.toString(16))});}}pc=cur+4*sx(w&0x3ffffff,26);continue}
+if(match(0x7c000000,0x14000000)){if(sf){put(30,BigInt(pc));if(options.audit&&phase==="main"&&((cur-B>=0xab44&&cur-B<0xb978)||(cur-B>=0xa2c0&&cur-B<0xa500&&checkpoints.some(x=>x.pc==="ab44")))){const to=cur-B+4*sx(w&0x3ffffff,26);if(to!==0x100f4)calls.push({pc:cur-B,to,steps,writes:trace.filter(x=>x[0]==="W").length,args:regs.slice(0,8).map(x=>x.toString(16))});}}pc=cur+4*sx(w&0x3ffffff,26);continue}
 if(match(0xff000010,0x54000000)){if(cond(w&15))pc=cur+4*sx((w>>>5)&0x7ffff,19);continue}
 if(match(0x7e000000,0x34000000)){if((get(rd,n)===0n)!==Boolean((w>>>24)&1))pc=cur+4*sx((w>>>5)&0x7ffff,19);continue}
 if(match(0x7e000000,0x36000000)){let bit=(w>>>31)*32+((w>>>19)&31);if((!(get(rd)&(1n<<BigInt(bit))))!==Boolean((w>>>24)&1))pc=cur+4*sx((w>>>5)&0x3fff,14);continue}
@@ -129,6 +129,14 @@ if(options.mainRun){
  if(!options.post50bc)throw Error("mainRun requires expanded MMIO ranges");
  try{const v=call(0x992c,[],"main");return {calls:options.audit?calls:undefined,dramReads,dramWrites,bases:[...dramBases],rc:v.rc,returned:pc===STOP,steps:v.steps,checkpoints,stoppedAt:(pc-B).toString(16),reads:v.trace.filter(x=>x[0]==="R").length,writes:v.trace.filter(x=>x[0]==="W").length,last:v.trace.slice(-12),allWrites:v.trace.filter(x=>x[0]==="W").map(x=>x.slice(1))};}
  catch(e){return {dramReads,dramWrites,bases:[...dramBases],error:String(e),checkpoints,last:trace.slice(-12),pc:(curpc-B).toString(16)};}
+}
+if(options.score){
+// Execute the original scoring loop only. No timing or MMIO writes.
+const q=options.score;
+if(![q.a,q.b,q.old].every((a,j)=>Array.isArray(a)&&a.length===(j===2?16:8)&&a.every(v=>Number.isInteger(v)&&v>=0&&v<=0xffffffff))||![q.fine,q.coarse].every(v=>Number.isInteger(v)&&v>=0&&v<=255))throw Error("invalid score vector");
+for(let j=0;j<8;j++){mmio.set(PHY+0x190+12*j,q.a[j]);mmio.set(PHY+0x614+12*j,q.b[j]);}
+for(let j=0;j<16;j++)write(0xff080000+4*j,q.old[j],4);
+const r=call(0xb64c,[],"score");return {steps:r.steps,after:Array.from({length:16},(_,j)=>Number(read(0xff080000+4*j,4)))};
 }
 const hex=x=>Number(x).toString(16);
 const setup=()=>{write(H,CTL,8);write(H+8,PHY,8);for(const [o,v] of [[0xe8,0],[0xec,13],[0xf0,1],[0xf4,1],[0xf8,0]])write(H+o,v,4)};
