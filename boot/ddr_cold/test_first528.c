@@ -43,7 +43,7 @@ int main(void){struct first528_result r;struct mock m;struct cold_io io={&m,rd,w
         assert(get(&m,b(ch)+0x30004)==0x3f3f3f07&&get(&m,b(ch)+0x3000c)==0x70707);
         assert(get(&m,b(ch)+0x3001c)==0x1f080808);
         assert(get(&m,b(ch)+0x10510)==5&&get(&m,b(ch)+0x508)==0x5c&&get(&m,b(ch)+0x50c)==0x6005c);
-        assert(get(&m,p(ch)+0xbf4)==9&&(get(&m,p(ch)+0xb8)&0xfff)==528&&get(&m,p(ch)+0xb0)==0x2002ef7f);
+        assert(get(&m,p(ch)+0xa94)==9&&(get(&m,p(ch)+0xb8)&0xfff)==528&&get(&m,p(ch)+0xb0)==0x2002ef7f);
         assert(get(&m,0xfd7c0000UL+4*(0x294+ch+ch/2))==(0x1180U>>(4*(ch&1)))<<16);
     }
     printf("first528: 4-channel ordered mock success, %u writes, %u reads\n",m.nw,m.reads);
