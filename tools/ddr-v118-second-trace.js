@@ -13,7 +13,7 @@ if(options.main528){
  if(g+20!==base+0x11618||lp!==base+0x11658||dv.getUint32(g+20,true)!==0x5100||dv.getUint32(lp,true)!==0x210738)throw Error("unexpected original parameter values");
  dv.setUint32(lp,0x210210,true);dv.setUint32(g+20,0x5110,true);
 }
-const regs=Array(32).fill(0n), mmio=new Map(), trace=[];let pc=0,steps=0,curpc=0,checkpoints=[],N=0,Z=0,C=0,V=0,phase="";
+const regs=Array(32).fill(0n), mmio=new Map(), trace=[];let pc=0,steps=0,curpc=0,checkpoints=[],dram=new Map(),dramReads=0,dramWrites=0,dramBases=new Set(),N=0,Z=0,C=0,V=0,phase="";
 const mask=n=>(1n<<BigInt(n))-1n;
 const trunc=(v,n)=>v&mask(n),sign=(v,n)=>BigInt.asIntN(n,BigInt(v));
 const sx=(x,n)=>Number(sign(BigInt(x),n));
@@ -27,7 +27,9 @@ function logicflags(v,n){N=Number(!!(v&(1n<<BigInt(n-1))));Z=Number(!v);C=V=0}
 function ext(x,o){const n=[8,16,32,64,8,16,32,64][o];return o>=4?sign(x,n):trunc(x,n)}
 function logical(N,imms,immr,n){const len=31-Math.clz32((N<<6)|((~imms)&63));if(len<1)throw Error("logical immediate");const e=1<<len,s=imms&(e-1),r=immr&(e-1);let v=rot(mask(s+1),r,e),out=0n;for(let j=0;j<n;j+=e)out|=v<<BigInt(j);return out;}
 function ismm(a){return (a>=CTL&&a<CTL+0x400000&& !options.post50bc)||(a>=PHY&&a<PHY+0x1000)|| (options.post50bc&&((a>=CTL&&a<CTL+0x4000000&&((a-CTL)%0x1000000)<0x400000)||(a>=PHY&&a<PHY+0x40000)||(a>=0xfe000000&&a<0xfe008000)||(a>=0xfd580000&&a<0xfd5a0000)||(a>=0xfd7c0000&&a<0xfd8e0000)))}
-function read(a,n){a=Number(a);if(ismm(a)){if(n!==4||a%4)throw Error("MMIO width");let v=mmio.get(a)||0;if(a===CTL+0x10c84&&phase==="electrical"){if(mmio.get(CTL+0x10c80)!==1)throw Error("commit");v=1;}// Scripted acknowledgements for the same native-test seed. The PC
+// Ideal sparse byte memory for four temporary test windows, strictly offline.
+const isdram=(a,n)=>options.mainComplete&&phase==="main"&&[0,0x200000000,0x400000000,0x600000000].some(base=>a>=base&&a+n<=base+0x10000000);
+function read(a,n){a=Number(a);if(isdram(a,n)){dramReads++;let v=0n;for(let j=0;j<n;j++)v|=BigInt(dram.get(a+j)||0)<<BigInt(j*8);return v;}if(ismm(a)){if(n!==4||a%4)throw Error("MMIO width");let v=mmio.get(a)||0;if(a===CTL+0x10c84&&phase==="electrical"){if(mmio.get(CTL+0x10c80)!==1)throw Error("commit");v=1;}// Scripted acknowledgements for the same native-test seed. The PC
 // discriminates the initial DFI start and later switch wait; not a PHY model.
 // Main-run synthetic replies. Model the measured single rank per channel.
 // CA windows and mode8 data are scripted; not a physical DDR simulation.
@@ -64,18 +66,18 @@ if(off===0x10094){const mr=(mmio.get(base+0x10084)>>>8)&255;v=mr===8?0x12:mr===5
 }
 trace.push(["R",a,v]);return BigInt(v)}
 let k=a-0xff000000;if(k<0||k+n>buf.length)throw Error("read "+a.toString(16));return n===8?dv.getBigUint64(k,true):BigInt(n===4?dv.getUint32(k,true):n===2?dv.getUint16(k,true):dv.getUint8(k));}
-function write(a,v,n){a=Number(a);v=trunc(BigInt(v),8*n);if(ismm(a)){if(n!==4||a%4)throw Error("MMIO width");mmio.set(a,Number(v));trace.push(["W",a,Number(v)]);return}let k=a-0xff000000;if(k<0||k+n>buf.length)throw Error("write "+a.toString(16));if(n===8)dv.setBigUint64(k,v,true);else if(n===4)dv.setUint32(k,Number(v),true);else if(n===2)dv.setUint16(k,Number(v),true);else dv.setUint8(k,Number(v));}
+function write(a,v,n){a=Number(a);v=trunc(BigInt(v),8*n);if(isdram(a,n)){dramWrites++;dramBases.add(Math.floor(a/0x200000000)*0x200000000);if(dram.size>65536)throw Error("DDR model limit");for(let j=0;j<n;j++)dram.set(a+j,Number(v>>BigInt(j*8)&255n));return;}if(ismm(a)){if(n!==4||a%4)throw Error("MMIO width");mmio.set(a,Number(v));trace.push(["W",a,Number(v)]);return}let k=a-0xff000000;if(k<0||k+n>buf.length)throw Error("write "+a.toString(16));if(n===8)dv.setBigUint64(k,v,true);else if(n===4)dv.setUint32(k,Number(v),true);else if(n===2)dv.setUint16(k,Number(v),true);else dv.setUint8(k,Number(v));}
 function call(off,args,label){
 phase=label;trace.length=0;regs.fill(0n);args.forEach((v,j)=>put(j,BigInt(v)));regs[31]=0xff0f0000n;regs[30]=BigInt(STOP);pc=B+off;steps=0;
 while(pc!==STOP){
 if(++steps>(options.post50bc?200000:10000))throw Error("limit "+label+" "+(pc-B).toString(16));
-if(options.mainRun&&phase==="main"&&[0x9e24,0xa8b8,0xaa04,0xaa68,0xab40,0xab44,0xac20].includes(pc-B)){
+if(options.mainRun&&phase==="main"&&[0x9e24,0xa8b8,0xaa04,0xaa68,0xab40,0xab44,0xb92c,0xb930,0xb96c].concat(options.mainComplete?[]:[0xac20]).includes(pc-B)){
  const args=regs.slice(0,8).map(x=>x.toString(16));
  const H0=Number(read(B+0x12610,8)),R0=Number(read(B+0x12618,8));
  const flags=Array.from({length:7},(_,j)=>Number(read(H0+0xe8+4*j,4)));
  const geo=Array.from({length:4},(_,ch)=>Array.from({length:12},(_,j)=>Number(read(R0+ch*0x6c+j*4,4))));
  const t=Number(read(R0+0x230,8)),p=Number(read(R0+0x228,8));checkpoints.push({timing0:Number(read(t,4)),paramFreq:Number(read(p+0x2c,4)),pc:(pc-B).toString(16),steps,args,flags,geo,writes:trace.filter(x=>x[0]==="W").length});
- if(pc===B+(options.stopAt||(options.main528?0xac20:0xaa68)))break;
+ if(!options.mainComplete&&pc===B+(options.stopAt||(options.main528?0xac20:0xaa68)))break;
 }
 if((options.full89dc||options.mainRun)&&[B+0x105fc,B+0x100f4,B+0x10070].includes(pc)){pc=Number(regs[30]);continue}
 if(pc===B+0xa0c){for(let j=0n;j<regs[2];j++)write(regs[0]+j,regs[1],1);pc=Number(regs[30]);continue}
@@ -125,8 +127,8 @@ return {steps,rc:Number(regs[0]),trace:trace.slice()};
 }
 if(options.mainRun){
  if(!options.post50bc)throw Error("mainRun requires expanded MMIO ranges");
- try{const v=call(0x992c,[],"main");return {steps:v.steps,checkpoints,stoppedAt:(pc-B).toString(16),reads:v.trace.filter(x=>x[0]==="R").length,writes:v.trace.filter(x=>x[0]==="W").length,last:v.trace.slice(-12),allWrites:v.trace.filter(x=>x[0]==="W").map(x=>x.slice(1))};}
- catch(e){return {error:String(e),checkpoints,last:trace.slice(-12),pc:(curpc-B).toString(16)};}
+ try{const v=call(0x992c,[],"main");return {dramReads,dramWrites,bases:[...dramBases],rc:v.rc,returned:pc===STOP,steps:v.steps,checkpoints,stoppedAt:(pc-B).toString(16),reads:v.trace.filter(x=>x[0]==="R").length,writes:v.trace.filter(x=>x[0]==="W").length,last:v.trace.slice(-12),allWrites:v.trace.filter(x=>x[0]==="W").map(x=>x.slice(1))};}
+ catch(e){return {dramReads,dramWrites,bases:[...dramBases],error:String(e),checkpoints,last:trace.slice(-12),pc:(curpc-B).toString(16)};}
 }
 const hex=x=>Number(x).toString(16);
 const setup=()=>{write(H,CTL,8);write(H+8,PHY,8);for(const [o,v] of [[0xe8,0],[0xec,13],[0xf0,1],[0xf4,1],[0xf8,0]])write(H+o,v,4)};
@@ -184,7 +186,7 @@ const diffs=[];for(const [addr,value] of mmio){if(snapshot0.get(addr)!==value)di
 return {baseline,profiles:[c,e,p,c1,e1,p1].map(o=>o.trace.filter(x=>x[0]==='W').map(x=>x.slice(1))),second:{steps:[g.steps,c1.steps,e1.steps,p1.steps],counts:[c1.trace.length,e1.trace.length,p1.trace.length],geom:Array.from({length:15},(_,j)=>Number(read(R+j*4,4))),diffs,controllerWrites:c1.trace.filter(x=>x[0]==="W").map(x=>x.slice(1).map(hex)),phyWrites:p1.trace.filter(x=>x[0]==="W").map(x=>x.slice(1).map(hex))}};
 }
 if(require.main===module){
-const fs=require('fs'),crypto=require('crypto');const blob=fs.readFileSync(process.argv[2]);if(crypto.createHash('sha1').update(blob).digest('hex')!=='26e6d5213061dde0d8cb9aceb322c4706b864365')throw Error('wrong blob');console.log(JSON.stringify(analyze(blob,{post50bc:process.argv.includes('--post50bc')||process.argv.includes('--full89dc')||process.argv.includes('--main-run')||process.argv.includes('--main-528'),mainRun:process.argv.includes('--main-run')||process.argv.includes('--main-528'),main528:process.argv.includes('--main-528'),full89dc:process.argv.includes('--full89dc'),first89dc:process.argv.includes('--first89dc'),trainedDfi:process.argv.includes('--trained-dfi')}),null,2));
+const fs=require('fs'),crypto=require('crypto');const blob=fs.readFileSync(process.argv[2]);if(crypto.createHash('sha1').update(blob).digest('hex')!=='26e6d5213061dde0d8cb9aceb322c4706b864365')throw Error('wrong blob');console.log(JSON.stringify(analyze(blob,{post50bc:process.argv.includes('--post50bc')||process.argv.includes('--full89dc')||process.argv.includes('--main-run')||process.argv.includes('--main-528'),mainRun:process.argv.includes('--main-run')||process.argv.includes('--main-528'),main528:process.argv.includes('--main-528'),mainComplete:process.argv.includes('--main-complete'),full89dc:process.argv.includes('--full89dc'),first89dc:process.argv.includes('--first89dc'),trainedDfi:process.argv.includes('--trained-dfi')}),null,2));
 
 }
 module.exports=analyze;
