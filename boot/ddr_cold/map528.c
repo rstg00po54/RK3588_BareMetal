@@ -2,6 +2,7 @@
  * corroborated by official board UART stride/hash. No full training claim. */
 #include "map528.h"
 #include "second528_plan.h"
+#include "post528_operating_mode.h"
 #define PRIMARY ((uintptr_t)0xfd586300UL)
 #define MIRROR ((uintptr_t)0xfd587240UL)
 static void wr(const struct cold_io *i,uintptr_t a,uint32_t v){i->write(i->ctx,a,v);}
@@ -25,7 +26,7 @@ int map528_publish(const struct cold_io *i,const struct probe528_result *p,
     for(unsigned ch=0;ch<4;ch++){
         uintptr_t b=0xf7000000UL+ch*0x1000000UL;
         if(verify(i,r,1,b+0x10000,0x01080002,~0U)||
-           verify(i,r,1,b+0x10014,1,7)||
+           (verify(i,r,1,b+0x10014,1,7)&&!post528_operating_mode(i,b,r->actual))||
            verify(i,r,1,b+0x30004,0x3f,~0U)||
            verify(i,r,1,b+0x3001c,0x1f1f0707,~0U)||
            verify(i,r,1,b+0x10514,1,1))return -8;
