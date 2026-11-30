@@ -6,8 +6,10 @@ _start:
     cmp x0, #12
     b.ne 3f
     adr x0, _start
-    tst x0, #0xfff
-    b.ne 3f
+    movz x1, #0x1000
+    movk x1, #0xff01, lsl #16
+    cmp x0, x1
+    b.ne bad_base
     msr spsel, #1
     adr x0, __stack_top
     mov sp, x0
@@ -25,6 +27,20 @@ _start:
     bl boot_main
 3:
     wfe
+    b 3b
+bad_base:
+    /* Wrong upload slot: do not enter C or touch DDR registers. */
+    movz x1, #0xfeb5, lsl #16
+    mov w0, #66
+    mov w3, #0x8000
+4:
+    ldr w2, [x1, #0x14]
+    tbnz w2, #5, 5f
+    subs w3, w3, #1
+    b.ne 4b
+    b 3b
+5:
+    str w0, [x1]
     b 3b
 /* Recover only synchronous data aborts at the individual load/store. */
 .global probe32
