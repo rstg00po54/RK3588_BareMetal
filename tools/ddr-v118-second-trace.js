@@ -116,7 +116,8 @@ if(options.full89dc){
  mmio.clear();for(const [a,v] of [[0xfd7c0280,0x104],[0xfd7c0304,0x165],[0xfd7c0594,0x80]])mmio.set(a,v);
  for(let ch=0;ch<4;ch++)for(const [o,v] of [[0,0x44005011],[0xa1c,0x20820],[0xb0,0x2000017e],[0xb8,0x2640]])mmio.set(PHY+ch*0x10000+o,v);
  const seedRegs=[...mmio];
- const r=call(0x89dc,[H,R,1],"full89dc");return {steps:r.steps,rc:r.rc,seedRegs,reads:r.trace.filter(x=>x[0]==="R").length,writes:r.trace.filter(x=>x[0]==="W").map(x=>x.slice(1))};
+ if(options.first89dc)call(0x6dc4,[R,P,T,528,8,0],"generator0");
+ const r=call(0x89dc,[H,R,options.first89dc?0:1],"full89dc");return {steps:r.steps,rc:r.rc,seedRegs,reads:r.trace.filter(x=>x[0]==="R").length,writes:r.trace.filter(x=>x[0]==="W").map(x=>x.slice(1))};
 }
 
 if(options.helper){
@@ -143,7 +144,7 @@ const diffs=[];for(const [addr,value] of mmio){if(snapshot0.get(addr)!==value)di
 return {baseline,profiles:[c,e,p,c1,e1,p1].map(o=>o.trace.filter(x=>x[0]==='W').map(x=>x.slice(1))),second:{steps:[g.steps,c1.steps,e1.steps,p1.steps],counts:[c1.trace.length,e1.trace.length,p1.trace.length],geom:Array.from({length:15},(_,j)=>Number(read(R+j*4,4))),diffs,controllerWrites:c1.trace.filter(x=>x[0]==="W").map(x=>x.slice(1).map(hex)),phyWrites:p1.trace.filter(x=>x[0]==="W").map(x=>x.slice(1).map(hex))}};
 }
 if(require.main===module){
-const fs=require('fs'),crypto=require('crypto');const blob=fs.readFileSync(process.argv[2]);if(crypto.createHash('sha1').update(blob).digest('hex')!=='26e6d5213061dde0d8cb9aceb322c4706b864365')throw Error('wrong blob');console.log(JSON.stringify(analyze(blob,{post50bc:process.argv.includes('--post50bc')||process.argv.includes('--full89dc'),full89dc:process.argv.includes('--full89dc'),trainedDfi:process.argv.includes('--trained-dfi')}),null,2));
+const fs=require('fs'),crypto=require('crypto');const blob=fs.readFileSync(process.argv[2]);if(crypto.createHash('sha1').update(blob).digest('hex')!=='26e6d5213061dde0d8cb9aceb322c4706b864365')throw Error('wrong blob');console.log(JSON.stringify(analyze(blob,{post50bc:process.argv.includes('--post50bc')||process.argv.includes('--full89dc'),full89dc:process.argv.includes('--full89dc'),first89dc:process.argv.includes('--first89dc'),trainedDfi:process.argv.includes('--trained-dfi')}),null,2));
 
 }
 module.exports=analyze;
