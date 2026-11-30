@@ -4,6 +4,9 @@
 #include "../ddr_cold/second528.h"
 #include "../ddr_cold/cold528_guard.h"
 #include "../ddr_cold/map528.h"
+#if defined(DDR528_PHY_POST_COMPARE) && !defined(DDR528_DSU_GRF_COMPARE)
+#error PHY post comparison requires the previous GRF comparison configuration
+#endif
 #if defined(DDR528_DSU_GRF_COMPARE) && !defined(DDR528_DSU_REPEAT_DIAG)
 #error GRF comparison requires the guarded repeat diagnostic
 #endif
@@ -159,6 +162,13 @@ static uint32_t rd(void *v,uintptr_t a){struct ctx *c=v;
 }
 static void wr(void *v,uintptr_t a,uint32_t x){struct ctx *c=v;
     if(!c->write_enabled||!allowed(c,a))stop("[DDR528] WRITE BLOCKED\n");
+#ifdef DDR528_PHY_POST_COMPARE
+    if(c->post_stage==10){
+        uintptr_t p=0xfe0c0000UL+c->post_ch*0x10000UL;
+        if(c->post_ch>=4||(a!=p+4&&a!=p+0x10&&a!=p+0x50&&a!=p+0xafc&&a!=p+0xb4))
+            stop("[PHYPOST] WRITE BLOCKED\n");
+    }
+#endif
 #ifdef DDR528_DSU_GRF_COMPARE
     if(c->post_stage==7){
         unsigned ok=0;
@@ -211,6 +221,35 @@ static int check_mrs(const struct cold_io *io, unsigned ch){
     }
     return 0;
 }
+#ifdef DDR528_PHY_POST_COMPARE
+/* v1.18 aa14..aa3c and aa78..aab0, fixed 528 MHz LPDDR4X.
+ * 3af4 exits at 3d64 when frequency <=1599 and x4=x5=0.
+ * 6da4 is not reproduced. Only this measured-state experiment. */
+static int phy_post_compare(const struct cold_io *io,unsigned ch){
+    uintptr_t p=0xfe0c0000UL+ch*0x10000UL;
+    uint32_t a=io->read(io->ctx,p+4),b=io->read(io->ctx,p+0x10);
+    uint32_t ready=io->read(io->ctx,p+0xb4),old=io->read(io->ctx,p+0xafc);
+    val("[PHYPOST] CH ",ch);val("[PHYPOST] B4 before ",ready);val("[PHYPOST] AFC before ",old);
+    if(a!=0x489606e0U||b!=0xfc7f9000U||(ready&0xfffff800U)!=0x5dfc0000U||
+       (ready&0x7ffU)<0x1f0U||(ready&0x7ffU)>0x210U)return -1;
+    io->write(io->ctx,p+4,a|0x20);
+    io->write(io->ctx,p+0x10,b|0x200);
+    uint32_t x=io->read(io->ctx,p+0x50);
+    io->write(io->ctx,p+0x50,x|0x80000);io->delay_us(io->ctx,1);
+    x=io->read(io->ctx,p+0x50);io->write(io->ctx,p+0x50,x&~0x80000U);
+    x=io->read(io->ctx,p+0x10);io->write(io->ctx,p+0x10,x&~0x200U);
+    ready=io->read(io->ctx,p+0xb4);
+    if((ready&0xfffff800U)!=0x5dfc0000U)return -2;
+    uint32_t want=(io->read(io->ctx,p+0xafc)&0xfffff800U)|(ready>>21);
+    io->write(io->ctx,p+0xafc,want);
+    x=io->read(io->ctx,p+0xb4);io->write(io->ctx,p+0xb4,x|0x20000U);
+    x=io->read(io->ctx,p+0xb4);io->write(io->ctx,p+0xb4,x&~0x20000U);
+    x=io->read(io->ctx,p+0xafc);
+    val("[PHYPOST] AFC expected ",want);val("[PHYPOST] AFC actual ",x);
+    val("[PHYPOST] B4 after ",io->read(io->ctx,p+0xb4));
+    return x==want?0:-3;
+}
+#endif
 static void post_second(const struct cold_io *io,struct ctx *c){
     unsigned mask=0;
     for(unsigned ch=0;ch<4;ch++){
@@ -227,6 +266,11 @@ static void post_second(const struct cold_io *io,struct ctx *c){
 #endif
             c->post_stage=4;rc=check_mrs(io,ch);}
         if(rc){val("[POST] rc ",(uint32_t)rc);val("[POST] stage ",c->post_stage);val("[POST] channel ",ch);stats(c);stop("[POST] FAIL; cold reset required\n");}
+#ifdef DDR528_PHY_POST_COMPARE
+        c->post_stage=10;
+        rc=phy_post_compare(io,ch);val("[PHYPOST] rc ",(uint32_t)rc);
+        if(rc)stop("[PHYPOST] FAIL; cold reset required\n");
+#endif
         mask|=1U<<ch;val("[POST] passed mask ",mask);
     }
     stats(c);
