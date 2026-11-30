@@ -35,7 +35,7 @@ $(O)/%.bin: $(O)/%.elf
 	python3 -c 'import pathlib; p=pathlib.Path("$@"); b=p.read_bytes(); p.write_bytes(b+bytes((-len(b))%4))'
 	test "$$(wc -c < $@)" -le 65536
 pack: $(O)/reference.bin
-	sed -e 's@^Path1=bin/rk35/rk3588_usbplug_v1.11.bin.*@Path1=../../out/ddr528-bus-diag/reference.bin@' -e 's@^FlashBoot=.*@FlashBoot=../../out/ddr528-bus-diag/reference.bin@' -e 's@^PATH=.*@PATH=../../out/ddr528-bus-diag/vendor-ref.bin@' $(RKBIN)/RKBOOT/RK3588MINIALL.ini > $(O)/ref.ini
+	sed -e 's@^Path1=bin/rk35/rk3588_usbplug_v1.11.bin.*@Path1=../../out/ddr528-bus-diag/reference.bin@' -e 's@^PATH=.*@PATH=../../out/ddr528-bus-diag/vendor-ref.bin@' $(RKBIN)/RKBOOT/RK3588MINIALL.ini > $(O)/ref.ini
 	rm -f $(O)/vendor-ref.bin
 	cd $(RKBIN) && ./tools/boot_merger ../../out/ddr528-bus-diag/ref.ini
 	test -s $(O)/vendor-ref.bin
