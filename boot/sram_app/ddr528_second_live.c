@@ -248,8 +248,8 @@ static int phy_post_compare(const struct cold_io *io,unsigned ch){
     io->write(io->ctx,p+4,a|0x20);
     io->write(io->ctx,p+0x10,b|0x200);
     uint32_t x=io->read(io->ctx,p+0x50);
-    io->write(io->ctx,p+0x50,x|0x80000);io->delay_us(io->ctx,1);
-    x=io->read(io->ctx,p+0x50);io->write(io->ctx,p+0x50,x&~0x80000U);
+    io->write(io->ctx,p+0x50,x|0x01000000);io->delay_us(io->ctx,1);
+    x=io->read(io->ctx,p+0x50);io->write(io->ctx,p+0x50,x&~0x01000000U);
     x=io->read(io->ctx,p+0x10);io->write(io->ctx,p+0x10,x&~0x200U);
     ready=io->read(io->ctx,p+0xb4);
     if((ready&0xfffff800U)!=0x5dfc0000U)return -2;
