@@ -4,6 +4,9 @@
 #include "../ddr_cold/second528.h"
 #include "../ddr_cold/cold528_guard.h"
 #include "../ddr_cold/map528.h"
+#if defined(DDR528_DSU_GRF_COMPARE) && !defined(DDR528_DSU_REPEAT_DIAG)
+#error GRF comparison requires the guarded repeat diagnostic
+#endif
 #if defined(DDR528_DSU_REPEAT_DIAG) && !defined(DDR528_DSU_PATTERN_DIAG)
 #error Repeat diagnostic requires guarded pattern diagnostic
 #endif
@@ -88,7 +91,7 @@ static int dsu_probe(void){
 #ifdef DDR528_LATE_DIAG
 int post528_late(const struct cold_io *,unsigned);
 #endif
-#ifdef DDR528_GRF_DIAG
+#if defined(DDR528_GRF_DIAG) || defined(DDR528_DSU_GRF_COMPARE)
 int post528_grf(const struct cold_io *,unsigned);
 #endif
 #endif
@@ -122,7 +125,7 @@ static int allowed(const struct ctx *c,uintptr_t a){
         for(unsigned k=1;k<=3;k++)if(a==b+k*0x100000UL+0x804)return 1;
         if((a>=p&&a<=p+0xbf4)||(a>=p+0xdd0&&a<=p+0xddc))return 1;
         if((a>=pc&&a<=pc+0x38)||a==pc+0x300||a==pc+0xa00)return 1;
-#if defined(DDR528_BUS_DIAG) && defined(DDR528_GRF_DIAG)
+#if defined(DDR528_BUS_DIAG) && (defined(DDR528_GRF_DIAG) || defined(DDR528_DSU_GRF_COMPARE))
         if(c->post_stage==7&&a==(ch<2?0xfd59c000UL:0xfd59d000UL)+0x30*(ch&1)+0x18)return 1;
 #endif
         if(a==0xfd7c0000UL+4*(0x294+ch+ch/2)||a==(ch<2?0xfd59c000UL:0xfd59d000UL)+0x130+(ch&1)*4)return 1;
@@ -156,6 +159,14 @@ static uint32_t rd(void *v,uintptr_t a){struct ctx *c=v;
 }
 static void wr(void *v,uintptr_t a,uint32_t x){struct ctx *c=v;
     if(!c->write_enabled||!allowed(c,a))stop("[DDR528] WRITE BLOCKED\n");
+#ifdef DDR528_DSU_GRF_COMPARE
+    if(c->post_stage==7){
+        unsigned ok=0;
+        for(unsigned ch=0;ch<4;ch++)
+            if(a==(ch<2?0xfd59c000UL:0xfd59d000UL)+0x30*(ch&1)+0x18)ok=1;
+        if(!ok||x!=0xffff0004U)stop("[GRF] COMPARE WRITE BLOCKED\n");
+    }
+#endif
 #if defined(DDR528_BUS_DIAG) && defined(DDR528_DSU_SECURE_DIAG)
     if(c->post_stage==9&&(a!=0xfe010044UL||(x!=0&&x!=0xffffffffU)))stop("[DSU] WRITE BLOCKED\n");
 #endif
@@ -235,6 +246,17 @@ static void post_second(const struct cold_io *io,struct ctx *c){
     val("SCTLR_EL3 ",SYS(SCTLR_EL3));val("SCR_EL3 ",SYS(SCR_EL3));
 #if defined(DDR528_DSU_SECURE_DIAG)
     if(bus_snapshot())stop("[DSU] baseline read OK; no change\n");
+#ifdef DDR528_DSU_GRF_COMPARE
+    puts1("[GRF] COMPARE v1; apply decoded latency only before repeat test\n");flush();
+    c->post_stage=7;rc=post528_grf(io,mask);
+    val("[GRF] compare rc ",(uint32_t)rc);
+    if(rc)stop("[GRF] COMPARE FAIL; cold reset required\n");
+    for(unsigned ch=0;ch<4;ch++){
+        val("[GRF] compare channel ",ch);
+        val("[GRF] compare latency ",rd(c,(ch<2?0xfd59c000UL:0xfd59d000UL)+0x30*(ch&1)+0x18)&0xffffU);
+    }
+    flush();
+#endif
 #ifdef DDR528_DSU_PATTERN_DIAG
     puts1("[DSU] guarded EL3 4KiB pattern diagnostic; destructive scratch only\n");flush();
 #else
