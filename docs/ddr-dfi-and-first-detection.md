@@ -129,8 +129,9 @@ For LPDDR4X the first 41b8 call at 9e9c uses w6=16
 41b8 is a larger training/probe routine; precise training meaning
 of each mode not established. Do not label it a specific JEDEC training
 operation until its body has been decoded.
-9f9c performs MRR rank1 MR14; result 4d for LPDDR4 or 5d for
-LPDDR4X takes the failure branch 9fb8 (w26=-1); otherwise follows
+9f9c performs MRR rank selector 1 MR14. Re-decoded CCMP NE at
+9fa4/9fb0: type7 accepts 4d and type8 accepts 5d; a mismatch for
+the selected type takes failure branch 9fb8 (w26=-1). A match follows
 9f28 MR14 write and another 41b8 call at 9f6c with w6=8.
 Error handling depends on channel and result.
 a06c calls MRR rank1 MR8. Type7/8 branch a080..a0f0 updates geometry:
