@@ -5,7 +5,7 @@ static uint32_t rd(const struct cold_io *i,uintptr_t a){return i->read(i->ctx,a)
 static void wr(const struct cold_io *i,uintptr_t a,uint32_t v){i->write(i->ctx,a,v);}
 static void rmw(const struct cold_io *i,uintptr_t a,uint32_t keep,uint32_t bits){wr(i,a,(rd(i,a)&keep)|bits);}
 static void pulse(const struct cold_io *i,uintptr_t p){
-    rmw(i,p+0x50,~0U,0x80000);i->delay_us(i->ctx,1);rmw(i,p+0x50,0xfff7ffff,0);
+    rmw(i,p+0x50,~0U,0x01000000);i->delay_us(i->ctx,1);rmw(i,p+0x50,0xfeffffff,0);
 }
 static int mode8_impl(const struct cold_io *i,unsigned ch,unsigned polls,struct cold_mode8_result *out,unsigned held){
     if(!i||!i->read||!i->write||!i->delay_us||ch>=4||!polls||!out)return COLD_BAD_ARG;
