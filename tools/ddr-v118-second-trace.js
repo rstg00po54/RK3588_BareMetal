@@ -78,6 +78,10 @@ const snapshot0=new Map(mmio);
 for(let ch=0;ch<4;ch++)for(let j=0;j<12;j++)write(R+ch*0x6c+j*4,[1,10,3,1,1,0,16,0,0,0,16,0][j],4);
 let g=call(0x6dc4,[R,P,T,528,8,1],"generator1");mmio.clear();setup();let c1=call(0x5e38,[H,0,R,1],"controller1");seed();let e1=call(0x32a0,[H,0,R,0,0,0],"electrical");let p1=call(0x6aac,[H,0,R,0,1,0],"phy1");
 const diffs=[];for(const [addr,value] of mmio){if(snapshot0.get(addr)!==value)diffs.push([hex(addr),hex(snapshot0.get(addr)||0),hex(value)])}for(const [addr,value] of snapshot0)if(!mmio.has(addr))diffs.push([hex(addr),hex(value),"absent"]);
-return {baseline,second:{steps:[g.steps,c1.steps,e1.steps,p1.steps],counts:[c1.trace.length,e1.trace.length,p1.trace.length],geom:Array.from({length:15},(_,j)=>Number(read(R+j*4,4))),diffs,controllerWrites:c1.trace.filter(x=>x[0]==="W").map(x=>x.slice(1).map(hex)),phyWrites:p1.trace.filter(x=>x[0]==="W").map(x=>x.slice(1).map(hex))}};
+return {baseline,profiles:[c,e,p,c1,e1,p1].map(o=>o.trace.filter(x=>x[0]==='W').map(x=>x.slice(1))),second:{steps:[g.steps,c1.steps,e1.steps,p1.steps],counts:[c1.trace.length,e1.trace.length,p1.trace.length],geom:Array.from({length:15},(_,j)=>Number(read(R+j*4,4))),diffs,controllerWrites:c1.trace.filter(x=>x[0]==="W").map(x=>x.slice(1).map(hex)),phyWrites:p1.trace.filter(x=>x[0]==="W").map(x=>x.slice(1).map(hex))}};
 }
+if(require.main===module){
 const fs=require('fs'),crypto=require('crypto');const blob=fs.readFileSync(process.argv[2]);if(crypto.createHash('sha1').update(blob).digest('hex')!=='26e6d5213061dde0d8cb9aceb322c4706b864365')throw Error('wrong blob');console.log(JSON.stringify(analyze(blob),null,2));
+
+}
+module.exports=analyze;
