@@ -64,12 +64,20 @@ if(off===0x10080)v&=0x7fffffff;
 if(off===0x10090)v=0x10000;
 if(off===0x10094){const mr=(mmio.get(base+0x10084)>>>8)&255;v=mr===8?0x12:mr===5?1:0x5c;}
 }
+// Candidate-dependent ideal sample vector, only at actual late scoring reads.
+if(options.scanSamples&&phase==="main"&&[0xa3e4,0xa3e8,0xb664,0xb668].includes(curpc-B)){
+ const first=curpc-B<0xb000,off=a&65535,base=a-off,k=first?((mmio.get(base+0xb48)||0)>>>15)&7:((mmio.get(base+0xb00)||0)>>>15)&7,f=first?((mmio.get(base+0xb48)||0)>>>11)&7:((mmio.get(base+0xb00)||0)>>>11)&7;
+ const isA=off<0x614,j=(off-(isA?0x190:0x614))/12;
+ const low=100+(isA?40-Math.abs(k-((j+2)%8))*3-Math.abs(f-((j+3)%8))*2:0);
+ const high=120+(isA?40-Math.abs(k-((j+5)%8))*3-Math.abs(f-((j+1)%8))*2:0);
+ v=low|(high<<16);
+}
 trace.push(["R",a,v]);return BigInt(v)}
 let k=a-0xff000000;if(k<0||k+n>buf.length)throw Error("read "+a.toString(16));return n===8?dv.getBigUint64(k,true):BigInt(n===4?dv.getUint32(k,true):n===2?dv.getUint16(k,true):dv.getUint8(k));}
 function write(a,v,n){a=Number(a);v=trunc(BigInt(v),8*n);if(isdram(a,n)){dramWrites++;dramBases.add(Math.floor(a/0x200000000)*0x200000000);if(dram.size>65536)throw Error("DDR model limit");for(let j=0;j<n;j++)dram.set(a+j,Number(v>>BigInt(j*8)&255n));return;}if(ismm(a)){if(n!==4||a%4)throw Error("MMIO width");mmio.set(a,Number(v));trace.push(options.audit?["W",a,Number(v),curpc-B]:["W",a,Number(v)]);return}let k=a-0xff000000;if(k<0||k+n>buf.length)throw Error("write "+a.toString(16));if(n===8)dv.setBigUint64(k,v,true);else if(n===4)dv.setUint32(k,Number(v),true);else if(n===2)dv.setUint16(k,Number(v),true);else dv.setUint8(k,Number(v));}
 function call(off,args,label){
-phase=label;trace.length=0;regs.fill(0n);args.forEach((v,j)=>put(j,BigInt(v)));regs[31]=0xff0f0000n;regs[30]=BigInt(STOP);pc=B+off;steps=0;if(label==="score"){put(21,BigInt(PHY));put(26,BigInt(options.score.coarse));put(8,BigInt(options.score.fine));put(2,0xff080000n);put(3,0n);put(4,12n);}
-while(pc!==STOP){if(label==="score"&&pc===B+0xb6ac)break;
+phase=label;trace.length=0;regs.fill(0n);args.forEach((v,j)=>put(j,BigInt(v)));regs[31]=0xff0f0000n;regs[30]=BigInt(STOP);pc=B+off;steps=0;if(label==="scoreFirst"){put(26,BigInt(PHY));put(29,0xff080800n);put(10,BigInt(options.scoreFirst.coarse));put(8,BigInt(options.scoreFirst.fine));put(1,0n);put(4,0n);put(5,12n);put(6,0n);write(0xff0808d8,0xff080000n-0x8c8n,8);}if(label==="score"){put(21,BigInt(PHY));put(26,BigInt(options.score.coarse));put(8,BigInt(options.score.fine));put(2,0xff080000n);put(3,0n);put(4,12n);}
+while(pc!==STOP){if(label==="scoreFirst"&&pc===B+0xa460)break;if(label==="score"&&pc===B+0xb6ac)break;
 if(++steps>(options.post50bc?200000:10000))throw Error("limit "+label+" "+(pc-B).toString(16));
 if(options.mainRun&&phase==="main"&&[0x9e24,0xa8b8,0xaa04,0xaa68,0xab40,0xab44,0xb92c,0xb930,0xb96c].concat(options.mainComplete?[]:[0xac20]).includes(pc-B)){
  const args=regs.slice(0,8).map(x=>x.toString(16));
@@ -138,6 +146,13 @@ for(let j=0;j<8;j++){mmio.set(PHY+0x190+12*j,q.a[j]);mmio.set(PHY+0x614+12*j,q.b
 for(let j=0;j<16;j++)write(0xff080000+4*j,q.old[j],4);
 const r=call(0xb64c,[],"score");return {steps:r.steps,after:Array.from({length:16},(_,j)=>Number(read(0xff080000+4*j,4)))};
 }
+if(options.scoreFirst){
+const q=options.scoreFirst;
+if(![q.a,q.b,q.old].every((a,j)=>Array.isArray(a)&&a.length===(j===2?2:8)&&a.every(v=>Number.isInteger(v)&&v>=0&&v<=0xffffffff))||![q.fine,q.coarse].every(v=>Number.isInteger(v)&&v>=0&&v<=7))throw Error("invalid first score vector");
+for(let j=0;j<8;j++){mmio.set(PHY+0x190+12*j,q.a[j]);mmio.set(PHY+0x614+12*j,q.b[j]);}
+for(let j=0;j<2;j++)write(0xff080000+4*j,q.old[j],4);
+const r=call(0xa3c8,[],"scoreFirst");return {steps:r.steps,after:Array.from({length:2},(_,j)=>Number(read(0xff080000+4*j,4)))};
+}
 const hex=x=>Number(x).toString(16);
 const setup=()=>{write(H,CTL,8);write(H+8,PHY,8);for(const [o,v] of [[0xe8,0],[0xec,13],[0xf0,1],[0xf4,1],[0xf8,0]])write(H+o,v,4)};
 const seed=()=>{for(const [o,v] of [[0,0x44005011],[0xa1c,0x20820],[0xb0,0x2000017e],[0xb4,0x00200100],[0xb8,0x2640],[0xbf4,9]])mmio.set(PHY+o,v)};
@@ -194,7 +209,7 @@ const diffs=[];for(const [addr,value] of mmio){if(snapshot0.get(addr)!==value)di
 return {baseline,profiles:[c,e,p,c1,e1,p1].map(o=>o.trace.filter(x=>x[0]==='W').map(x=>x.slice(1))),second:{steps:[g.steps,c1.steps,e1.steps,p1.steps],counts:[c1.trace.length,e1.trace.length,p1.trace.length],geom:Array.from({length:15},(_,j)=>Number(read(R+j*4,4))),diffs,controllerWrites:c1.trace.filter(x=>x[0]==="W").map(x=>x.slice(1).map(hex)),phyWrites:p1.trace.filter(x=>x[0]==="W").map(x=>x.slice(1).map(hex))}};
 }
 if(require.main===module){
-const fs=require('fs'),crypto=require('crypto');const blob=fs.readFileSync(process.argv[2]);if(crypto.createHash('sha1').update(blob).digest('hex')!=='26e6d5213061dde0d8cb9aceb322c4706b864365')throw Error('wrong blob');console.log(JSON.stringify(analyze(blob,{post50bc:process.argv.includes('--post50bc')||process.argv.includes('--full89dc')||process.argv.includes('--main-run')||process.argv.includes('--main-528'),mainRun:process.argv.includes('--main-run')||process.argv.includes('--main-528'),main528:process.argv.includes('--main-528'),mainComplete:process.argv.includes('--main-complete'),audit:process.argv.includes('--audit'),full89dc:process.argv.includes('--full89dc'),first89dc:process.argv.includes('--first89dc'),trainedDfi:process.argv.includes('--trained-dfi')}),null,2));
+const fs=require('fs'),crypto=require('crypto');const blob=fs.readFileSync(process.argv[2]);if(crypto.createHash('sha1').update(blob).digest('hex')!=='26e6d5213061dde0d8cb9aceb322c4706b864365')throw Error('wrong blob');console.log(JSON.stringify(analyze(blob,{post50bc:process.argv.includes('--post50bc')||process.argv.includes('--full89dc')||process.argv.includes('--main-run')||process.argv.includes('--main-528'),mainRun:process.argv.includes('--main-run')||process.argv.includes('--main-528'),main528:process.argv.includes('--main-528'),mainComplete:process.argv.includes('--main-complete'),audit:process.argv.includes('--audit'),scanSamples:process.argv.includes('--scan-samples'),full89dc:process.argv.includes('--full89dc'),first89dc:process.argv.includes('--first89dc'),trainedDfi:process.argv.includes('--trained-dfi')}),null,2));
 
 }
 module.exports=analyze;
