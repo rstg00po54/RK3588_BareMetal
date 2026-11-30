@@ -1,5 +1,5 @@
 // Offline exact-v1.18 instruction subset, no physical IO.
-function analyze(blob){
+function analyze(blob,vector){
 const B=0xff001000,P=0xff081000,T=0xff082000,R=0xff080000,H=0xff083000,STOP=0xff090000,CTL=0xf7000000,PHY=0xfe0c0000;
 const buf=new Uint8Array(0x100000);buf.set(blob,B-0xff000000);const dv=new DataView(buf.buffer);
 const regs=Array(32).fill(0n), mmio=new Map(), trace=[];let pc=0,steps=0,N=0,Z=0,C=0,V=0,phase="";
@@ -21,8 +21,7 @@ if(a===CTL+0x10080)v&=0x7fffffff;
 if(a===CTL+0x10090)v=0x10000;
 if(a===CTL+0x10094){let d=(mmio.get(PHY+0xa2c)>>6)&31;v=0x55500&(1<<d)?0x5c:0;}
 if(a===PHY+0xa24&&(v&1))v|=2;
-if(a===PHY+0xb4)v=0x5dfc01ff;
-if(a>=PHY+0x1f0&&a<=PHY+0x254)v=a===PHY+0x254?0:0x00e000d8;
+
 }
 trace.push(["R",a,v]);return BigInt(v)}
 let k=a-0xff000000;if(k<0||k+n>buf.length)throw Error("read "+a.toString(16));return n===8?dv.getBigUint64(k,true):BigInt(n===4?dv.getUint32(k,true):n===2?dv.getUint16(k,true):dv.getUint8(k));}
@@ -90,6 +89,10 @@ let g=call(0x6dc4,[R,P,T,528,8,1],"generator1");mmio.clear();setup();let c1=call
 // Seed the isolated channel from the observed 528 MHz board plus explicit mock values.
 for(const [o,v] of [[0,0x4000500a],[4,0x489606c0],[8,0x20842001],[0x10,0xfc7f9000],[0x14,0x0083806f],[0x18,0xc4440],[0xb0,0x2002ef7f],[0xb4,0x5dfc01ff],[0xb8,0x2210],[0xa2c,0x20146],[0x688,0x0542010c]])mmio.set(PHY+o,v);
 mmio.set(CTL+0x508,0x5c);mmio.set(CTL+0x580,0x07190204);
+if(!vector)vector={period:0x1ff,raw:Array(9).fill(0xe000d8).concat(0)};
+if(!Number.isInteger(vector.period)||vector.period<1||vector.period>0x7ff||vector.raw.length!==10)throw Error('invalid training vector');
+mmio.set(PHY+0xb4,0x5dfc0000|vector.period);
+for(let j=0;j<10;j++)mmio.set(PHY+0x1f0+(j===9?0x64:12*j),vector.raw[j]);
 const seedRegs=[...mmio];
 let out=call(0x41b8,[H,0,0,R,0,0,0x18,1],"train");
 const writes=out.trace.filter(x=>x[0]==="W").map(x=>x.slice(1));
