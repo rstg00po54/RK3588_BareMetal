@@ -60,7 +60,7 @@ header_size = struct.unpack_from("<H", loader, 4)[0]
 if header_size != 102:
     fail(f"unexpected header size: {header_size}")
 if loader[44] != 1:
-    fail(f"expected RC4 disabled flag=1, got {loader[44]}")
+    fail(f"expected LDR rc4_flag=1, got {loader[44]}")
 
 # Mirror the exact lookup table and update operation in Rockchip boot_merger.c.
 # Do not regenerate this table from the polynomial: the vendor table contains
@@ -221,19 +221,58 @@ def verify_raw_payload(entry, source, label):
         fail(f"{label}: packed bytes differ from source plus 2-KiB zero padding")
     print(f"verified {entry['group']}: {entry['name']}, source={len(source)}, packed={entry['size']}, mode=raw")
 
+# boot_merger applies P_RC4 independently to each 512-byte block for every
+# ENTRY_LOADER payload. Reinitializing RC4 per block is significant: one
+# continuous RC4 stream does not match the Rockchip IDB representation.
+RC4_KEY = bytes([124, 78, 3, 4, 85, 5, 9, 7, 45, 44, 123, 56, 23, 13, 23, 17])
+
+def rockchip_rc4_block(data):
+    s = list(range(256))
+    j = 0
+    for i in range(256):
+        j = (j + s[i] + RC4_KEY[i & 15]) & 0xFF
+        s[i], s[j] = s[j], s[i]
+    i = j = 0
+    out = bytearray(data)
+    for n in range(len(out)):
+        i = (i + 1) & 0xFF
+        j = (j + s[i]) & 0xFF
+        s[i], s[j] = s[j], s[i]
+        out[n] ^= s[(s[i] + s[j]) & 0xFF]
+    return bytes(out)
+
+def rockchip_loader_transform(data):
+    if len(data) % 512:
+        fail(f"internal error: LOADER payload length {len(data)} is not 512-byte aligned")
+    return b"".join(
+        rockchip_rc4_block(data[i:i + 512])
+        for i in range(0, len(data), 512)
+    )
+
+def verify_loader_payload(entry, source, label):
+    padded_size = (len(source) + 2047) & ~2047
+    if entry["size"] != padded_size:
+        fail(f"{label}: packed size={entry['size']}, expected padded size={padded_size}")
+    padded = source + b"\0" * (padded_size - len(source))
+    expected = rockchip_loader_transform(padded)
+    actual = loader[entry["offset"]:entry["offset"] + entry["size"]]
+    if actual != expected:
+        fail(f"{label}: bytes differ from Rockchip per-512-byte RC4 transform of source plus zero padding")
+    print(f"verified {entry['group']}: {entry['name']}, source={len(source)}, packed={entry['size']}, mode=RC4-per-512-byte-block")
+
 verify_raw_payload(entries471[1], ddr, "CODE471 vendor DDR")
 verify_raw_payload(entries472[0], ref, "CODE472 reference")
-verify_raw_payload(entriesldr[1], ddr, "LOADER FlashData")
-verify_raw_payload(entriesldr[2], spl, "LOADER FlashBoot")
+verify_loader_payload(entriesldr[1], ddr, "LOADER FlashData")
+verify_loader_payload(entriesldr[2], spl, "LOADER FlashBoot")
 
 for e in (entries471[0], entriesldr[0]):
     if e["size"] != 2048:
         fail(f"{e['name']}: expected 2048-byte generated header, got {e['size']}")
     print(f"verified generated header: {e['group']} {e['name']} ({e['size']} bytes)")
 
-print(f"verified LDR header: version=0x{u32(loader, 6):x}, RC4 disabled")
+print(f"verified LDR header: version=0x{u32(loader, 6):x}, rc4_flag={loader[44]}")
 print(f"verified Rockchip CRC32: 0x{stored_crc:08x}")
 print("verified: CODE471 vendor DDR + CODE472 custom diagnostic")
-print("verified: FlashData uses the same vendor DDR; FlashBoot matches the original vendor SPL")
+print("verified: FlashData and FlashBoot match Rockchip per-512-byte RC4 encoding")
 PY
 echo 'RAM ONLY: use rkdeveloptool db; NEVER flash this diagnostic loader.'
