@@ -59,6 +59,7 @@ putc_raw:
     str w3, [x1]
     ret
 puts_raw:
+    mov x22, x30
     mov x19, x0
 6:
     ldrb w0, [x19], #1
@@ -66,6 +67,7 @@ puts_raw:
     bl putc_raw
     b 6b
 7:
+    mov x30, x22
     ret
 
 /* Return 1 on success; recover only a synchronous data abort at this load. */
