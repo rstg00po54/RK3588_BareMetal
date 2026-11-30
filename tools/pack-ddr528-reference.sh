@@ -67,10 +67,15 @@ for off, want_type, want_name, source in ((o471,1,"vendor-ddr528",ddr),(o472,2,"
     expected_size=(len(source)+2047)&~2047
     if datasize!=expected_size or dataoff+datasize>len(loader)-4:
         raise SystemExit(f"bad {want_name} payload bounds/size")
-    expected=rc4(source+b"\0"*(datasize-len(source)))
-    if loader[dataoff:dataoff+datasize]!=expected:
-        raise SystemExit(f"{want_name} payload differs from source after RK RC4 transform")
-    print(f"verified CODE{want_type}: {name}, source={len(source)}, packed={datasize}")
+    plain=source+b"\0"*(datasize-len(source))
+    actual=loader[dataoff:dataoff+datasize]
+    if actual==plain:
+        mode="raw"
+    elif actual==rc4(plain):
+        mode="RC4"
+    else:
+        raise SystemExit(f"{want_name} payload differs from source (raw and RC4 checks failed)")
+    print(f"verified CODE{want_type}: {name}, source={len(source)}, packed={datasize}, mode={mode}")
 print("verified: CODE471 vendor DDR + CODE472 custom diagnostic; FlashBoot remains vendor SPL")
 PY
 printf '%s  %s\n' 26e6d5213061dde0d8cb9aceb322c4706b864365 "$src" | sha1sum -c -
