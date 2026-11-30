@@ -12,6 +12,9 @@ static void puts1(const char *s){while(*s){if(*s=='\n')tx('\r');tx(*s++);}}
 static void hex(uint64_t x){puts1("0x");for(int j=60;j>=0;j-=4)tx("0123456789ABCDEF"[(x>>j)&15]);}
 static void val(const char *s,uint64_t x){puts1(s);hex(x);puts1("\n");}
 static void flush(void){for(unsigned j=0;j<1000000;j++)if(raw(UART+0x14)&0x40)return;}
+#if defined(DDR528_BUS_DIAG) && defined(DDR528_COLD_SIGNATURE)
+#include "ddr528_bus_snapshot.h"
+#endif
 static __attribute__((noreturn)) void stop(const char *s){puts1(s);flush();for(;;)__asm__ volatile("wfe");}
 void ddr528_live_fatal(uint64_t e,uint64_t l,uint64_t f){val("[DDR528] ESR ",e);val("ELR ",l);val("FAR ",f);stop("[DDR528] FATAL; cold reset required\n");}
 struct ctx {struct probe528_result state; struct first528_result second; uintptr_t last; uint32_t previous; unsigned have,write_enabled,second_active,post_stage,post_ch,map_enabled,dram_enabled; uint32_t last_write; unsigned reads,writes;};
@@ -130,12 +133,18 @@ static void post_second(const struct cold_io *io,struct ctx *c){
     if(rc){val("address ",r.addr);val("expected ",r.expected);val("actual ",r.actual);stats(c);stop("[MAP] FAIL; cold reset required\n");}
     puts1("[MAP] primary/mirror and sideband checks PASS\n");flush();
     c->map_enabled=0;c->post_stage=6;
+#ifdef DDR528_BUS_DIAG
+    puts1("[BUS] INDEPENDENT COLD; snapshot after map, no DDR stores\n");
+    val("SCTLR_EL3 ",SYS(SCTLR_EL3));val("SCR_EL3 ",SYS(SCR_EL3));
+    bus_snapshot();stop("[BUS] independent reference complete\n");
+#else
     val("[RAM] scratch start ",DDR528_SCRATCH_BASE);val("[RAM] bytes ",DDR528_SCRATCH_SIZE);
     puts1("[RAM] destructive scratch experiment; first write follows\n");flush();
     c->dram_enabled=1;rc=map528_smoke(io,&r);c->dram_enabled=0;
     val("[RAM] rc ",(uint32_t)rc);val("[RAM] step ",r.step);
     if(rc){val("address ",r.addr);val("expected ",r.expected);val("actual ",r.actual);stop("[RAM] FAIL; cold reset required\n");}
     stop("[DDR528] 4KiB DDR SCRATCH PASS; NO FULL TRAINING / NO DDR EXEC\n");
+#endif
 #else
     stop("[DDR528] POST SECOND CA/MODE8 DIAG PASS; NO SYSTEM MAP / NO DRAM ACCESS\n");
 #endif
