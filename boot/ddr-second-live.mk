@@ -18,7 +18,7 @@ $(O)/%.o: $(D)/%.c $(wildcard $(D)/*.h) | $(O)
 $(O)/entry.o: boot/sram_app/ddr528_live_entry.S | $(O)
 	$(AARCH64_CC) -c $< -o $@
 $(O)/live.o: boot/sram_app/ddr528_second_live.c FORCE | $(O)
-	$(AARCH64_CC) $(CFLAGS) -DDDR528_COMPACT_TRACE $(LIVE_CPPFLAGS) -c $< -o $@
+	$(AARCH64_CC) $(CFLAGS) $(LIVE_CPPFLAGS) -c $< -o $@
 $(O)/memops.o: boot/sram_app/ddr_memops.c | $(O)
 	$(AARCH64_CC) $(CFLAGS) -c $< -o $@
 $(O)/ddr528-second-live.elf: $(OBJS) boot/sram/link.ld
