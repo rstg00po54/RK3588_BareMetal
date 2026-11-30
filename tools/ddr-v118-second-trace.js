@@ -99,6 +99,22 @@ for(let ch=0;ch<4;ch++){
  if(options.trainedDfi)mmio.set(CTL+ch*0x1000000+0x580,0x07110204);
 }
 const input=[...mmio];
+if(options.helper){
+// Independent reference vectors: do not use these synthetic seeds on hardware.
+const q=options.helper;
+if(q.type==="refresh"){
+ if(!Number.isInteger(q.row)||q.row<14||q.row>18||![528,800].includes(q.freq)||![0,1].includes(q.flag))throw Error("invalid refresh vector");
+ write(R+0x18,q.row,4);
+ mmio.set(CTL+0x10200,q.flag?0x136:0x36);
+ mmio.set(CTL+0x604,0xa5a5f123);mmio.set(CTL+0x38,0x123456ab);mmio.set(CTL+0x608,0x5aab1234);
+ const v=call(0x2748,[CTL,0,R,8,q.freq],"post50bc");
+ return v.trace.filter(x=>x[0]==="W").map(x=>x.slice(1));
+}
+if(q.type!=="cb"||![0,1].includes(q.e8)||![0,13].includes(q.ec)||![0,1].includes(q.enabled))throw Error("invalid cb78 vector");
+write(H+0xe8,q.e8,4);write(H+0xec,q.ec,4);
+mmio.set(CTL+0x10100,q.enabled);mmio.set(CTL+0x10180,0xa5a500f0);mmio.set(PHY+0xe04,0x12345678);
+const v=call(0xcb78,[H,0,R],"post50bc");return v.trace.filter(x=>x[0]==="W").map(x=>x.slice(1));
+}
 const r=call(0x50bc,[H,R],"post50bc");
 // Function returns void; the x0 value at RET is not a status.
 return {steps:r.steps,seedRegs:input,reads:r.trace.filter(x=>x[0]==="R").length,writes:r.trace.filter(x=>x[0]==="W").map(x=>x.slice(1))};
