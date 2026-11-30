@@ -8,9 +8,10 @@ Scope: LPDDR4X type 8, 528 MHz, first cold probe, not the complete
 Main 9f28..9f3c writes MR14 rank mask 3 using B+50c low halfword;
 9f40..9f6c invokes 41b8 with operation mask 8 instead of 0x10.
 Arguments: H,ch,0,R,0,0,8,1, stack argument ff.
-Correction to earlier notes: in 9f8c..9fbc, if the special MR14
-read returns 4d for type7 or 5d for type8, it branches to failure
-(w26=-1), NOT success. Otherwise it branches to 9f28.
+Correction verified from actual instruction words: in 9f8c..9fbc,
+CCMP executes only when the preceding CMP is NE. Type7 accepts
+MR14=4d; type8 accepts MR14=5d. Matches branch to 9f28; mismatches
+for these types branch to failure (w26=-1).
 The full main state machine still needs reconstruction.
 
 For 528, PHY+b8 high two bits zero, the operation enters 4dc0:
