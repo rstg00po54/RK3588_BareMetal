@@ -46,8 +46,8 @@ static int ca_impl(const struct cold_io *i,unsigned ch,unsigned polls,struct col
     /* Combined 0x18 experiment: keep common 3114/PHY entry state until mode8 finishes. */
     if(hold){*out=r;return COLD_OK;}
     rmw(i,p+0xb0,0xff7fffff,0);rmw(i,p+0x160,0xfffffffe,0);
-    /* 16c0: pulse PHY+0x50 bit19 for 1 us. */
-    rmw(i,p+0x50,0xffffffff,0x80000);i->delay_us(i->ctx,1);rmw(i,p+0x50,0xfff7ffff,0);
+    /* 16c0: pulse PHY+0x50 bit24 for 1 us. */
+    rmw(i,p+0x50,0xffffffff,0x01000000);i->delay_us(i->ctx,1);rmw(i,p+0x50,0xfeffffff,0);
     if(restore_zq)rmw(i,c+0x280,0x7fffffff,0);
     rmw(i,c+0x208,0xfffffffe,0);wr(i,c+0x208,rd(i,c+0x208)^16);
     *out=r;return COLD_OK;
