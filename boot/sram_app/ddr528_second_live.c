@@ -4,6 +4,9 @@
 #include "../ddr_cold/second528.h"
 #include "../ddr_cold/cold528_guard.h"
 #include "../ddr_cold/map528.h"
+#if defined(DDR528_DSU_PATTERN_DIAG) && (!defined(DDR528_DSU_SECURE_DIAG) || !defined(DDR528_BUS_DIAG) || !defined(DDR528_COLD_SIGNATURE) || !defined(DDR528_MAP_SMOKE))
+#error Pattern requires the guarded DSU cold bus diagnostic
+#endif
 #define SYS(reg) ({uint64_t x;__asm__ volatile("mrs %0, " #reg:"=r"(x));x;})
 #define UART 0xfeb50000UL
 static uint32_t raw(uintptr_t a){return *(volatile const uint32_t*)a;}
@@ -19,10 +22,28 @@ static void flush(void){for(unsigned j=0;j<1000000;j++)if(raw(UART+0x14)&0x40)re
 #endif
 #ifdef DDR528_DSU_SECURE_DIAG
 int post528_dsu_secure(const struct cold_io *,unsigned,int (*)(void));
+#ifdef DDR528_DSU_PATTERN_DIAG
+#include "../ddr_cold/ddr528_pattern.h"
+extern int probe_store32(uintptr_t,uint32_t);
+static int pattern_addr(uintptr_t a){return !(a&3)&&a>=DDR528_PATTERN_BASE&&a<DDR528_PATTERN_BASE+DDR528_PATTERN_BYTES;}
+static int pattern_load(uintptr_t a,uint32_t *v){return pattern_addr(a)&&probe32(a,v);}
+static int pattern_store(uintptr_t a,uint32_t v){return pattern_addr(a)&&probe_store32(a,v);}
+static int dsu_probe(void){
+    struct ddr528_pattern_result r;
+    __asm__ volatile("dsb sy; isb":::"memory");
+    if(!bus_reg(DDR528_PATTERN_BASE))return 0;
+    puts1("[RAM] destructive 4KiB scratch; first store follows\n");flush();
+    int rc=ddr528_pattern(pattern_load,pattern_store,&r);
+    val("[RAM] pattern rc ",(uint32_t)rc);val("[RAM] phase ",r.phase);
+    val("[RAM] address ",r.address);val("[RAM] expected ",r.expected);val("[RAM] actual ",r.actual);flush();
+    return rc==0;
+}
+#else
 static int dsu_probe(void){
     __asm__ volatile("dsb sy; isb":::"memory");
     return bus_reg(0x02000000UL);
 }
+#endif
 #endif
 #ifdef DDR528_LATE_DIAG
 int post528_late(const struct cold_io *,unsigned);
@@ -169,14 +190,23 @@ static void post_second(const struct cold_io *io,struct ctx *c){
     val("SCTLR_EL3 ",SYS(SCTLR_EL3));val("SCR_EL3 ",SYS(SCR_EL3));
 #if defined(DDR528_DSU_SECURE_DIAG)
     if(bus_snapshot())stop("[DSU] baseline read OK; no change\n");
+#ifdef DDR528_DSU_PATTERN_DIAG
+    puts1("[DSU] guarded EL3 4KiB pattern diagnostic; destructive scratch only\n");flush();
+#else
     puts1("[DSU] isolated EL3 secure-master read diagnostic; no DRAM stores\n");flush();
+#endif
     c->post_stage=9;rc=post528_dsu_secure(io,mask,dsu_probe);
     val("[DSU] rc ",(uint32_t)rc);
     if(rc<0)stop("[DSU] guard/readback/restore failed; cold reset required\n");
     __asm__ volatile("dsb sy; isb":::"memory");
     puts1("[DSU] original permission restored\n");flush();
+#ifdef DDR528_DSU_PATTERN_DIAG
+    if(rc==1)stop("[DDR528] 4KiB PATTERN PASS; cold reset required\n");
+    stop("[DDR528] 4KiB PATTERN FAIL; cold reset required\n");
+#else
     if(rc==1)stop("[DSU] READ returned; data not validated; cold reset required\n");
     stop("[DSU] STILL ABORT; cold reset required\n");
+#endif
 #elif defined(DDR528_LATE_DIAG)
     if(bus_snapshot())stop("[LATE] baseline read OK; no change\n");
     puts1("[LATE] baseline abort; guarded ce24 experiment\n");flush();

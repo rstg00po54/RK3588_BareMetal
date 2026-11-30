@@ -8,7 +8,7 @@ D := boot/ddr_cold
 A := boot/sram_app
 RKBIN := reference/rkbin
 CFLAGS := -Os -std=c11 -Wall -Wextra -Werror -ffreestanding -fpie -fno-builtin -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -mgeneral-regs-only -mstrict-align -fstack-usage
-NAMES := first528 ctl528 phy528 dfi_fragments freq528 cold528_guard probe528 train528 ca_scan train528_mode8 lp4x_geometry second528 second528_plan map528 posttrain post528_grf post528_late post528_dsu_secure
+NAMES := first528 ctl528 phy528 dfi_fragments freq528 cold528_guard probe528 train528 ca_scan train528_mode8 lp4x_geometry second528 second528_plan map528 posttrain post528_grf post528_late post528_dsu_secure ddr528_pattern
 OBJS := $(addprefix $(O)/,$(addsuffix .o,$(NAMES))) $(O)/entry.o $(O)/live.o $(O)/memops.o
 .PHONY: all clean pack pack528 FORCE
 all: $(O)/cold.bin $(O)/reference.bin

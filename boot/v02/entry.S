@@ -40,12 +40,19 @@ early_fail:
     str w0, [x1]
     b 3b
 
-/* Return 1 on success; recover only a synchronous data abort at this load. */
+/* Return 1 on success; recover only a synchronous data abort at these accesses. */
 .global probe32
 probe32:
 probe_load:
     ldr w2, [x0]
     str w2, [x1]
+    mov w0, #1
+    ret
+.global probe_store32
+probe_store32:
+probe_store:
+    str w1, [x0]
+    dsb sy
     mov w0, #1
     ret
 probe_fail:
@@ -59,7 +66,11 @@ sync_handler:
     mrs x3, elr_el3
     adr x4, probe_load
     cmp x3, x4
+    b.eq probe_recover
+    adr x4, probe_store
+    cmp x3, x4
     b.ne fatal
+probe_recover:
     adr x3, probe_fail
     msr elr_el3, x3
     eret
