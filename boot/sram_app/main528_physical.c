@@ -13,6 +13,7 @@ volatile uint64_t main528_esr,main528_elr,main528_far;
 struct cold528_snapshot main528_snapshot;
 struct main528_result main528_state;
 static struct main528_access policy;
+static volatile unsigned fatal_reporting;
 static const uint8_t tags[780],param[320];
 static void halt(void){for(;;)__asm__ volatile("wfe");}
 /* UART is a separate, pre-existing SRAM-shell debug path; no UART setup. */
@@ -21,7 +22,7 @@ static void msg(const char*s){while(*s){if(*s=='\n')tx('\r');tx(*s++);}}
 static void hex(uint64_t v){for(int j=60;j>=0;j-=4)tx("0123456789abcdef"[(v>>j)&15]);}
 static void val(const char*s,uint64_t v){msg(s);hex(v);msg("\n");}
 static void stop(uint32_t s){main528_status=s;val("status ",s);val("stage ",main528_state.stage);val("channel ",main528_state.ch);val("address ",main528_address);val("value ",main528_value);val("reads ",main528_reads);val("writes ",main528_writes);halt();}
-void boot_fatal(uint64_t e,uint64_t l,uint64_t f){main528_esr=e;main528_elr=l;main528_far=f;main528_status=0x528f00fe;halt();}
+void boot_fatal(uint64_t e,uint64_t l,uint64_t f){main528_esr=e;main528_elr=l;main528_far=f;main528_status=0x528f00fe;if(!fatal_reporting){fatal_reporting=1;msg("FATAL EL3\n");val("ESR ",e);val("ELR ",l);val("FAR ",f);val("last address ",main528_address);}halt();}
 static int preallowed(uintptr_t a){
  if(a&3)return 0;
  if((a>=0xfd58a208UL&&a<=0xfd58a214UL)||a==0xf7010014UL||a==0xfd8d8110UL||a==0xfd7c0280UL||a==0xfd7c0304UL)return 1;
@@ -32,7 +33,7 @@ static int preallowed(uintptr_t a){
 }
 static uint32_t load(uintptr_t a){uint32_t v;main528_address=a;if(!probe32(a,&v))stop(0x528f00fc);main528_value=v;main528_reads++;return v;}
 static void store(uintptr_t a,uint32_t v){main528_address=a;main528_value=v;if(!probe_store32(a,v))stop(0x528f00fb);main528_writes++;}
-static uint32_t pread(void*ctx,uintptr_t a){(void)ctx;if(!preallowed(a)){main528_address=a;stop(0x528f00fd);}return load(a);}
+static uint32_t pread(void*ctx,uintptr_t a){(void)ctx;if(!preallowed(a)){main528_address=a;stop(0x528f00fd);}val("PRE R ",a);uint32_t v=load(a);val("PRE V ",v);return v;}
 static uint32_t rd(void*ctx,uintptr_t a){(void)ctx;if(!main528_access_allowed(&policy,a,0)){main528_address=a;stop(0x528f00fd);}return load(a);}
 static void wr(void*ctx,uintptr_t a,uint32_t v){(void)ctx;if(!main528_access_allowed(&policy,a,1)){main528_address=a;main528_value=v;stop(0x528f00fd);}store(a,v);}
 static void delay(void*ctx,unsigned us){(void)ctx;uint64_t t=SYS(CNTPCT_EL0);for(unsigned j=0;j<1000000;j++)if(SYS(CNTPCT_EL0)-t>=24ULL*us)return;stop(0x528f00fa);}
@@ -83,13 +84,16 @@ static void scratch(void){
 void boot_main(void){main528_status=0x528f0001;
  if(SYS(CurrentEL)!=12||(SYS(SCTLR_EL3)&0x1005)||SYS(CNTFRQ_EL0)!=24000000){main528_status=0x528f00f8;return;}
  msg("DDR528 physical candidate; fresh cold boot only\n");
- const struct cold_io pre={0,pread,0,0};if(cold528_snapshot(&pre,&main528_snapshot))stop(0x528f00f7);
+ msg("preflight begin\n");
+ const struct cold_io pre={0,pread,0,0};int pre_rc=cold528_snapshot(&pre,&main528_snapshot);
+ val("preflight faults ",main528_snapshot.faults);if(pre_rc)stop(0x528f00f7);
 #ifndef DDR528_COLD_SIGNATURE
  msg("locked: no reviewed cold signature\n");stop(0x528f00f6);
 #else
  if(!matches(&main528_snapshot))stop(0x528f00f5);
+ msg("cold signature PASS\n");
 #endif
- delay(0,1);
+ delay(0,1);msg("timer PASS\n");
  const struct main528_platform p={.mmio={0,rd,wr,delay},.memory={0,memwrite,memread},.gate=gate,.publish=publish,.tags=tags,.param=param};
  int rc=main528_flow(&p,1000,&main528_state);val("flow rc ",(uint32_t)rc);if(rc){val("probe stage ",main528_state.probe.stage);val("first stage ",main528_state.probe.first.stage);val("second stage ",main528_state.second.stage);val("late stage ",main528_state.late.stage);val("map step ",main528_state.final.map.step);stop(rc==-91?0x528f0002:0x528f00f4);}
 #ifdef DDR528_ALLOW_TEMP_WALK
