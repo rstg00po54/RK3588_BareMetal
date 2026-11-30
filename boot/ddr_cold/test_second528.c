@@ -1,6 +1,7 @@
 #include "second528.h"
 #include <assert.h>
 #include <stdio.h>
+#include <inttypes.h>
 struct reg {uintptr_t a;uint32_t v;};
 struct mock {
     struct reg r[1024], writes[2048];unsigned n,nw,reads,delay,started,completed,switched,mr14;
@@ -60,6 +61,10 @@ int main(void){struct first528_result r;struct mock m;struct cold_io io={&m,rd,w
         assert(get(&m,0xfd7c0000UL+4*(0x294+ch+ch/2))==(0x1180U>>(4*(ch&1)))<<16);
     }
     printf("second528: 4-channel ordered mock success, %u writes, %u reads\n",m.nw,m.reads);
+#ifdef DDR528_TRACE_WRITES
+    for(unsigned j=0;j<m.nw;j++)printf("W %08" PRIxPTR " %08" PRIx32 "\n",m.writes[j].a,m.writes[j].v);
+    return 0;
+#endif
     const enum first528_stage failures[]={F528_ELECTRICAL,F528_RELEASE,F528_DFI_START,F528_NORMAL,F528_MR,F528_ZQ,F528_PHY_ACK,F528_SWITCH,F528_PHY_READY};
     unsigned cases=0;
     for(unsigned ch=0;ch<4;ch++)for(unsigned j=0;j<sizeof failures/sizeof failures[0];j++){
