@@ -7,7 +7,7 @@ Run from repository root.
 from pathlib import Path
 import subprocess, tempfile
 s=Path('boot/sram_app/ddr528_second_live.c').read_text()
-start=s.index('static int check_mrs(');end=s.index('\n#endif',start)
+start=s.index('static int check_mrs(');end=s.index('\n#endif\n#if defined(DDR528_COLD_SIGNATURE)',start)
 core=s[start:end]
 preamble=r'''
 #include <stdio.h>
