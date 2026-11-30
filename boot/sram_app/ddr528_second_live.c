@@ -4,6 +4,9 @@
 #include "../ddr_cold/second528.h"
 #include "../ddr_cold/cold528_guard.h"
 #include "../ddr_cold/map528.h"
+#if defined(DDR528_COMBINED18_DIAG) && (!defined(DDR528_DSU_GRF_COMPARE) || defined(DDR528_PHY_POST_COMPARE))
+#error Combined training comparison uses GRF-only baseline and no PHYPOST
+#endif
 #if defined(DDR528_PHY_POST_PULSE_ONLY) && !defined(DDR528_PHY_POST_COMPARE)
 #error Pulse-only comparison requires PHY post comparison
 #endif
@@ -272,10 +275,24 @@ static void post_second(const struct cold_io *io,struct ctx *c){
     for(unsigned ch=0;ch<4;ch++){
         struct cold_ca_result ca={0};struct cold_mode8_result m8={0};int rc;
         c->post_ch=ch;c->post_stage=1;val("[POST] CH ",ch);
+#ifdef DDR528_COMBINED18_DIAG
+        puts1("[POST] COMBINED18 v1; hold shared CA state through MODE8\n");flush();
+        rc=cold_train528_ca_hold(io,ch,1000,&ca);
+#else
         rc=cold_train528_ca(io,ch,1000,&ca);
+#endif
         if(!rc){val("[POST] CA passing ",ca.passing);val("[POST] CA selected ",ca.selected);val("[POST] CA DFI ",ca.dfi);
-            c->post_stage=2;rc=check_mrs(io,ch);}
-        if(!rc){c->post_stage=3;rc=cold_train528_mode8(io,ch,1000,&m8);}
+#ifndef DDR528_COMBINED18_DIAG
+            c->post_stage=2;rc=check_mrs(io,ch);
+#endif
+        }
+        if(!rc){c->post_stage=3;
+#ifdef DDR528_COMBINED18_DIAG
+            rc=cold_train528_mode8_held(io,ch,1000,&m8);
+#else
+            rc=cold_train528_mode8(io,ch,1000,&m8);
+#endif
+        }
         if(!rc){val("[POST] mode8 period ",m8.period);
 #ifdef DDR528_DSU_REPEAT_DIAG
             for(unsigned j=0;j<10;j++){val("[POST] mode8 sample ",j);val("[POST] mode8 raw ",m8.raw[j]);val("[POST] mode8 fine ",m8.fine[j]);}
