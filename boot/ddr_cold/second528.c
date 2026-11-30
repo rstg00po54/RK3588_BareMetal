@@ -34,7 +34,7 @@ static void prefix(const struct cold_io *i,unsigned ch){
     wr(i,gr,0x00080008);i->delay_us(i->ctx,5);wr(i,pc+0xa00,0x00020000);
     wr(i,r,m|(m<<16));i->delay_us(i->ctx,5);wr(i,r,bit<<16);i->delay_us(i->ctx,5);
     wr(i,gr,0x00080000);wr(i,pc+0xa00,0x00020002);
-    wr(i,ph+0xbf4,9);rmw(i,ph,0xfcf7ffff,0); /* 6180 / 6aac mode1 */
+    wr(i,ph+0xa94,9);rmw(i,ph,0xfcf7ffff,0); /* 6180 / 6aac mode1 */
     wr(i,pc+0xa00,0x00020000);wr(i,gr,0x00080008);
     wr(i,r,last|(last<<16));i->delay_us(i->ctx,10);wr(i,r,last<<16);i->delay_us(i->ctx,50);
 }
