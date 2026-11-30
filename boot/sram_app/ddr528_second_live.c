@@ -14,8 +14,15 @@ static void val(const char *s,uint64_t x){puts1(s);hex(x);puts1("\n");}
 static void flush(void){for(unsigned j=0;j<1000000;j++)if(raw(UART+0x14)&0x40)return;}
 #if defined(DDR528_BUS_DIAG) && defined(DDR528_COLD_SIGNATURE)
 #include "ddr528_bus_snapshot.h"
-#if defined(DDR528_LATE_DIAG) && defined(DDR528_GRF_DIAG)
+#if (defined(DDR528_LATE_DIAG) + defined(DDR528_GRF_DIAG) + defined(DDR528_DSU_SECURE_DIAG)) > 1
 #error Select only one post-map experiment
+#endif
+#ifdef DDR528_DSU_SECURE_DIAG
+int post528_dsu_secure(const struct cold_io *,unsigned,int (*)(void));
+static int dsu_probe(void){
+    __asm__ volatile("dsb sy; isb":::"memory");
+    return bus_reg(0x02000000UL);
+}
 #endif
 #ifdef DDR528_LATE_DIAG
 int post528_late(const struct cold_io *,unsigned);
@@ -31,6 +38,9 @@ struct ctx {struct probe528_result state; struct first528_result second; uintptr
  * used by the first-pass code; this is not a silicon access guarantee. */
 static int allowed(const struct ctx *c,uintptr_t a){
     if(a&3)return 0;
+#if defined(DDR528_BUS_DIAG) && defined(DDR528_DSU_SECURE_DIAG)
+    if(c->post_stage==9)return (a>=0xfe010000UL&&a<=0xfe010044UL)||(a>=0xfe0100f0UL&&a<=0xfe0100fcUL);
+#endif
 #ifdef DDR528_MAP_SMOKE
     if(c->map_enabled&&((a>=0xfd586300UL&&a<=0xfd58631cUL)||
        (a>=0xfd587240UL&&a<=0xfd58725cUL)||a==0xfd59e010UL||a==0xfd59800cUL))return 1;
@@ -85,6 +95,9 @@ static uint32_t rd(void *v,uintptr_t a){struct ctx *c=v;
 }
 static void wr(void *v,uintptr_t a,uint32_t x){struct ctx *c=v;
     if(!c->write_enabled||!allowed(c,a))stop("[DDR528] WRITE BLOCKED\n");
+#if defined(DDR528_BUS_DIAG) && defined(DDR528_DSU_SECURE_DIAG)
+    if(c->post_stage==9&&(a!=0xfe010044UL||(x!=0&&x!=0xffffffffU)))stop("[DSU] WRITE BLOCKED\n");
+#endif
     trace_stage(c);
 #ifdef DDR528_COMPACT_TRACE
     puts1("W ");hex32((uint32_t)a);tx(' ');hex32(x);puts1("\n");flush();
@@ -154,7 +167,17 @@ static void post_second(const struct cold_io *io,struct ctx *c){
 #ifdef DDR528_BUS_DIAG
     puts1("[BUS] INDEPENDENT COLD; snapshot after map, no DDR stores\n");
     val("SCTLR_EL3 ",SYS(SCTLR_EL3));val("SCR_EL3 ",SYS(SCR_EL3));
-#if defined(DDR528_LATE_DIAG)
+#if defined(DDR528_DSU_SECURE_DIAG)
+    if(bus_snapshot())stop("[DSU] baseline read OK; no change\n");
+    puts1("[DSU] isolated EL3 secure-master read diagnostic; no DRAM stores\n");flush();
+    c->post_stage=9;rc=post528_dsu_secure(io,mask,dsu_probe);
+    val("[DSU] rc ",(uint32_t)rc);
+    if(rc<0)stop("[DSU] guard/readback/restore failed; cold reset required\n");
+    __asm__ volatile("dsb sy; isb":::"memory");
+    puts1("[DSU] original permission restored\n");flush();
+    if(rc==1)stop("[DSU] READ returned; data not validated; cold reset required\n");
+    stop("[DSU] STILL ABORT; cold reset required\n");
+#elif defined(DDR528_LATE_DIAG)
     if(bus_snapshot())stop("[LATE] baseline read OK; no change\n");
     puts1("[LATE] baseline abort; guarded ce24 experiment\n");flush();
     c->post_stage=8;rc=post528_late(io,mask);
