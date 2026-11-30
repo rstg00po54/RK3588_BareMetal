@@ -1,6 +1,7 @@
 /* v1.18 ce24..cecc, cf38 descriptor bases; isolated post-map experiment.
  * Only the measured fixed-528 cold state. No firewall or DRAM writes. */
 #include "cold_steps.h"
+#include "post528_operating_mode.h"
 #define CRU 0xfd7c0000UL
 static uintptr_t phy(unsigned ch){return 0xfe0c0018UL+ch*0x10000UL;}
 static uintptr_t grf(unsigned ch){return (ch<2?0xfd59c000UL:0xfd59d000UL)+0x30*(ch&1)+0x1c;}
@@ -21,7 +22,7 @@ int post528_late(const struct cold_io *i,unsigned mask){
         uintptr_t b=0xf7000000UL+ch*0x1000000UL;
         if(i->read(i->ctx,b+0x10000)!=0x01080002||
            i->read(i->ctx,b+0x10008)!=0||
-           (i->read(i->ctx,b+0x10014)&7)!=1||
+           !post528_operating_mode(i,b,i->read(i->ctx,b+0x10014))||
            (i->read(i->ctx,b+0x10514)&1)!=1||
            i->read(i->ctx,b+0x20090)!=1||
            i->read(i->ctx,grf(ch))!=0x10)return COLD_BAD_ARG;
