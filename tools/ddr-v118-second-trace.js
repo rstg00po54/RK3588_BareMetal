@@ -13,7 +13,7 @@ if(options.main528){
  if(g+20!==base+0x11618||lp!==base+0x11658||dv.getUint32(g+20,true)!==0x5100||dv.getUint32(lp,true)!==0x210738)throw Error("unexpected original parameter values");
  dv.setUint32(lp,0x210210,true);dv.setUint32(g+20,0x5110,true);
 }
-const regs=Array(32).fill(0n), mmio=new Map(), trace=[];let pc=0,steps=0,curpc=0,checkpoints=[],dram=new Map(),dramReads=0,dramWrites=0,dramBases=new Set(),N=0,Z=0,C=0,V=0,phase="";
+const regs=Array(32).fill(0n), mmio=new Map(), trace=[];let calls=[],pc=0,steps=0,curpc=0,checkpoints=[],dram=new Map(),dramReads=0,dramWrites=0,dramBases=new Set(),N=0,Z=0,C=0,V=0,phase="";
 const mask=n=>(1n<<BigInt(n))-1n;
 const trunc=(v,n)=>v&mask(n),sign=(v,n)=>BigInt.asIntN(n,BigInt(v));
 const sx=(x,n)=>Number(sign(BigInt(x),n));
@@ -66,7 +66,7 @@ if(off===0x10094){const mr=(mmio.get(base+0x10084)>>>8)&255;v=mr===8?0x12:mr===5
 }
 trace.push(["R",a,v]);return BigInt(v)}
 let k=a-0xff000000;if(k<0||k+n>buf.length)throw Error("read "+a.toString(16));return n===8?dv.getBigUint64(k,true):BigInt(n===4?dv.getUint32(k,true):n===2?dv.getUint16(k,true):dv.getUint8(k));}
-function write(a,v,n){a=Number(a);v=trunc(BigInt(v),8*n);if(isdram(a,n)){dramWrites++;dramBases.add(Math.floor(a/0x200000000)*0x200000000);if(dram.size>65536)throw Error("DDR model limit");for(let j=0;j<n;j++)dram.set(a+j,Number(v>>BigInt(j*8)&255n));return;}if(ismm(a)){if(n!==4||a%4)throw Error("MMIO width");mmio.set(a,Number(v));trace.push(["W",a,Number(v)]);return}let k=a-0xff000000;if(k<0||k+n>buf.length)throw Error("write "+a.toString(16));if(n===8)dv.setBigUint64(k,v,true);else if(n===4)dv.setUint32(k,Number(v),true);else if(n===2)dv.setUint16(k,Number(v),true);else dv.setUint8(k,Number(v));}
+function write(a,v,n){a=Number(a);v=trunc(BigInt(v),8*n);if(isdram(a,n)){dramWrites++;dramBases.add(Math.floor(a/0x200000000)*0x200000000);if(dram.size>65536)throw Error("DDR model limit");for(let j=0;j<n;j++)dram.set(a+j,Number(v>>BigInt(j*8)&255n));return;}if(ismm(a)){if(n!==4||a%4)throw Error("MMIO width");mmio.set(a,Number(v));trace.push(options.audit?["W",a,Number(v),curpc-B]:["W",a,Number(v)]);return}let k=a-0xff000000;if(k<0||k+n>buf.length)throw Error("write "+a.toString(16));if(n===8)dv.setBigUint64(k,v,true);else if(n===4)dv.setUint32(k,Number(v),true);else if(n===2)dv.setUint16(k,Number(v),true);else dv.setUint8(k,Number(v));}
 function call(off,args,label){
 phase=label;trace.length=0;regs.fill(0n);args.forEach((v,j)=>put(j,BigInt(v)));regs[31]=0xff0f0000n;regs[30]=BigInt(STOP);pc=B+off;steps=0;
 while(pc!==STOP){
@@ -88,7 +88,7 @@ const a=get(rn,n),b=get(rm,n);
 try{
 if(w===0xd503201f)continue;
 if(match(0x9f000000,0x90000000)||match(0x9f000000,0x10000000)){let d=sx(((w>>>5)&0x7ffff)*4+((w>>>29)&3),21);put(rd,BigInt((sf?(cur&~4095)>>>0:cur)+(sf?d*4096:d)));continue}
-if(match(0x7c000000,0x14000000)){if(sf)put(30,BigInt(pc));pc=cur+4*sx(w&0x3ffffff,26);continue}
+if(match(0x7c000000,0x14000000)){if(sf){put(30,BigInt(pc));if(options.audit&&phase==="main"&&cur-B>=0xab44&&cur-B<0xb978){const to=cur-B+4*sx(w&0x3ffffff,26);if(to!==0x100f4)calls.push({pc:cur-B,to,steps,writes:trace.filter(x=>x[0]==="W").length,args:regs.slice(0,8).map(x=>x.toString(16))});}}pc=cur+4*sx(w&0x3ffffff,26);continue}
 if(match(0xff000010,0x54000000)){if(cond(w&15))pc=cur+4*sx((w>>>5)&0x7ffff,19);continue}
 if(match(0x7e000000,0x34000000)){if((get(rd,n)===0n)!==Boolean((w>>>24)&1))pc=cur+4*sx((w>>>5)&0x7ffff,19);continue}
 if(match(0x7e000000,0x36000000)){let bit=(w>>>31)*32+((w>>>19)&31);if((!(get(rd)&(1n<<BigInt(bit))))!==Boolean((w>>>24)&1))pc=cur+4*sx((w>>>5)&0x3fff,14);continue}
@@ -127,7 +127,7 @@ return {steps,rc:Number(regs[0]),trace:trace.slice()};
 }
 if(options.mainRun){
  if(!options.post50bc)throw Error("mainRun requires expanded MMIO ranges");
- try{const v=call(0x992c,[],"main");return {dramReads,dramWrites,bases:[...dramBases],rc:v.rc,returned:pc===STOP,steps:v.steps,checkpoints,stoppedAt:(pc-B).toString(16),reads:v.trace.filter(x=>x[0]==="R").length,writes:v.trace.filter(x=>x[0]==="W").length,last:v.trace.slice(-12),allWrites:v.trace.filter(x=>x[0]==="W").map(x=>x.slice(1))};}
+ try{const v=call(0x992c,[],"main");return {calls:options.audit?calls:undefined,dramReads,dramWrites,bases:[...dramBases],rc:v.rc,returned:pc===STOP,steps:v.steps,checkpoints,stoppedAt:(pc-B).toString(16),reads:v.trace.filter(x=>x[0]==="R").length,writes:v.trace.filter(x=>x[0]==="W").length,last:v.trace.slice(-12),allWrites:v.trace.filter(x=>x[0]==="W").map(x=>x.slice(1))};}
  catch(e){return {dramReads,dramWrites,bases:[...dramBases],error:String(e),checkpoints,last:trace.slice(-12),pc:(curpc-B).toString(16)};}
 }
 const hex=x=>Number(x).toString(16);
@@ -186,7 +186,7 @@ const diffs=[];for(const [addr,value] of mmio){if(snapshot0.get(addr)!==value)di
 return {baseline,profiles:[c,e,p,c1,e1,p1].map(o=>o.trace.filter(x=>x[0]==='W').map(x=>x.slice(1))),second:{steps:[g.steps,c1.steps,e1.steps,p1.steps],counts:[c1.trace.length,e1.trace.length,p1.trace.length],geom:Array.from({length:15},(_,j)=>Number(read(R+j*4,4))),diffs,controllerWrites:c1.trace.filter(x=>x[0]==="W").map(x=>x.slice(1).map(hex)),phyWrites:p1.trace.filter(x=>x[0]==="W").map(x=>x.slice(1).map(hex))}};
 }
 if(require.main===module){
-const fs=require('fs'),crypto=require('crypto');const blob=fs.readFileSync(process.argv[2]);if(crypto.createHash('sha1').update(blob).digest('hex')!=='26e6d5213061dde0d8cb9aceb322c4706b864365')throw Error('wrong blob');console.log(JSON.stringify(analyze(blob,{post50bc:process.argv.includes('--post50bc')||process.argv.includes('--full89dc')||process.argv.includes('--main-run')||process.argv.includes('--main-528'),mainRun:process.argv.includes('--main-run')||process.argv.includes('--main-528'),main528:process.argv.includes('--main-528'),mainComplete:process.argv.includes('--main-complete'),full89dc:process.argv.includes('--full89dc'),first89dc:process.argv.includes('--first89dc'),trainedDfi:process.argv.includes('--trained-dfi')}),null,2));
+const fs=require('fs'),crypto=require('crypto');const blob=fs.readFileSync(process.argv[2]);if(crypto.createHash('sha1').update(blob).digest('hex')!=='26e6d5213061dde0d8cb9aceb322c4706b864365')throw Error('wrong blob');console.log(JSON.stringify(analyze(blob,{post50bc:process.argv.includes('--post50bc')||process.argv.includes('--full89dc')||process.argv.includes('--main-run')||process.argv.includes('--main-528'),mainRun:process.argv.includes('--main-run')||process.argv.includes('--main-528'),main528:process.argv.includes('--main-528'),mainComplete:process.argv.includes('--main-complete'),audit:process.argv.includes('--audit'),full89dc:process.argv.includes('--full89dc'),first89dc:process.argv.includes('--first89dc'),trainedDfi:process.argv.includes('--trained-dfi')}),null,2));
 
 }
 module.exports=analyze;
