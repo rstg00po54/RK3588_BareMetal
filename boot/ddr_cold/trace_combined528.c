@@ -17,8 +17,6 @@ static uint32_t rd(void *ctx,uintptr_t a){(void)ctx;uint32_t v=get(a);
     if(a==CTL+0x10090)return 0x10000;
     if(a==CTL+0x10094){unsigned d=(get(PHY+0xa2c)>>6)&31;return (0x55500U&(1U<<d))?0x5c:0;}
     if(a==PHY+0xa24&&(v&1))return v|2;
-    if(a==PHY+0xb4)return 0x5dfc01ff;
-    if(a>=PHY+0x1f0&&a<=PHY+0x254)return a==PHY+0x254?0:0x00e000d8;
     return v;
 }
 static void wr(void *ctx,uintptr_t a,uint32_t v){(void)ctx;set(a,v);printf("W %08" PRIxPTR " %08" PRIx32 "\n",a,v);}
