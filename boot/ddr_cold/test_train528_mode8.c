@@ -15,7 +15,7 @@ static uint32_t rd(void *ctx,uintptr_t a){struct mock *m=ctx;uint32_t v=get(m,a)
     if(m->trace)printf("R %08" PRIxPTR " %08" PRIx32 "\n",a,v);
     return v;
 }
-static void wr(void *ctx,uintptr_t a,uint32_t v){struct mock *m=ctx;set(m,a,v);if(a==m->p+0x50&&(v&0x80000))m->pulses++;if(m->trace)printf("W %08" PRIxPTR " %08" PRIx32 "\n",a,v);}
+static void wr(void *ctx,uintptr_t a,uint32_t v){struct mock *m=ctx;set(m,a,v);if(a==m->p+0x50&&(v&0x01000000))m->pulses++;if(m->trace)printf("W %08" PRIxPTR " %08" PRIx32 "\n",a,v);}
 static void delay(void *ctx,unsigned us){((struct mock*)ctx)->delay+=us;}
 static void init(struct mock *m,unsigned ch,unsigned fail,unsigned period){*m=(struct mock){.p=0xfe0c0000UL+ch*0x10000UL,.c=0xf7010000UL+ch*0x1000000UL,.fail=fail,.period=period};
     set(m,m->c+0x280,0x20000000);set(m,m->p+4,0x30000000);set(m,m->p+8,0x800000);set(m,m->p+0xb0,0x2002ef7f);set(m,m->p+0xb8,0x2210);
