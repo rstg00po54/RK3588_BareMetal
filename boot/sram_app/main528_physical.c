@@ -48,7 +48,7 @@ static int preallowed(uintptr_t a){
 static uint32_t load(uintptr_t a){uint32_t v;main528_address=a;if(!probe32(a,&v))stop(0x528f00fc);main528_value=v;main528_reads++;return v;}
 static void store(uintptr_t a,uint32_t v){main528_address=a;main528_value=v;if(!probe_store32(a,v))stop(0x528f00fb);main528_writes++;}
 static uint32_t pread(void*ctx,uintptr_t a){(void)ctx;if(!preallowed(a)){main528_address=a;stop(0x528f00fd);}val("PRE R ",a);uint32_t v=load(a);val("PRE V ",v);return v;}
-static uint32_t rd(void*ctx,uintptr_t a){(void)ctx;if(!main528_access_allowed(&policy,a,0)){main528_address=a;stop(0x528f00fd);}return load(a);}
+static uint32_t rd(void*ctx,uintptr_t a){(void)ctx;if(!main528_access_allowed(&policy,a,0)){main528_address=a;stop(0x528f00fd);}uint32_t v=load(a);if(policy.slot==14){val("FINAL R ",a);val("FINAL V ",v);}return v;}
 static void wr(void*ctx,uintptr_t a,uint32_t v){(void)ctx;if(!main528_access_allowed(&policy,a,1)){main528_address=a;main528_value=v;stop(0x528f00fd);}store(a,v);}
 static void delay(void*ctx,unsigned us){(void)ctx;uint64_t t=SYS(CNTPCT_EL0);for(unsigned j=0;j<1000000;j++)if(SYS(CNTPCT_EL0)-t>=24ULL*us)return;stop(0x528f00fa);}
 #ifdef DDR528_COLD_SIGNATURE
@@ -116,7 +116,7 @@ void boot_main(void){main528_status=0x528f0001;
  msg("DSU prelude PASS\n");
 #endif
  const struct main528_platform p={.mmio={0,rd,wr,delay},.memory={0,memwrite,memread},.gate=gate,.publish=publish,.tags=tags,.param=param};
- int rc=main528_flow(&p,1000,&main528_state);val("flow rc ",(uint32_t)rc);if(rc){val("probe stage ",main528_state.probe.stage);val("first stage ",main528_state.probe.first.stage);val("second stage ",main528_state.second.stage);val("late stage ",main528_state.late.stage);val("map step ",main528_state.final.map.step);stop(rc==-91?0x528f0002:0x528f00f4);}
+ int rc=main528_flow(&p,1000,&main528_state);val("flow rc ",(uint32_t)rc);if(rc){val("probe stage ",main528_state.probe.stage);val("first stage ",main528_state.probe.first.stage);val("second stage ",main528_state.second.stage);val("late stage ",main528_state.late.stage);val("map step ",main528_state.final.map.step);val("final step ",main528_state.final.stage);val("map addr ",main528_state.final.map.addr);val("map expected ",main528_state.final.map.expected);val("map actual ",main528_state.final.map.actual);stop(rc==-91?0x528f0002:0x528f00f4);}
 #ifdef DDR528_ALLOW_TEMP_WALK
  scratch();msg("4KiB scratch PASS (not full RAM validation)\n");stop(0x528f0000);
 #else
