@@ -7,7 +7,11 @@ _start:
     b.ne 3f
     adr x0, _start
     movz x1, #0x1000
+#ifdef DDR528_DIRECT_DB
+    movk x1, #0xff00, lsl #16
+#else
     movk x1, #0xff01, lsl #16
+#endif
     cmp x0, x1
     b.ne bad_base
     msr spsel, #1
