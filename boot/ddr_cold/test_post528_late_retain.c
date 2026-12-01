@@ -25,6 +25,8 @@ int main(void){struct mock m;struct cold_io i={&m,rd,wr,delay};struct post528_la
   seed(&m,c,0);m.broken=1;assert(post528_late_channel_retain(&i,c,4,&r)==-10&&!m.mode8&&!m.resume);
  }
  for(unsigned c=0;c<4;c++){seed(&m,c,0);assert(!post528_late_split(&i,c,4,&r)&&r.stage==7&&m.pause==1&&m.resume==1&&m.first==(c==1||c==2)&&m.second==(c==2)&&m.shell==(c==2)&&m.mode8==(c==3));}
+ for(unsigned c=0;c<4;c++)for(unsigned k=0;k<4;k++){seed(&m,c,0);assert(!post528_late_subset(&i,c,4,k,&r)&&r.stage==7&&m.pause==1&&m.resume==1&&m.first==(k==1||k==2)&&m.second==(k==2)&&m.shell==(k==2)&&m.mode8==(k==3));}
  assert(post528_late_split(&i,4,4,&r)==COLD_BAD_ARG);
- puts("retain: four channels x five cases; split: four subsets and invalid channel PASS");return 0;
+ assert(post528_late_subset(&i,0,4,4,&r)==COLD_BAD_ARG);
+ puts("retain: four channels x five cases; split: four subsets plus 16 channel/subset pairs and invalid inputs PASS");return 0;
 }
