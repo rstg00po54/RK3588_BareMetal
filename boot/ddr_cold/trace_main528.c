@@ -9,6 +9,11 @@
 #include <stdio.h>
 #include <inttypes.h>
 #include <assert.h>
+#ifdef DDR528_VENDOR_TRACE
+#define TRACE_EXTRA_WRITES 0U
+#else
+#define TRACE_EXTRA_WRITES 52U
+#endif
 struct reg {uintptr_t a;uint32_t v;};
 struct mock {struct reg r[2048];unsigned n,nw,phase;struct probe528_result *probe;struct first528_result *second;
 #ifdef DDR528_TRACE_FULL
@@ -61,7 +66,7 @@ static void delay(void*ctx,unsigned us){(void)ctx;(void)us;}
 /* Pure mock temporary-window I/O and handoff events. No physical backend. */
 static int memwrite(void*ctx,uint64_t a,uint32_t v){struct mock*m=ctx;assert(a>>33<4&&(a&0x1ffffffffULL)<64&&!(a&3));m->memory[a>>33][(a>>2)&15]=v;m->memops++;return 0;}
 static int memread(void*ctx,uint64_t a,uint32_t *v){struct mock*m=ctx;assert(a>>33<4&&(a&0x1ffffffffULL)<64&&!(a&3));*v=m->memory[a>>33][(a>>2)&15];m->memops++;return 0;}
-static int publish(void*ctx,uintptr_t a,const uint8_t *p,size_t n){struct mock*m=ctx;assert(p);unsigned j=m->publishes++;assert(j<2);if(!j)assert(a==0x1fe000&&n==780&&m->nw==7674);else assert(a==0x104000&&n==320&&m->nw==7692);return 0;}
+static int publish(void*ctx,uintptr_t a,const uint8_t *p,size_t n){struct mock*m=ctx;assert(p);unsigned j=m->publishes++;assert(j<2);if(!j)assert(a==0x1fe000&&n==780&&m->nw==7622+TRACE_EXTRA_WRITES);else assert(a==0x104000&&n==320&&m->nw==7640+TRACE_EXTRA_WRITES);return 0;}
 int main(int argc,char **argv){
 #else
 int main(void){
@@ -87,7 +92,7 @@ struct probe528_result p;struct first528_result s;struct mock m={.probe=&p,.seco
  m.phase=5;set(&m,0xfd7c0858,0x200);set(&m,0xfd7c0864,0x200);
  for(unsigned ch=0;ch<4;ch++)set(&m,(ch<2?0xfd59c01cUL:0xfd59d01cUL)+0x30*(ch&1),0x10);
  uint8_t tags[780]={0},param[320]={0};struct post528_finalize_result f;
- rc=post528_finalize_reference(&i,&p,&s,15,publish,&m,tags,param,&f);fprintf(stderr,"final rc=%d stage=%u writes=%u events=%u\n",rc,f.stage,m.nw,m.publishes);if(rc)return 1;assert(m.nw==7692&&m.publishes==2);
+ rc=post528_finalize_reference(&i,&p,&s,15,publish,&m,tags,param,&f);fprintf(stderr,"final rc=%d stage=%u writes=%u events=%u\n",rc,f.stage,m.nw,m.publishes);if(rc)return 1;assert(m.nw==7640+TRACE_EXTRA_WRITES&&m.publishes==2);
 #endif
  return 0;
 }
