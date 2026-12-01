@@ -5,6 +5,10 @@
 #include "../ddr_cold/cold528_guard.h"
 #include "../ddr_cold/post528_dsu_prelude.h"
 #include "../ddr_cold/post528_phase_mem.h"
+#include "../ddr_cold/post528_range.h"
+#if defined(DDR528_RANGE_TEST) && !defined(DDR528_SKIP_LATE_TRAINING)
+#error Range test requires explicitly selected A/B baseline
+#endif
 #if defined(DDR528_PHASE_MEM_DIAG) && (!defined(DDR528_COLD_SIGNATURE) || !defined(DDR528_ALLOW_TEMP_WALK))
 #error Phase memory diagnostics require reviewed cold signature and explicit walk enable
 #endif
@@ -163,6 +167,23 @@ static void scratch(void){
  }
 }
 #endif
+#ifdef DDR528_RANGE_TEST
+static int range_permitted(uint64_t a){
+ return main528_state.stage==MAIN528_DONE&&main528_state.rc==0&&main528_state.final.stage==6&&main528_state.bypassed_mask==15&&policy.slot==14&&range528_allowed(a);
+}
+static int range_read(void*ctx,uint64_t a,uint32_t*v){(void)ctx;if(!v||!range_permitted(a))return -1;*v=load((uintptr_t)a);return 0;}
+static int range_write(void*ctx,uint64_t a,uint32_t v){(void)ctx;if(!range_permitted(a))return -1;store((uintptr_t)a,v);return 0;}
+static void range_test(void){
+ const struct phase528_io i={0,range_read,range_write};
+ for(unsigned k=0;k<3;k++){
+  struct range528_result r={0};val("RANGE round ",k);
+  int rc=range528_pass(&i,k,&r);
+  val("RANGE rc ",(uint32_t)rc);val("RANGE phase ",r.phase);val("RANGE reads ",r.reads);val("RANGE writes ",r.writes);
+  if(rc){val("RANGE address ",r.address);val("RANGE expected ",r.expected);val("RANGE actual ",r.actual);stop(0x528f00f0);}
+  msg("RANGE round PASS\n");
+ }
+}
+#endif
 void boot_main(void){main528_status=0x528f0001;
  if(SYS(CurrentEL)!=12||(SYS(SCTLR_EL3)&0x1005)||SYS(CNTFRQ_EL0)!=24000000){main528_status=0x528f00f8;return;}
  msg("DDR528 physical candidate; fresh cold boot only\n");
@@ -200,7 +221,12 @@ void boot_main(void){main528_status=0x528f0001;
  val("DIAG fresh errors total ",diag_bad);if(diag_bad)stop(0x528f00f1);
 #endif
  #ifdef DDR528_SKIP_LATE_TRAINING
- msg("A/B scratch PASS; late training not validated\n");stop(0x528f0010);
+ msg("A/B scratch PASS; late training not validated\n");
+#ifdef DDR528_RANGE_TEST
+ range_test();msg("A/B sampled range PASS; not full capacity or retention validation\n");stop(0x528f0011);
+#else
+ stop(0x528f0010);
+#endif
  #else
  stop(0x528f0000);
  #endif
