@@ -25,10 +25,10 @@ for f in "$S"/*.c "$D"/vendor1848_*.c "$D/physical/boot.c" "$D/physical/access.c
  "$CC" $flags -I"$S" -I"$D" -I"$D/physical" -c "$f" -o "$obj/$(basename "${f%.c}").o"
 done
 "$CC" -Os -std=c11 -ffreestanding -fno-builtin -fno-pie -fno-pic -mgeneral-regs-only -mstrict-align -c boot/sram_app/ddr_memops.c -o "$obj/memops.o"
-"$CC" -c "$D/sram_probe/entry.S" -o "$obj/entry.o"
+"$CC" -DDDR1848_COMPACT_VECTORS -c "$D/sram_probe/entry.S" -o "$obj/entry.o"
 # GCC driver required for its GNU LTO plugin; no system runtime or dynamic loader.
 "$CC" -Os -flto -nostdlib -static -no-pie -mgeneral-regs-only -Wl,--gc-sections,--build-id=none,--no-undefined -Wl,-T,"$D/physical/physical.ld",-Map,"$O/physical.map" "$obj"/*.o -o "$O/physical.elf"
 "$OBJCOPY" -O binary "$O/physical.elf" "$O/physical.bin"
 python3 -c 'import pathlib,sys; p=pathlib.Path(sys.argv[1]); b=p.read_bytes(); p.write_bytes(b+bytes((-len(b))%4)); print("CODE471 raw bytes",p.stat().st_size); assert 4<=p.stat().st_size<=65536' "$O/physical.bin"
 python3 tools/pack-ddr528-direct.py "$O/physical.bin" "$O/rk3588-ddr1848-direct.bin"
-echo "First DDR1848 physical candidate; fresh MaskROM boot only; capture all UART output."
+echo "Compact-vector DDR1848 physical candidate; fresh MaskROM boot only; capture all UART output."
