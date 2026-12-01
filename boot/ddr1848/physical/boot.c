@@ -55,9 +55,21 @@ static void low_test(void){
   val("SPARSE ROUND PASS ",round);
  }
 }
-static void firewall_dump(void){
- for(unsigned j=0;j<16;j++)val("FW RGN ",raw_read(0xfe010000ull+4*j));
- for(unsigned j=0;j<2;j++)val("FW MST ",raw_read(0xfe010040ull+4*j));
- for(unsigned j=0;j<4;j++)val("FW CON ",raw_read(0xfe0100f0ull+4*j));
+/* Fixed position-independent AArch64 test, assembled/disassembled:
+ * mov x9,sp; mov sp,x0; movz w0,#0x1848; movk w0,#0xdd04,lsl #16;
+ * str w0,[sp,#-16]!; dsb sy; ldr w0,[sp]; mov sp,x9; ret.
+ * No external inputs or general-purpose stage handoff. */
+static void exec_test(void){
+ static const uint32_t code[]={0x910003e9u,0x9100001fu,0x52830900u,0x72bba080u,0xb81f0fe0u,0xd5033f9fu,0xb94003e0u,0x9100013fu,0xd65f03c0u};
+ const uint64_t a=0x02000000ull,b=0x04001000ull;
+ for(unsigned j=0;j<sizeof code/sizeof code[0];j++)raw_write(a+4*j,code[j]);
+ for(unsigned j=0;j<sizeof code/sizeof code[0];j++)if(raw_read(a+4*j)!=code[j])stop("DDR CODE MISMATCH",-1);
+ raw_write(b-16,0);
+ __asm__ volatile("dsb sy; ic iallu; dsb sy; isb":::"memory");
+ msg("DDR EXEC ENTER\n");
+ uint32_t x=((uint32_t(*)(uint64_t))(uintptr_t)a)(b);
+ val("DDR EXEC RESULT ",x);
+ if(x!=0xdd041848u||raw_read(b-16)!=0xdd041848u)stop("DDR EXEC MISMATCH",-1);
+ msg("DDR EXEC STACK PASS\n");
 }
-void boot_main(void){static const struct {uint64_t a;uint32_t v;} init[]={{0xfd5f4000ull,0x0ff00880},{0xfd5f800cull,0x0ff00aa0},{UART+0xc,0x83},{UART,1},{UART+4,0},{UART+0xc,3},{UART+0x98,1},{UART+4,0},{UART+8,7}};for(unsigned j=0;j<sizeof init/sizeof init[0];j++)if(!probe_store32(init[j].a,init[j].v))halt();msg("DDR1848 GCC DIRECT V4\n");timer();cold();native=(dfs_native){&io,delay,0,24000000,POLLS,0};int rc=vendor1848_main(&native,WS,sizeof workspace,&dram,approve,0,&result);if(rc)stop("DDR1848 INIT FAIL",rc);approved=0;msg("BB34 MAP PASS\n");val("CAPACITY FROM GEOMETRY ",result.map.capacity);rc=main_final_registers(&native,H);if(rc)stop("CE24 FAIL",rc);msg("CE24 PASS\n");firewall_dump();/* V2 showed restore revokes DRAM access. Test first; restore before halt, never hand off this temporary state. */low_test();msg("DDR1848 112 PAGE SPARSE PASS\n");if(restore())stop("DSU RESTORE FAIL",-1);msg("DSU RESTORED\n");stop("DDR1848 DIAGNOSTIC COMPLETE; NO HANDOFF",0);}
+void boot_main(void){static const struct {uint64_t a;uint32_t v;} init[]={{0xfd5f4000ull,0x0ff00880},{0xfd5f800cull,0x0ff00aa0},{UART+0xc,0x83},{UART,1},{UART+4,0},{UART+0xc,3},{UART+0x98,1},{UART+4,0},{UART+8,7}};for(unsigned j=0;j<sizeof init/sizeof init[0];j++)if(!probe_store32(init[j].a,init[j].v))halt();msg("DDR1848 GCC DIRECT V5\n");timer();cold();native=(dfs_native){&io,delay,0,24000000,POLLS,0};int rc=vendor1848_main(&native,WS,sizeof workspace,&dram,approve,0,&result);if(rc)stop("DDR1848 INIT FAIL",rc);approved=0;msg("BB34 MAP PASS\n");val("CAPACITY FROM GEOMETRY ",result.map.capacity);rc=main_final_registers(&native,H);if(rc)stop("CE24 FAIL",rc);msg("CE24 PASS\n");/* V2 showed restore revokes DRAM access. Test first; restore before halt, never hand off this temporary state. */low_test();msg("DDR1848 112 PAGE SPARSE PASS\n");exec_test();if(restore())stop("DSU RESTORE FAIL",-1);msg("DSU RESTORED\n");stop("DDR1848 DIAGNOSTIC COMPLETE; NO HANDOFF",0);}
