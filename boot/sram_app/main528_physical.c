@@ -4,6 +4,10 @@
 #include "../ddr_cold/main528_access.h"
 #include "../ddr_cold/cold528_guard.h"
 #include "../ddr_cold/post528_dsu_prelude.h"
+#include "../ddr_cold/post528_phase_mem.h"
+#if defined(DDR528_PHASE_MEM_DIAG) && (!defined(DDR528_COLD_SIGNATURE) || !defined(DDR528_ALLOW_TEMP_WALK))
+#error Phase memory diagnostics require reviewed cold signature and explicit walk enable
+#endif
 #if defined(DDR528_VENDOR_DSU_PRELUDE) && (!defined(DDR528_COLD_SIGNATURE) || !defined(DDR528_ALLOW_TEMP_WALK))
 #error Vendor DSU experiment requires reviewed signature and explicit temporary-walk enable
 #endif
@@ -55,8 +59,46 @@ static void delay(void*ctx,unsigned us){(void)ctx;uint64_t t=SYS(CNTPCT_EL0);for
 #include DDR528_COLD_SIGNATURE
 static int matches(const struct cold528_snapshot*s){if(s->mode!=expected_cold.mode||s->sel!=expected_cold.sel)return 0;for(unsigned ch=0;ch<4;ch++)if(s->reset[ch]!=expected_cold.reset[ch]||s->phy_reset[ch]!=expected_cold.phy_reset[ch]||s->grf[ch]!=expected_cold.grf[ch])return 0;return 1;}
 #endif
+#ifdef DDR528_PHASE_MEM_DIAG
+/* Extra destructive diagnostics on exactly the already isolated windows.
+ * Mismatch is reported and latched; no DDR execution or handoff. A bus
+ * fault remains terminal through load/store. No MMIO policy extension. */
+static unsigned diag_bad;
+static int diag_allowed(unsigned temporary,uint64_t a){
+ if(a&3)return 0;
+ if(temporary)return policy.slot>=10&&policy.slot<=14&&main528_state.final.stage==0&&a>>33<4&&(a&UINT64_C(0x1ffffffff))<64;
+ return policy.slot==14&&(main528_state.final.stage==3||main528_state.final.stage==5)&&a>=SCRATCH&&a<SCRATCH+256;
+}
+static int diag_read(void*ctx,uint64_t a,uint32_t*v){if(!v||!diag_allowed(*(unsigned*)ctx,a))return -1;*v=load((uintptr_t)a);return 0;}
+static int diag_write(void*ctx,uint64_t a,uint32_t v){if(!diag_allowed(*(unsigned*)ctx,a))return -1;store((uintptr_t)a,v);return 0;}
+static void phase_diag(const char *name,unsigned temporary,unsigned fresh,uint32_t seed){
+ msg("DIAG ");msg(name);msg("\n");
+ struct phase528_result d;const struct phase528_io i={&temporary,diag_read,diag_write};
+ int rc=phase528_mem_check(&i,temporary,fresh,seed,&d);if(rc){val("DIAG rc ",(uint32_t)rc);stop(0x528f00f1);}
+ for(unsigned j=0;j<d.windows;j++){
+  const struct phase528_bank *b=&d.bank[j];val("DIAG bank ",j);val("DIAG reads ",b->count);val("DIAG bad ",b->bad);
+  if(b->bad){val("DIAG first ",b->first);val("DIAG expected ",b->expected);val("DIAG actual ",b->actual);val("DIAG left16 ",b->left16);val("DIAG right16 ",b->right16);}
+  if(fresh)diag_bad+=b->bad;
+ }
+}
+static void late_report(const struct main528_result*r,unsigned ch){
+ val("DIAG late ch ",ch);val("DIAG group0 ",r->late.groups[0]);val("DIAG group1 ",r->late.groups[1]);
+ for(unsigned j=0;j<16;j++)val("DIAG lane ",r->late.lanes[j]);
+ val("DIAG period ",r->late.mode8.period);
+}
+#endif
 static int gate(void*ctx,const struct main528_result*r){(void)ctx;if(main528_access_enter(&policy,r->stage,r->ch))return -90;
  val("stage ",r->stage);val("channel ",r->ch);
+#ifdef DDR528_PHASE_MEM_DIAG
+ if(r->stage==MAIN528_LATE){
+  if(!r->ch)phase_diag("TEMP_BEFORE_LATE_FRESH",1,1,0);
+  else{late_report(r,r->ch-1);phase_diag("TEMP_AFTER_CHANNEL_RETAIN",1,0,0);}
+ }else if(r->stage==MAIN528_FINAL){
+  late_report(r,3);
+  phase_diag("TEMP_AFTER_ALL_LATE_RETAIN",1,0,0);
+  phase_diag("TEMP_AFTER_ALL_LATE_FRESH",1,1,0x5aa5c33cU);
+ }
+#endif
  if(r->stage==MAIN528_WALK){
 #ifndef DDR528_ALLOW_TEMP_WALK
   return -91;
@@ -84,7 +126,14 @@ static int memread(void*ctx,uint64_t a,uint32_t*v){(void)ctx;if(!v||!main528_acc
 #endif
 }
 /* This is a DDR diagnostic, not a loader: deliberately omit both payloads. */
-static int publish(void*ctx,uintptr_t a,const uint8_t*p,size_t n){(void)ctx;(void)p;if(policy.slot!=14||!((a==0x1fe000&&n==780)||(a==0x104000&&n==320)))return -1;msg("handoff intentionally skipped\n");return 0;}
+static int publish(void*ctx,uintptr_t a,const uint8_t*p,size_t n){
+ (void)ctx;(void)p;if(policy.slot!=14||!((a==0x1fe000&&n==780)||(a==0x104000&&n==320)))return -1;
+#ifdef DDR528_PHASE_MEM_DIAG
+ if(a==0x1fe000)phase_diag("MAP_BEFORE_CE24_FRESH",0,1,0);
+ else{phase_diag("AFTER_CE24_RETAIN",0,0,0);phase_diag("AFTER_CE24_FRESH",0,1,0x5aa5c33cU);}
+#endif
+ msg("handoff intentionally skipped\n");return 0;
+}
 #ifdef DDR528_ALLOW_TEMP_WALK
 static void scratch(void){
  /* After final map, only the previously used isolated 4KiB scratch.
@@ -118,7 +167,11 @@ void boot_main(void){main528_status=0x528f0001;
  const struct main528_platform p={.mmio={0,rd,wr,delay},.memory={0,memwrite,memread},.gate=gate,.publish=publish,.tags=tags,.param=param};
  int rc=main528_flow(&p,1000,&main528_state);val("flow rc ",(uint32_t)rc);if(rc){val("probe stage ",main528_state.probe.stage);val("first stage ",main528_state.probe.first.stage);val("second stage ",main528_state.second.stage);val("late stage ",main528_state.late.stage);val("map step ",main528_state.final.map.step);val("final step ",main528_state.final.stage);val("map addr ",main528_state.final.map.addr);val("map expected ",main528_state.final.map.expected);val("map actual ",main528_state.final.map.actual);stop(rc==-91?0x528f0002:0x528f00f4);}
 #ifdef DDR528_ALLOW_TEMP_WALK
- scratch();msg("4KiB scratch PASS (not full RAM validation)\n");stop(0x528f0000);
+ scratch();msg("4KiB scratch PASS (not full RAM validation)\n");
+#ifdef DDR528_PHASE_MEM_DIAG
+ val("DIAG fresh errors total ",diag_bad);if(diag_bad)stop(0x528f00f1);
+#endif
+ stop(0x528f0000);
 #else
  stop(0x528f00f4);
 #endif
