@@ -10,8 +10,9 @@ function audit(blob,source){
  let src=source.split("if(require.main===module)")[0];
  function edit(a,b){if(src.split(a).length!==2)throw Error("interpreter anchor changed: "+a);src=src.replace(a,b);}
  function check(ok,label){if(!ok)throw Error(label);}
- edit("let calls=[],pc=0","let mode=[],active=null,pulseBranch=[],calls=[],pc=0");
+ edit("let calls=[],pc=0","let mode=[],active=null,firstPulse=[],pulseBranch=[],calls=[],pc=0");
  edit("curpc=pc;const cur=pc,",`if(active&&pc===active.ret)active=null;
+ if(phase==="main"&&pc===B+0x9fe4)firstPulse.push(Number(read(regs[29]+0x80n,4)));
  if(phase==="main"&&pc===B+0xaa08)pulseBranch.push(Number(read(regs[29]+0xd0n,4)));
  if(pc===B+0x41b8){active={ch:Number(regs[1]),mask:Number(regs[6]),w7:Number(regs[7]),ret:Number(regs[30]),writes:[]};mode.push(active);}
  curpc=pc;const cur=pc,`);
@@ -21,7 +22,7 @@ function audit(blob,source){
  if(off===0xb4)v=(v&~0x7ff)|options.livePeriods[active.ch];
  }trace.push(["R",a,v]);return BigInt(v)`);
  edit("mmio.set(a,Number(v));trace.push","mmio.set(a,Number(v));if(active)active.writes.push([curpc-B,a,Number(v)]);trace.push");
- edit("return {handoff:","return {mode,pulseBranch,handoff:");
+ edit("return {handoff:","return {mode,firstPulse,pulseBranch,handoff:");
  const f=new Function("blob","options",src+"\nreturn analyze(blob,options);");
  const o=f(blob,{post50bc:true,mainRun:true,main528:true,mainComplete:true,audit:true,liveRaw:raw,livePeriods:periods});
  check(o.rc===0&&o.returned&&o.writes===7640,"original interpreter completion");
@@ -53,8 +54,9 @@ function audit(blob,source){
  const shell=o.mode.filter(x=>x.mask===16&&x.w7===0);
  const shellByChannel=[0,1,2,3].map(ch=>shell.filter(x=>x.ch===ch).length);
  check(shellByChannel.every(x=>x===31)&&shell.every(x=>x.writes.length===14),"late scan shell counts "+shellByChannel);
+ check(o.firstPulse.length===4&&o.firstPulse.every(x=>x===0xfffffffb),"528 first pulse branch");
  check(o.pulseBranch.length===4&&o.pulseBranch.every(x=>x===0xfffffffb),"528 pulse branch");
- return {rc:o.rc,steps:o.steps,writes:o.writes,matchedSamples:30,channels:result,shellByChannel,shellWrites:14,pulseBranch:o.pulseBranch};
+ return {rc:o.rc,steps:o.steps,writes:o.writes,matchedSamples:30,channels:result,shellByChannel,shellWrites:14,firstPulse:o.firstPulse,pulseBranch:o.pulseBranch};
 }
 if(typeof require!=="undefined"&&require.main===module){
  const fs=require("fs"),path=require("path"),crypto=require("crypto");
