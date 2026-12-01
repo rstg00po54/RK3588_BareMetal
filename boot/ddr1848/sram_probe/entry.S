@@ -17,7 +17,31 @@ _start:
  msr spsel,#1
  adr x0,__stack_top
  mov sp,x0
+#ifdef DDR1848_COMPACT_VECTORS
+ /* Generate the original 16 branch slots in NOLOAD SRAM. EL3 M/C/I
+  * were verified off above, so no executable bytes need be uploaded. */
+ adr x0,__vectors_start
+ mov x1,x0
+ adr x2,fatal
+ adr x3,sync_handler
+ mov w4,#0x14000000
+ mov w5,#0
+ mov w7,#0xb
+3: tst w5,w7
+ csel x6,x3,x2,eq
+ sub x6,x6,x1
+ asr x6,x6,#2
+ and w6,w6,#0x03ffffff
+ orr w6,w6,w4
+ str w6,[x1]
+ add x1,x1,#128
+ add w5,w5,#1
+ cmp w5,#16
+ b.lo 3b
+ dsb sy
+#else
  adr x0,vectors
+#endif
  msr vbar_el3,x0
  isb
  adr x0,__bss_start
@@ -63,6 +87,7 @@ fatal:
  mrs x1,elr_el3
  mrs x2,far_el3
  b boot_fatal
+#ifndef DDR1848_COMPACT_VECTORS
 .balign 2048
 vectors:
 .macro slot dest
@@ -77,3 +102,5 @@ slot sync_handler
 .rept 11
 slot fatal
 .endr
+
+#endif
