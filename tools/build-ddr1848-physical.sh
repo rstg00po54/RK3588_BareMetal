@@ -8,6 +8,7 @@ case "${DDR_STAGE2:-v6}" in
  v6) O=out/ddr1848-physical; STAGE2=stage2.c; extra="" ;;
  usb) O=out/ddr1848-usb-probe; STAGE2=stage2_usb.c; extra="-DDDR_STAGE2_USB" ;;
  abi) O=out/ddr1848-entry-abi; STAGE2=stage2.c; extra="-DDDR_ENTRY_ABI" ;;
+ return) O=out/ddr1848-return; STAGE2=stage2.c; extra="-DDDR_RETURN_ROM" ;;
  *) echo "Unknown DDR_STAGE2" >&2; exit 1 ;;
 esac
 CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
@@ -45,5 +46,9 @@ printf '%s\n' '.section .rodata.stage2,"a",%progbits' '.balign 4' '.global stage
 "$CC" -Os -flto -nostdlib -static -no-pie -mgeneral-regs-only -Wl,--gc-sections,--build-id=none,--no-undefined -Wl,-T,"$D/physical/physical.ld",-Map,"$O/physical.map" "$obj"/*.o -o "$O/physical.elf"
 "$OBJCOPY" -O binary "$O/physical.elf" "$O/physical.bin"
 python3 -c 'import pathlib,sys; p=pathlib.Path(sys.argv[1]); b=p.read_bytes(); p.write_bytes(b+bytes((-len(b))%4)); print("CODE471 raw bytes",p.stat().st_size); assert 4<=p.stat().st_size<=65536' "$O/physical.bin"
+if [ "${DDR_STAGE2:-v6}" = return ]; then
+ echo "ROM-return CODE471 raw image; requires separate CODE472 reference packaging."
+ exit 0
+fi
 python3 tools/pack-ddr528-direct.py "$O/physical.bin" "$O/rk3588-ddr1848-direct.bin"
 echo "Compact-vector DDR1848 physical candidate; fresh MaskROM boot only; capture all UART output."
