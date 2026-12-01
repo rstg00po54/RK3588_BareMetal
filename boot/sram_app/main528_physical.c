@@ -8,6 +8,9 @@
 #if defined(DDR528_PHASE_MEM_DIAG) && (!defined(DDR528_COLD_SIGNATURE) || !defined(DDR528_ALLOW_TEMP_WALK))
 #error Phase memory diagnostics require reviewed cold signature and explicit walk enable
 #endif
+#if defined(DDR528_RETAIN_ZERO_SCORES) && !defined(DDR528_PHASE_MEM_DIAG)
+#error Zero-score experiment requires phase memory diagnostics
+#endif
 #if defined(DDR528_VENDOR_DSU_PRELUDE) && (!defined(DDR528_COLD_SIGNATURE) || !defined(DDR528_ALLOW_TEMP_WALK))
 #error Vendor DSU experiment requires reviewed signature and explicit temporary-walk enable
 #endif
@@ -85,6 +88,7 @@ static void late_report(const struct main528_result*r,unsigned ch){
  val("DIAG late ch ",ch);val("DIAG group0 ",r->late.groups[0]);val("DIAG group1 ",r->late.groups[1]);
  for(unsigned j=0;j<16;j++)val("DIAG lane ",r->late.lanes[j]);
  val("DIAG period ",r->late.mode8.period);
+ val("DIAG zero scores ",r->late.zero_scores);val("DIAG restored taps ",r->late.restored_taps);
 }
 #endif
 static int gate(void*ctx,const struct main528_result*r){(void)ctx;if(main528_access_enter(&policy,r->stage,r->ch))return -90;
@@ -92,11 +96,18 @@ static int gate(void*ctx,const struct main528_result*r){(void)ctx;if(main528_acc
 #ifdef DDR528_PHASE_MEM_DIAG
  if(r->stage==MAIN528_LATE){
   if(!r->ch)phase_diag("TEMP_BEFORE_LATE_FRESH",1,1,0);
-  else{late_report(r,r->ch-1);phase_diag("TEMP_AFTER_CHANNEL_RETAIN",1,0,0);}
+  else{late_report(r,r->ch-1);phase_diag("TEMP_AFTER_CHANNEL_RETAIN",1,0,0);
+#ifdef DDR528_RETAIN_ZERO_SCORES
+    phase_diag("TEMP_AFTER_CHANNEL_FRESH",1,1,0);
+#endif
+  }
  }else if(r->stage==MAIN528_FINAL){
   late_report(r,3);
   phase_diag("TEMP_AFTER_ALL_LATE_RETAIN",1,0,0);
   phase_diag("TEMP_AFTER_ALL_LATE_FRESH",1,1,0x5aa5c33cU);
+#ifdef DDR528_RETAIN_ZERO_SCORES
+  val("DIAG fresh errors before map ",diag_bad);if(diag_bad)return -92;
+#endif
  }
 #endif
  if(r->stage==MAIN528_WALK){
@@ -164,7 +175,11 @@ void boot_main(void){main528_status=0x528f0001;
  int dsu_rc=dsu528_prelude_begin(&dsu_io,&dsu);val("DSU begin rc ",(uint32_t)dsu_rc);if(dsu_rc)stop(0x528f00f3);
  msg("DSU prelude PASS\n");
 #endif
- const struct main528_platform p={.mmio={0,rd,wr,delay},.memory={0,memwrite,memread},.gate=gate,.publish=publish,.tags=tags,.param=param};
+ const struct main528_platform p={.mmio={0,rd,wr,delay},.memory={0,memwrite,memread},.gate=gate,.publish=publish,.tags=tags,.param=param,
+#ifdef DDR528_RETAIN_ZERO_SCORES
+ .retain_zero_scores=1,
+#endif
+ };
  int rc=main528_flow(&p,1000,&main528_state);val("flow rc ",(uint32_t)rc);if(rc){val("probe stage ",main528_state.probe.stage);val("first stage ",main528_state.probe.first.stage);val("second stage ",main528_state.second.stage);val("late stage ",main528_state.late.stage);val("map step ",main528_state.final.map.step);val("final step ",main528_state.final.stage);val("map addr ",main528_state.final.map.addr);val("map expected ",main528_state.final.map.expected);val("map actual ",main528_state.final.map.actual);stop(rc==-91?0x528f0002:0x528f00f4);}
 #ifdef DDR528_ALLOW_TEMP_WALK
  scratch();msg("4KiB scratch PASS (not full RAM validation)\n");
