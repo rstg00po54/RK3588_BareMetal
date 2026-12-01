@@ -7,6 +7,7 @@ S="$D/core"
 case "${DDR_STAGE2:-v6}" in
  v6) O=out/ddr1848-physical; STAGE2=stage2.c; extra="" ;;
  usb) O=out/ddr1848-usb-probe; STAGE2=stage2_usb.c; extra="-DDDR_STAGE2_USB" ;;
+ abi) O=out/ddr1848-entry-abi; STAGE2=stage2.c; extra="-DDDR_ENTRY_ABI" ;;
  *) echo "Unknown DDR_STAGE2" >&2; exit 1 ;;
 esac
 CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
@@ -30,7 +31,7 @@ for f in "$S"/*.c "$D"/vendor1848_*.c "$D/physical/boot.c" "$D/physical/access.c
  "$CC" $flags $extra -I"$S" -I"$D" -I"$D/physical" -c "$f" -o "$obj/$(basename "${f%.c}").o"
 done
 "$CC" -Os -std=c11 -ffreestanding -fno-builtin -fno-pie -fno-pic -mgeneral-regs-only -mstrict-align -c boot/sram_app/ddr_memops.c -o "$obj/memops.o"
-"$CC" -DDDR1848_COMPACT_VECTORS -c "$D/sram_probe/entry.S" -o "$obj/entry.o"
+"$CC" $extra -DDDR1848_COMPACT_VECTORS -c "$D/sram_probe/entry.S" -o "$obj/entry.o"
 # Independent fixed-address DDR payload, built with the same GNU cross compiler.
 "$CC" -Os -ffreestanding -fno-pic -fno-pie -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -mgeneral-regs-only -c "$D/physical/$STAGE2" -o "$obj/stage2.o"
 "$CC" -nostdlib -static -no-pie -Wl,--build-id=none,-T,"$D/physical/stage2.ld" "$obj/stage2.o" -o "$O/stage2.elf"
