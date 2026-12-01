@@ -9,4 +9,6 @@ struct cold_mode8_result {
 int cold_train528_mode8(const struct cold_io *,unsigned,unsigned,struct cold_mode8_result *);
 /* Only following successful CA hold on the same channel. */
 int cold_train528_mode8_held(const struct cold_io *,unsigned,unsigned,struct cold_mode8_result *);
+/* Experimental third MODE8 without a second half-period offset. */
+int cold_train528_mode8_zero_offset(const struct cold_io *,unsigned,unsigned,struct cold_mode8_result *);
 #endif
