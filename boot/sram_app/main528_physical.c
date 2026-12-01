@@ -6,6 +6,9 @@
 #include "../ddr_cold/post528_dsu_prelude.h"
 #include "../ddr_cold/post528_phase_mem.h"
 #include "../ddr_cold/post528_range.h"
+#if defined(DDR528_MODE8_COMPARE) && !defined(DDR528_LATE_SPLIT)
+#error MODE8 comparison requires split diagnostic
+#endif
 #if defined(DDR528_LATE_SPLIT) && (!defined(DDR528_SKIP_LATE_TRAINING) || defined(DDR528_RANGE_TEST))
 #error Split diagnostic requires baseline bypass and no range test
 #endif
@@ -98,6 +101,14 @@ static void phase_diag(const char *name,unsigned temporary,unsigned fresh,uint32
 #endif
  }
 }
+#ifdef DDR528_MODE8_COMPARE
+/* Log already collected training results. No extra training MMIO. */
+static void mode8_report(const char *label,unsigned ch,const struct cold_mode8_result *m){
+ msg(label);msg("\n");val("MODE8 channel ",ch);val("MODE8 period ",m->period);
+ val("MODE8 coarse lo ",m->coarse_lo);val("MODE8 coarse hi ",m->coarse_hi);
+ for(unsigned j=0;j<10;j++){val("MODE8 sample ",j);val("MODE8 raw ",m->raw[j]);val("MODE8 fine ",m->fine[j]);}
+}
+#endif
 static void late_report(const struct main528_result*r,unsigned ch){
  val("DIAG late ch ",ch);if(r->bypassed_mask&(1U<<ch)){msg("DIAG late BYPASSED\n");return;}val("DIAG group0 ",r->late.groups[0]);val("DIAG group1 ",r->late.groups[1]);
  for(unsigned j=0;j<16;j++)val("DIAG lane ",r->late.lanes[j]);
@@ -107,6 +118,11 @@ static void late_report(const struct main528_result*r,unsigned ch){
 #endif
 static int gate(void*ctx,const struct main528_result*r){(void)ctx;if(main528_access_enter(&policy,r->stage,r->ch))return -90;
  val("stage ",r->stage);val("channel ",r->ch);
+#ifdef DDR528_MODE8_COMPARE
+ if(r->stage==MAIN528_SECOND)for(unsigned ch=0;ch<4;ch++)mode8_report("MODE8 first",ch,&r->probe.channel[ch].mode8);
+ if(r->stage==MAIN528_TRAIN&&r->ch)mode8_report("MODE8 second",r->ch-1,&r->mode8);
+ if(r->stage==MAIN528_POST50)mode8_report("MODE8 second",3,&r->mode8);
+#endif
 #ifdef DDR528_PHASE_MEM_DIAG
  if(r->stage==MAIN528_LATE){
   if(!r->ch){
@@ -126,10 +142,18 @@ static int gate(void*ctx,const struct main528_result*r){(void)ctx;if(main528_acc
   struct post528_late_result result;
   const struct cold_io io={0,rd,wr,delay};
   val("SPLIT channel ",r->ch);
-  msg(r->ch==0?"SPLIT pause/resume only\n":r->ch==1?"SPLIT first sweep only\n":r->ch==2?"SPLIT both sweeps, no MODE8\n":"SPLIT MODE8 only\n");
-  int rc=post528_late_split(&io,r->ch,1000,&result);
+#ifdef DDR528_MODE8_COMPARE
+  unsigned kind=(r->ch==0||r->ch==3)?3:0;
+#else
+  unsigned kind=r->ch;
+#endif
+  msg(kind==0?"SPLIT pause/resume only\n":kind==1?"SPLIT first sweep only\n":kind==2?"SPLIT both sweeps, no MODE8\n":"SPLIT MODE8 only\n");
+  int rc=post528_late_subset(&io,r->ch,1000,kind,&result);
   val("SPLIT rc ",(uint32_t)rc);val("SPLIT substage ",result.stage);
   if(rc)return rc;
+#ifdef DDR528_MODE8_COMPARE
+  if(kind==3)mode8_report("MODE8 third",r->ch,&result.mode8);
+#endif
 #endif
  }else if(r->stage==MAIN528_FINAL){
   late_report(r,3);
@@ -215,6 +239,9 @@ void boot_main(void){main528_status=0x528f0001;
 #endif
  #ifdef DDR528_LATE_SPLIT
  msg("SPLIT late training isolation; always stop before final map\n");
+ #ifdef DDR528_MODE8_COMPARE
+ msg("MODE8 compare: CH0/CH3 third, CH1/CH2 controls\n");
+ #endif
  #endif
  msg("preflight begin\n");
  const struct cold_io pre={0,pread,0,0};int pre_rc=cold528_snapshot(&pre,&main528_snapshot);
