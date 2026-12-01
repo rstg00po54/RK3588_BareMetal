@@ -1,58 +1,32 @@
-# RK3588 DDR v1.18: first DDRCTL configuration (0x5e38)
+# RK3588 DDR v1.18：首次 DDRCTL 配置（0x5e38）
 
-Source: reference/rkbin/bin/rk35/rk3588_ddr_lp4_1848MHz_lp5_2400MHz_v1.18.bin,
-SHA1 8d5e55ebf63d94618b448b79757b1f07733fd076.
-Offsets below are binary offsets, not runtime addresses. Decoded actual
-little-endian AArch64 words using clang and llvm-objdump.
-Read-only analysis; no target changes.
+来源：reference/rkbin/bin/rk35/rk3588_ddr_lp4_1848MHz_lp5_2400MHz_v1.18.bin，
+SHA1 8d5e55ebf63d94618b448b79757b1f07733fd076。
+下文偏移为二进制偏移，不是运行地址。使用 clang 与 llvm-objdump 解码实际小端 AArch64 指令字。只读分析，未修改目标板。
 
-## 1. First cold call and structure layout
+## 1. 首次冷启动调用与结构布局
 
-0x8bd8 BL 0x5e38, x0=hardware descriptor table, w1=channel,
-x2=runtime configuration, w3=mode (from caller stack+0xac).
-Previous CH0 prefix experiment has not reached this call.
-At 0x5e70, channel descriptor stride=0x20; first 64-bit member is
-DDRCTL base B (CH0 F7000000). 0x5e7c sets C=B+0x10000, so most
-writes here are to F701xxxx, NOT PHY FE0Cxxxx.
+0x8bd8 BL 0x5e38，x0=硬件描述符表，w1=通道，x2=运行时配置，w3=模式（来自调用者 stack+0xac）。此前 CH0 前缀实验尚未到达此调用。
+0x5e70 的通道描述符步长=0x20；首个 64 位成员为 DDRCTL 基址 B（CH0 F7000000）。0x5e7c 设置 C=B+0x10000，因此此处大部分写入 F701xxxx，而非 PHY FE0Cxxxx。
 
-Use these provisional names, without assigning unsupported register names:
-H=hardware descriptor, R=runtime parameters, P=*(R+0x228),
-T=*(R+0x230), G=R+channel*0x6c.
-P is a 0x94-byte configuration buffer; T is a 0x2ac-byte timing buffer
-(0x6e20 and 0x6f1c zero them). G contains channel geometry.
-R+0x1b0 holds input frequency; 0x5e9c divides it by 24 (528 -> 22).
-H+0xf0 and H+0xf4 are flags; do not assume their values.
-At 0x5e8c the raw parameter-header word is read; its bit3 controls
-C+0x380 bit2. For original word 0x5100 that bit is zero.
+采用以下临时名称，不赋予未经证实的寄存器名：
+H=硬件描述符，R=运行时参数，P=*(R+0x228)，
+T=*(R+0x230)，G=R+channel*0x6c。
+P 是 0x94 字节配置缓冲区；T 是 0x2ac 字节时序缓冲区（0x6e20 与 0x6f1c 将其清零）。G 包含通道几何。R+0x1b0 保存输入频率；0x5e9c 除以 24（528 -> 22）。H+0xf0 与 H+0xf4 是标志，不要假定取值。0x5e8c 读取原始参数头字；其 bit3 控制 C+0x380 bit2。原始字 0x5100 的该位为零。
 
-## 2. Parameter generation confirmed
+## 2. 已确认参数生成
 
-0x6dc4 accepts memory type in w4 and frequency in w3.
-Types 7 and 8 select template 0x117e8 (0x6fd0 branches back to 0x6df4);
-type 9 selects 0x11828. 0x6dfc sets template+0x2c to type,
-0x6e00 sets template+0x38 to frequency. At 0x6e08..14 stores frequency,
-P and T pointers into R. 0x6e20 clears P, 0x6e30 calls 0x1404.
-0x14ac copies template+0x2c and +0x38 to P+0x28 and +0x2c.
-Thus the initial type-8 candidate genuinely reaches P.type=8,
-P.frequency=528, subject to normal first-candidate path established
-in ddr-cold-prefix-result.md. This is not a guess from final DDR ID.
+0x6dc4 接收 w4 内存类型及 w3 频率。类型 7、8 选择模板 0x117e8（0x6fd0 跳回 0x6df4）；类型 9 选择 0x11828。0x6dfc 设置 template+0x2c 为类型；0x6e00 设置 template+0x38 为频率。0x6e08..14 将频率、P、T 指针存入 R。0x6e20 清零 P，0x6e30 调用 0x1404。0x14ac 将 template+0x2c 和 +0x38 复制至 P+0x28 和 +0x2c。因此初始 type-8 候选确实得到 P.type=8、P.frequency=528，以 ddr-cold-prefix-result.md 确立的正常首选路径为前提；并非根据最终 DDR ID 猜测。
 
-0x6e38 selects electrical parameters through 0x2060.
-0x6e48 looks up frequency-dependent byte fields via 0x3228.
-0x6e90 copies table byte9 to P+0x78.
-0x7128 copies table byte0x13 to P+0x80, sets P+0x88=1,
-P+0x8c=0 for non-type9. 0x6f1c clears T, 0x6f24 calls 0xd9e4(0),
-0x6f30 calls 0xd9f0(P,T). On success, type!=9 branch 0x7140
-adds 2 to T offsets 0x1c4,0x78,0x188,0x190,0x84.
-Do not replace T with trained controller snapshots.
-Remaining work: full 0xd9f0 type-8 timing generator and geometry
-initialization; exact electrical table fields and H flags.
+0x6e38 通过 0x2060 选择电气参数。
+0x6e48 经 0x3228 查找依赖频率的字节字段。
+0x6e90 将表 byte9 复制至 P+0x78。
+0x7128 将表 byte0x13 复制至 P+0x80，对非 type9 设置 P+0x88=1、P+0x8c=0。0x6f1c 清零 T，0x6f24 调用 0xd9e4(0)，0x6f30 调用 0xd9f0(P,T)。成功后 type!=9 分支 0x7140 将 T 偏移 0x1c4,0x78,0x188,0x190,0x84 的值加 2。不要以训练后控制器快照替代 T。
+剩余工作：完整 0xd9f0 type-8 时序生成及几何初始化；精确电气表字段和 H 标志。
 
-## 3. 0x5e38 control flow
+## 3. 0x5e38 控制流
 
-First 0x5ea4 calls 0x53e4(H,ch,R,0). It writes timing bank 0
-(the bank offset is mode << 20 in 0x5424).
-For type 8, 0x542c jumps to 0x58fc; first timing word:
+首先 0x5ea4 调用 0x53e4(H,ch,R,0)，写时序 Bank 0（0x5424 的 Bank 偏移为 mode << 20）。type 8 时 0x542c 跳到 0x58fc；首个时序字：
   B+0 = ((T[0x1ec]+T[0x30]+(T[0x1f0]>>1)+1)<<24)
         | ((T[0x54]>>10)<<8) | (T[0x5c]<<16) | T[0x58].
   B+0x18 = T[0x78]+2.
@@ -63,29 +37,27 @@ For type 8, 0x542c jumps to 0x58fc; first timing word:
   B+0x588 = (T[0x1ec]-2)|0x200.
   B+0x5a4 = (old & 0xffffe0e0)|0x801.
   B+0x5a8 = 0x00500003.
-  Additional timing operations depend on H.f0 and type; type 7/8
-  enters 0x55b8. This is only a partial trace of 0x53e4.
-  T[offset] here denotes a 32-bit word, not array indexing by words.
+其他时序操作依赖 H.f0 和类型；type 7/8 进入 0x55b8。这只是 0x53e4 的部分轨迹。
+此处 T[offset] 表示 32 位字，不是按字计数的数组下标。
 
-After 0x53e4 returns, first mode=0 and type!=9 sets C+0x280 bit29.
-C+0x000 uses rank/geometry flags, not just memory type:
+0x53e4 返回后，首次 mode=0 且 type!=9 设置 C+0x280 bit29。
+C+0x000 使用 Rank/几何标志，而非仅内存类型：
   v = G[0]==2 ? 0x03000000 : 0x01000000;
   v |= P[0x34]==16 ? 0x00080000 : 0x00040000;
   if (G[0xc]==0) v |= 0x1000;
   if (P[0x28] == 7 || P[0x28] == 8) v |= 2;
   else if (P[0x28] == 9) v |= 8;
   write(C+0x000,v);
-Do not assume final rank/width equals initial probe geometry.
+不可假定最终 Rank/位宽等于初始探测几何。
 
-## 4. Main controller writes, type 8, in instruction order
+## 4. type 8 主控制器写入（按指令顺序）
 
-W = full 32-bit write; RMW = preserve other bits. Not a runnable script.
-The earlier 0x53e4 timing writes must precede this list.
+W = 完整 32 位写入；RMW = 保留其他位的读改写。不是可运行脚本。之前的 0x53e4 时序写入必须先执行。
 
-| Instruction | C offset | operation |
+| 指令 | C 偏移 | 操作 |
 |---|---|---|
-| 5ecc | 280 | RMW set bit29 for first mode |
-| 5f34 | 000 | geometry expression above |
+| 5ecc | 280 | RMW 置位 bit29 用于首次模式 |
+| 5f34 | 000 | 上述几何表达式 |
 | 5f54 | 200 | W H.f4 ? 0x136 : 0 |
 | 5f5c | 288 | W 1 |
 | 5f64 | 508 | W 0x80008000 |
@@ -95,30 +67,23 @@ The earlier 0x53e4 timing writes must precede this list.
 | 5fe4 | 380 | RMW (old & ~4) OR (((header_word>>3)&1)<<2) |
 | 6044 | 394 | RMW old & 0xcfffffff |
 | 6054 | c90 | RMW (old & 0xff000fff) OR 0xf000 |
-| 6060 | 184 | RMW set bit0 |
+| 6060 | 184 | RMW 置位 bit0 |
 | 6078 | 500 | RMW (old & 0xffeefeee) OR 0x00100011 |
 | 607c | 18c | W 0 |
-| 6088 | 510 | RMW set bit2 |
-| 6098/609c | 104/108 | W 1 only if H.f0 nonzero |
-| 60a8 | 118 | RMW clear bit0 only if H.f0 nonzero |
-| 60b8 | 518 | RMW set bit0 |
+| 6088 | 510 | RMW 置位 bit2 |
+| 6098/609c | 104/108 | W 1 仅 H.f0 非零时 |
+| 60a8 | 118 | RMW 清除 bit0 仅 H.f0 非零时 |
+| 60b8 | 518 | RMW 置位 bit0 |
 | 60c8..6100 | B-relative 804 + n*0x100000 | RMW (old & 0xfff00000) OR 0x000f0000, n=0..3 |
-| 610c | 510 | RMW set bit2 again |
+| 610c | 510 | RMW 置位 bit2 再次 |
 
-q(t) = ((t / (R.freq / 24)) + 1023) >> 10, unsigned integer arithmetic.
-At 528, divisor=22; do not supply unverified t values.
-LPDDR5-only writes at 5ff4..6030 are skipped.
-Mode zero returns at 0x6164..617c; nonzero mode tail-calls 0x5e30.
+q(t) = ((t / (R.freq / 24)) + 1023) >> 10，无符号整数运算。
+528 时除数=22；不要提供未经验证的 t 值。
+5ff4..6030 仅 LPDDR5 写入被跳过。
+模式零在 0x6164..617c 返回，非零模式尾调用 0x5e30。
 
-## 5. Next steps / boundaries
+## 5. 下一步与边界
 
-Current hardware is still at the verified isolated CH0 reset prefix.
-PHY BF4=9, +000=44005011 already match expected type-8 expressions,
-but do not establish that original writes ran. Original 89dc maintains
-temporary global clocks; our prefix restored them. Do not run the
-controller writes above in isolation. First reconstruct the complete
-type-8 timing generator and its initial geometry/flags, then evaluate
-the resulting register plan on host and compare with vendor baseline.
-No independent DDR initialization or training has been proven.
+当前硬件仍处于已验证的独立 CH0 复位前缀。PHY BF4=9、+000=44005011 已匹配预期 type-8 表达式，但不能证明原厂写入已执行。原厂 89dc 保持临时全局时钟；我们的前缀已恢复。不要独立执行上述控制器写入。先重建完整 type-8 时序生成器及初始几何/标志，再在主机评估寄存器方案并与原厂基线比较。尚未证明独立 DDR 初始化或训练。
 
-For the later offline execution results and corrected values, see [ddr-v118-offline-results.md](ddr-v118-offline-results.md).
+后续离线执行结果和修正值见 [ddr-v118-offline-results.md](ddr-v118-offline-results.md)。

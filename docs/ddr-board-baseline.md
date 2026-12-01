@@ -1,23 +1,21 @@
-# RK3588S board DDR snapshot, 2026-11-27
+# RK3588S 板卡 DDR 快照（2026-11-27）
 
-Source: user's v0.5 UART capture, vendor DDR v1.18 initialization.
-Four channels, 57 registers each. 54 identical across channels; three vary.
-This is a post-initialization observation, NOT a programming or replay table.
+来源：用户 v0.5 UART 采集，原厂 DDR v1.18 初始化。
+四通道，每通道 57 个寄存器；54 个跨通道一致，三个不同。
+这是初始化后的观测，而非配置或重放表。
 
 PMU1_GRF OS_REG2/4 = 0x32C512C5
 PMU1_GRF OS_REG3/5 = 0x30001005
 
-| Register | Offset | CH0 | CH1 | CH2 | CH3 |
+| 寄存器 | 偏移 | CH0 | CH1 | CH2 | CH3 |
 | --- | --- | --- | --- | --- | --- |
 | STAT | 0x10014 | 0x1 | 0x2 | 0x2 | 0x2 |
 | DFISTAT | 0x10514 | 0x1 | 0x7 | 0x7 | 0x7 |
 | INITMR3_F0 | 0x050C | 0x00060006 | 0x00060008 | 0x00060006 | 0x00060006 |
 
-STAT and DFISTAT are runtime state, not initialization constants.
-INITMR3 is a channel-specific observation; determine field semantics and
-repeatability before selecting a fixed value.
+STAT 和 DFISTAT 是运行时状态，不是初始化常量。INITMR3 是通道特定观测值；选定固定值前应确定字段含义及可重复性。
 
-Common values (hex; names as printed by v0.5):
+共同值（十六进制；名称按 v0.5 输出）：
 ```
 MSTR0 01080002
 MSTR2 00000000
@@ -75,5 +73,5 @@ RANKTMG1_F0 00003434
 PWRTMG_F0 0000000D
 ```
 
-F0 is a bank label, not a measured frequency. Do not assume 528 MHz.
-No memory stress or cold-start independence test has been performed.
+F0 是 Bank 标签，不是实测频率。不要假定为 528 MHz。
+尚未执行内存压力测试或独立冷启动测试。

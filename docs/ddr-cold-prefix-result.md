@@ -1,119 +1,64 @@
-# SRAM v0.5.4 CH0 cold prefix result
+# SRAM v0.5.4 CH0 冷启动前缀结果
 
-User's target log: stage0 STAT=0, PMU power cycle skipped. Stage1
-completed every write, including restoration of MODE_CON=00000104 and
-CLKSEL1=00000165. Post-prefix:
+用户目标板日志：stage0 STAT=0，跳过 PMU 电源循环。Stage1 完成所有写入，包括恢复 MODE_CON=00000104 和 CLKSEL1=00000165。前缀执行后：
 - FD7C0A50 = 00001180
 - FD800A00 = 00000002
 - FD59C130 = 00000400
-- USB core reset and RUN reached; repeated bus reset/connect observed.
-  Final configured or host ping was not present in the supplied capture.
+- USB 核心复位并达到 RUN；观察到重复总线复位/连接。提供的采集未包含最终配置成功或主机 ping。
 
-This validates MMIO completion and clock restoration, not measured
-24 MHz, PHY readiness, reset semantics, or functioning DRAM. It is an
-isolated prefix and not an exact complete vendor call (global clock
-fields restored before the PHY routine here).
+这验证 MMIO 完成及恢复时钟，但不验证实测 24 MHz、PHY 就绪、复位语义或可用 DRAM。它是独立前缀，并非完全相同的原厂调用（此处在 PHY 例程前恢复全局时钟字段）。
 
-## Next function branch (vendor v1.18 SHA1
-8d5e55ebf63d94618b448b79757b1f07733fd076)
+## 下一函数分支（原厂 v1.18 SHA1 8d5e55ebf63d94618b448b79757b1f07733fd076）
 
-At 0x8b48 w4=4; 0x8b5c calls 0x6aac. w3 is the caller's selected
-mode value. 0x6ab8 compares w3 with 1; 0x6ac8 branches to 0x6b14
-if not 1. For the cold prefix call, confirm w3's actual value from the
-caller rather than assuming the branch based on w4.
-- mode 1: configuration pointer from [x2+0x228], type [ptr+0x28],
-  calls 0x6180 with w3=0, then RMW PHY+0 with mask 0xfcf7ffff
-  and bits 25,19 set for type==9.
-- other modes: w5=w4, w3=w4=0, calls 0x6214; afterward clears bit18
-  in PHY+0xa1c (0x6b24..0x6b2c).
-- 0x6214 consumes configuration pointers at x2+0x228 and x2+0x230,
-  uses type at first pointer+0x28 and frequency at second pointer+0.
-  It has conditional writes based on geometry, frequency, memory type,
-  mode and configuration table entries. A full register replay is not
-  justified by the post-init baseline.
-- 0x6180 also uses the configuration pointer and memory-type branch;
-  its output is not a universal constant.
+在 0x8b48 w4=4；0x8b5c 调用 0x6aac。w3 是调用者选择的模式。0x6ab8 比较 w3 与 1；不等时 0x6ac8 跳转至 0x6b14。冷启动前缀调用应从调用者确认 w3 实际值，不应基于 w4 假定分支。
+- 模式 1：配置指针来自 [x2+0x228]，类型 [ptr+0x28]，以 w3=0 调用 0x6180，再 RMW PHY+0，掩码 0xfcf7ffff，type==9 时置位 bits 25,19。
+- 其他模式：w5=w4，w3=w4=0，调用 0x6214；随后清除 PHY+0xa1c bit18（0x6b24..0x6b2c）。
+- 0x6214 使用 x2+0x228 与 x2+0x230 的配置指针，第一个指针+0x28 为类型、第二个指针+0 为频率；根据几何、频率、内存类型、模式及配置表条件写入。初始化后的基线不能证明完整寄存器重放合理。
+- 0x6180 同样使用配置指针和内存类型分支，输出不是通用常量。
 
-Next: confirm USB ping after prefix and capture ddrclk0 then ddrphy0
-on the current partial state. No new write stage until input parameters
-and clock/reset prerequisites for the PHY routine are reconstructed.
-An inaccessible cold PHY can cause a bus hang despite probe32.
+下一步：确认前缀后 USB ping，采集当前部分初始化状态下 ddrclk0 和 ddrphy0。在重建 PHY 例程输入参数和时钟/复位前提前，不增加写入阶段。不可访问的冷 PHY 即使有 probe32 也可能导致总线挂起。
 
+## Monitor v0.6.1 实机跟进
 
-## Monitor v0.6.1 hardware follow-up
+严格对齐 C 应用修复（4bf546f）后，冷启动预检返回 44440001（CRU_SOFTRST=40，PHY_CRU_RESET=6）。Stage1 重复成功，USB 已配置且 ping 通过。独立 1168 字节 DDR 应用在同一 USB 句柄返回 44440002，总耗时 16 ms；CRC32=860d3367。
+CH0 PHY 原始 B0=2000017E, B4=00200100, B8=00002640,
++000=44005011, +A1C=00020820。DDR 仍未初始化。
 
-After strict-alignment C app fix (4bf546f), cold preflight returned
-44440001 (CRU_SOFTRST=40, PHY_CRU_RESET=6). Stage1 repeated successfully,
-USB configured and ping passed. Independent 1168-byte DDR app returned
-44440002 on the same USB handle in 16 ms total; CRC32=860d3367.
-CH0 PHY raw B0=2000017E, B4=00200100, B8=00002640,
-+000=44005011, +A1C=00020820. DDR is still not initialized.
+## 精确首次冷启动 PHY 分支：反汇编修正
 
-## Exact first cold PHY branch, corrected disassembly
-
-Re-decoded original vendor bytes with AArch64 llvm-objdump. At 8a40
-mov w28,#1; 8b40 mov w3,w28; 8b48 mov w4,#0 (NOT #4);
+使用 AArch64 llvm-objdump 重新解码原厂字节。在 8a40 mov w28,#1；8b40 mov w3,w28；8b48 mov w4,#0（不是 #4）；
 8b4c mov x2,x20; 8b50 mov w1,w21; 8b54 mov x0,x19;
-8b5c bl 6aac. Therefore this first wrapper call selects mode 1.
-The earlier w4=4 description above is incorrect.
+8b5c bl 6aac。因此第一次封装调用选择模式 1。上文 w4=4 描述有误。
 
-6ad4 sets w3=0 for 6180. 6198 loads config=[x2+228].
-If config+28 != 9, 6200 sets write value 9; otherwise:
+6ad4 为 6180 设置 w3=0。6198 加载 config=[x2+228]。
+若 config+28 != 9，6200 设置写入值 9；否则：
 lookup=fn3228(9, word[config+2c]);
 value=(byte[lookup+12]<<4) | (word[config+60]==128 ? 10 : 12).
-61e4..61ec writes value to PHY+BF4 for mode 0.
-Then 6ae4..6b04 writes PHY+000 =
+61e4..61ec 在模式 0 下将值写入 PHY+BF4。
+接着 6ae4..6b04 写入 PHY+000 =
 (old & 0xfcf7ffff) | (type==9 ? 0x02080000 : 0).
-For observed old value 44005011 and type==9, arithmetic prediction
-is 46085011, NOT an authorized write sequence. Need establish exact
-parameter table values and restore temporary global clock conditions
-as required by the original call before advancing writes.
-Do not clear PHY+A1C bit18 in this first mode-1 branch; that belongs
-to the separate mode!=1 path. Added guarded read-only BF4 sample
-to DDR app (bd28e9b); no new register writes.
+对于观测旧值 44005011 和 type==9，算术预测为 46085011，并非已授权写入序列。推进写入前必须确定精确参数表值，并按原厂调用要求恢复临时全局时钟条件。
+第一次模式 1 分支不要清除 PHY+A1C bit18；该操作属于独立 mode!=1 路径。DDR 应用新增受保护只读 BF4 采样（bd28e9b），无新寄存器写入。
 
+## BF4 观测与冷启动内存类型选择
 
-## BF4 observation and cold memory-type selection
+用户第二次调用应用确认 PHY+BF4=00000009、PHY+000=44005011、PHY+A1C=00020820，前缀签名不变。返回 44440002。不需要仅为重现这些值而写寄存器。
 
-User's second app invocation confirmed PHY+BF4=00000009, PHY+000=
-44005011, PHY+A1C=00020820, and unchanged prefix signature. Returned
-44440002. No register write is required merely to reproduce those values.
+使用 llvm-objdump 重新反汇编原厂镜像 992c..9c18、89dc..8c1c、6180..6214、3228..32a0、6aac..6b34。SDK reference/u-boot/arch/arm/include/asm/arch-rockchip/sdram.h 定义 LPDDR4=7, LPDDR4X=8, LPDDR5=9。不可将 LPDDR4X 与 type 9 混淆。
 
-Re-disassembled vendor image at 992c..9c18, 89dc..8c1c, 6180..6214,
-3228..32a0, 6aac..6b34 with llvm-objdump. SDK reference
-reference/u-boot/arch/arm/include/asm/arch-rockchip/sdram.h defines
-LPDDR4=7, LPDDR4X=8, LPDDR5=9. Do not confuse LPDDR4X with type 9.
+原始未修改二进制：参数头位于 115d0，字节 +a=13，选中块位于 11604，字 +14=00005100；bits [8:5]=8。
+9a58..9ab0 初始化候选顺序 [7,8,9]；9ac0..9ad0 对偏好 8 改为 [8,7,9]。正常路径（不是 9ae8 的 retention magic 02468ace）中，9be4..9be8 选择候选。9c10 设置频率参数 528；9c18 调用 6dc4，w4 为候选类型。
+这确定未修改二进制的正常首选类型；仍需检查精确生成的配置指针内容。
 
-Original unpatched binary: parameter header at 115d0, byte +a=13,
-selected block at 11604, word +14=00005100; bits [8:5]=8.
-9a58..9ab0 initializes candidate order [7,8,9]; 9ac0..9ad0 changes
-it to [8,7,9] for preference 8. On the normal path (not retention
-magic 02468ace at 9ae8), 9be4..9be8 selects the candidate.
-9c10 sets frequency argument 528; 9c18 calls 6dc4 with candidate in w4.
-This establishes the normal first candidate for the unpatched blob;
-the exact generated config pointer contents still need checking.
+对于 config type 8，6180 走 6200，向 PHY+BF4 写 9；6ae4..6b04 清除 PHY+000 中掩码 bits 24,25,19（掩码 fcf7ffff）。对于观测 44005011，结果仍为 44005011。两个观测值均已等于预测 type-8 结果。这不能证明写入可跳过或 PHY 设置已运行；写入可能有硬件副作用。
 
-For config type 8, 6180 takes 6200 and writes 9 to PHY+BF4;
-6ae4..6b04 clears mask bits 24,25,19 (mask fcf7ffff) in PHY+000.
-For observed 44005011 this produces 44005011 unchanged.
-Both observed values already equal the predicted type-8 results.
-That does not prove that the writes can be skipped or that PHY setup
-has run; writes may have hardware side effects.
+仅 type 9 时，fn3228 查找表起始 11778，步长 0x15。频率区间 <=533, <=800, <=1600, <=2133, >2133 选择 byte+12 值 [1,1,1,0,0]。528 时 type 9 根据 config+60 得到 0x1a 或 0x1c；这不是 LPDDR4X 路径。
 
-For type 9 only, fn3228 lookup table starts at 11778, stride 0x15.
-Frequency buckets <=533, <=800, <=1600, <=2133, >2133 select
-byte+12 values [1,1,1,0,0]. At 528, type 9 yields 0x1a or 0x1c
-depending on config+60; this is not the LPDDR4X path.
-
-Next original CH0 sequence after 8b5c (derived, not executed):
-8b7c PHY_CRU+A00 write 00020000;
-8b8c DDR_GRF+130 write 00080008;
-8ba0 CRU+A50 write 00080008; delay 10 us;
-8bb8 CRU+A50 write 00080000; delay 50 us;
-8bd8 calls 5e38 with w3=0 on initial call.
-5e38 is a substantially longer config-dependent routine; it is NOT
-appropriate to replay from a trained register snapshot.
-Original 89dc has temporary global clock fields active across this
-sequence, unlike our isolated stage1. Retain current partial state
-until a complete guarded continuation is built; do not run stage1 again.
-No new firmware or register writes in this analysis.
+8b5c 后的下一原厂 CH0 序列（推导，未执行）：
+8b7c PHY_CRU+A00 写 00020000；
+8b8c DDR_GRF+130 写 00080008；
+8ba0 CRU+A50 写 00080008；延时 10 us；
+8bb8 CRU+A50 写 00080000；延时 50 us；
+8bd8 初始调用以 w3=0 调用 5e38。
+5e38 是明显更长的配置相关例程，不能从已训练寄存器快照直接重放。
+原厂 89dc 在此序列期间保持临时全局时钟字段有效，不同于独立 stage1。构建完整受保护的后续流程前保留当前部分状态；不要再次执行 stage1。本次分析未增加固件或寄存器写入。

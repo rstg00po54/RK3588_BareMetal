@@ -1,74 +1,37 @@
-# Native fixed-528 MHz controller profile: differential verification
+# 原生固定 528 MHz 控制器配置：差分验证
 
-This step converts the known v1.18 5e38/53e4 LPDDR4X path into
-host-testable independent C, rather than adding another untested
-physical-register script. No Monitor change or physical MMIO.
+本步骤将已知 v1.18 5e38/53e4 LPDDR4X 路径转化为可在主机测试的独立 C，而不是再增加未经测试的实机寄存器脚本。无 Monitor 修改或实机 MMIO。
 
-## New verification
+## 新验证
 
-Re-ran local /tmp/emu_regen.py match. Both training scenarios and
-geometry in this replay are synthetic, not hardware measurements.
-Second 6dc4 returned 0 at step 4258. Isolated 5e38 mode0 returned
-at step 4755. TMG14=001600cd and RFSHSET1TMG1=000000c9 still
-differ from vendor post-init 528 values.
+重新运行本地 /tmp/emu_regen.py，结果匹配。重放中的训练场景及几何均为合成数据，不是硬件测量。第二次 6dc4 在步骤 4258 返回 0；独立 5e38 mode0 在步骤 4755 返回。TMG14=001600cd 与 RFSHSET1TMG1=000000c9 仍不同于原厂初始化后 528 值。
 
-For the hypothetical single-rank, width-category-1, 528 MHz second
-pass, checked 5e38 mode1 directly. 5eac..5eb4 skips the C+280
-bit29 write when R+10!=0. MSTR0 becomes 01080002 instead of
-03080002. 6118..613c tail branches to 5e30; the actual original
-blob bytes at 5e30 are c0035fd6 (RET). No additional operations
-are hidden there. All other writes match this fixed profile.
+对假设的单 Rank、位宽类别 1、528 MHz 第二轮，直接检查 5e38 mode1。R+10!=0 时 5eac..5eb4 跳过 C+280 bit29 写入。MSTR0 从 03080002 变为 01080002。6118..613c 尾分支至 5e30；原厂二进制 5e30 处实际字节为 c0035fd6（RET），无额外隐藏操作。其余写入均匹配此固定配置。
 
-## Native implementation and differential test
+## 原生实现与差分测试
 
-ctl528.c uses 53 ordered operations for mode0, 52 for mode1.
-15 or 14 reads, respectively. Values are for the exact fixed
-LPDDR4X 528 MHz configuration already derived; not general timing
-generation. In particular it uses the first-pass timings, not the
-vendor's final trained snapshot. All 15 RMW operations preserve
-the correct bits. Mode1 is limited to the hypothetical geometry
-above. The caller will eventually need to guard actual geometry.
+ctl528.c 在 mode0 使用 53 个有序操作，mode1 使用 52 个；分别读取 15 或 14 次。数值对应已推导的精确固定 LPDDR4X 528 MHz 配置，不是通用时序生成。尤其使用第一轮时序，而非原厂最终训练快照。全部 15 个 RMW 操作保留正确位。mode1 限于上述假设几何；调用者最终须检查实际几何。
 
-Executed the original instructions with 64 synthetic register
-initial states (zero, all-ones, 62 deterministic random patterns)
-for each of two modes, CH0. Independently compared native C traces,
-including four channel address translations, against those oracle
-results. 512 native cases, 34304 individual read/write records,
-byte-for-byte cmp PASS. The original interpreter ran CH0; the
-other channel addresses in the expected traces are translated
-by the known controller stride, not independent channel simulations.
-No hardware state machine or register side effects modeled.
+对两种模式各使用 64 个合成寄存器初始状态（全零、全一、62 个确定性随机模式）执行原厂 CH0 指令。独立比较原生 C 轨迹（含四通道地址转换）与参考结果。512 个原生用例，34304 条独立读写记录，逐字节 cmp PASS。原厂解释器运行 CH0；预期轨迹中的其他通道地址按已知控制器步长转换，并非独立通道模拟。未建模硬件状态机或寄存器副作用。
 
-SHA256 oracle output:
+参考输出 SHA256：
 d852fcb72da8820e8389c1ecbc4bba3a3cb2eac14d122bd1dbfdace5d6e7efd7
-Test fixture generator uses Python random.Random(3588), and verifies
-both input and expected trace digests. Original local interpreter
-harness is not part of this fixture; the full-blob oracle still
-requires integration testing.
+夹具生成器使用 Python random.Random(3588)，验证输入及预期轨迹摘要。原始本地解释器框架不是该夹具的一部分；完整二进制参考仍需集成测试。
 
-## Consolidated regression
+## 综合回归
 
 make -f boot/ddr-cold-host.mk test
 
-Ran successfully in a local reconstructed source tree from the
-previously tested source copies and new files:
-- DFI/MRW/MRR/PHY success and timeout tests PASS
-- 528 MHz switch: four channel addresses, six timeout paths PASS
-- CA selection: 1024 masks PASS
-- Geometry: 65536 raw MR8 pairs PASS
-- Posttrain: 17600 output values match original oracle digest
-- CTL528: 512 cases, 34304 ordered MMIO accesses match oracle fixture PASS
+在根据先前已测试源码副本及新文件重建的本地源码树成功运行：
+- DFI/MRW/MRR/PHY 成功及超时测试 PASS
+- 528 MHz 切换：四通道地址、六条超时路径 PASS
+- CA 选择：1024 个掩码 PASS
+- 几何：65536 个原始 MR8 对 PASS
+- Posttrain：17600 个输出值与原厂参考摘要一致
+- CTL528：512 个用例、34304 个有序 MMIO 访问与参考夹具一致 PASS
 
-All six native executables compiled with -Wall -Wextra -Werror.
-This make target is host-only, needs cc, Python 3 and sha256sum.
-No requirement for the user to run it now.
+六个原生可执行文件均以 -Wall -Wextra -Werror 编译。该 make 目标仅供主机运行，需要 cc、Python 3 和 sha256sum。此时无需用户运行。
 
-## Next integration gates
+## 后续集成条件
 
-The fixed controller profile is independently executable C but
-not wired to SRAM Monitor. The physical sequencing still needs
-all-channel reset/clock setup, initial address-map generation,
-32a0/6214 native implementation, actual training and error checks,
-and full second-pass 89dc integration. The two timing differences
-are not resolved. No statement of DDR readiness is warranted until
-actual DFI/MR/PHY acknowledgements and DRAM read/write tests pass.
+固定控制器配置是可独立执行的 C，但未接入 SRAM Monitor。实机顺序仍需全通道复位/时钟设置、初始地址映射生成、32a0/6214 原生实现、实际训练及错误检查、完整第二轮 89dc 集成。两个时序差异未解决。在实际 DFI/MR/PHY 确认及 DRAM 读写测试通过前，不能宣称 DDR 就绪。
