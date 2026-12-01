@@ -7,8 +7,10 @@ static void pulse(const struct cold_io *io){rm(io,0x50,~0u,0x1000000u);io->delay
 int vendor1848_group_scan(const struct cold_io *io,unsigned polls,struct vendor1848_group_result *out){
  if(!out)return -1;
  *out=(struct vendor1848_group_result){0};
- if(!io||!io->read||!io->write||!io->delay||!polls)return -1;
- if(rd(io,0xb8)!=1848u)return -1;
+ if(!io||!io->read||!io->write||!io->delay||!polls)return -1; 
+ /* Physical CH0 readback is 0x2738; accept only the observed bit-13
+  * variant in addition to 0x0738. Bit semantics not yet proven. */
+ if((rd(io,0xb8)&~0x2000u)!=1848u)return -1;
  out->stage=1;
  for(unsigned o=0xb00;o<0xb48;o+=4)rm(io,o,0xfffc45ffu,0x200u);
  out->stage=2;
