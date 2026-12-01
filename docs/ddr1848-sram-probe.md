@@ -23,7 +23,9 @@ The active image and stack end before the first test word. This is a
 sparse check, not a proof of all bytes or all bus transactions; a bus
 hang is possible. Fresh cold boot only. Power-cycle after each test.
 
-Build from repository root:
+Build from repository root with the same GNU cross toolchain as the
+fixed-528 project (aarch64-linux-gnu-gcc, ld, objcopy). CROSS_COMPILE
+may override the prefix; no Clang/LLD required for this probe:
     sh tools/build-ddr1848-sram-probe.sh
 
 Enter MaskROM with a cold power cycle; open existing UART terminal
@@ -35,8 +37,10 @@ SRAM SPARSE PASS, NO DDR INIT; POWER CYCLE.
 Send the complete UART log on failure. Do not retry without power
 cycling. No ul/wl/erase or other storage commands.
 
-Actual local clang/LLD build: ELF entry 0xff001000, VBAR 0xff001800,
+Historical local clang/LLD build (before switching to GCC): ELF entry 0xff001000, VBAR 0xff001800,
 stack/image end 0xff003510, binary size 5392 bytes.
 SHA256 ced5fbfc7953060e2e2ef647b29b771636658e5ed512961f63defdbb467f704d.
-The repo wrapper and real boot_merger package have not been run here;
+The new GNU build wrapper has not been executed with an AArch64 GCC
+installation here; GNU output size/hash may differ. The real
+boot_merger package has not been run here;
 hardware test remains pending. Original fixed-528 build untouched.

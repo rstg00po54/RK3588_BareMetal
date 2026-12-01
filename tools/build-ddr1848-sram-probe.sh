@@ -1,13 +1,21 @@
 #!/bin/sh
-# Offline build only. Requires clang, ld.lld and existing rkbin boot_merger.
+# Offline build only. GNU AArch64 cross toolchain and rkbin boot_merger.
 set -eu
 cd "$(dirname "$0")/.."
 D=boot/ddr1848/sram_probe
 O=out/ddr1848-sram-probe
+CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
+CC=${AARCH64_CC:-${CROSS_COMPILE}gcc}
+LD=${AARCH64_LD:-${CROSS_COMPILE}ld}
+OBJCOPY=${AARCH64_OBJCOPY:-${CROSS_COMPILE}objcopy}
+for tool in "$CC" "$LD" "$OBJCOPY"; do
+    command -v "$tool" >/dev/null || { echo "Missing GNU cross tool: $tool" >&2; exit 1; }
+done
 mkdir -p "$O"
-"${CLANG:-clang}" -target aarch64-none-elf -c "$D/entry.S" -o "$O/entry.o"
-"${CLANG:-clang}" -target aarch64-none-elf -Oz -ffreestanding -fno-builtin -mgeneral-regs-only -Wall -Wextra -Werror -c "$D/probe.c" -o "$O/probe.o"
-"${LLD:-ld.lld}" --no-undefined -T "$D/probe.ld" -Map="$O/probe.map" "$O/entry.o" "$O/probe.o" -o "$O/probe.elf"
-"${LLD:-ld.lld}" --oformat=binary -T "$D/probe.ld" "$O/entry.o" "$O/probe.o" -o "$O/probe.bin"
+"$CC" -c "$D/entry.S" -o "$O/entry.o"
+"$CC" -Os -std=c11 -ffreestanding -fno-pie -fno-pic -fno-builtin -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -mgeneral-regs-only -mstrict-align -Wall -Wextra -Werror -c "$D/probe.c" -o "$O/probe.o"
+"$LD" --no-undefined --build-id=none -T "$D/probe.ld" -Map="$O/probe.map" "$O/entry.o" "$O/probe.o" -o "$O/probe.elf"
+"$OBJCOPY" -O binary "$O/probe.elf" "$O/probe.bin"
+python3 -c 'import pathlib,sys; p=pathlib.Path(sys.argv[1]); b=p.read_bytes(); p.write_bytes(b+bytes((-len(b))%4))' "$O/probe.bin"
 python3 tools/pack-ddr528-direct.py "$O/probe.bin" "$O/rk3588-ddr1848-sram-probe.bin"
 echo "SRAM probe package built; no DDR init or persistent storage commands."
