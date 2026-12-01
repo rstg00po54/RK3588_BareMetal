@@ -8,7 +8,7 @@ enum main528_stage { MAIN528_NONE, MAIN528_CLEAR, MAIN528_PROBE, MAIN528_SECOND,
     MAIN528_TRAIN, MAIN528_POST50, MAIN528_WALK, MAIN528_LATE, MAIN528_FINAL, MAIN528_DONE };
 struct main528_result {
     enum main528_stage stage;
-    unsigned ch, trained_mask, late_mask;
+    unsigned ch, trained_mask, late_mask, bypassed_mask;
     int rc;
     struct probe528_result probe;
     struct first528_result second;
@@ -29,6 +29,7 @@ struct main528_platform {
     void *ctx;
     const uint8_t *tags,*param;
     unsigned retain_zero_scores; /* opt-in experiment, default zero */
+    unsigned skip_late_training; /* isolated fixed-528 A/B, not trained */
 };
 int main528_flow(const struct main528_platform *,unsigned polls,struct main528_result *);
 #endif
