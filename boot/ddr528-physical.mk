@@ -10,7 +10,7 @@ NAMES := first528 probe528 second528 second528_plan ctl528 phy528 dfi_fragments 
 OBJS := $(addprefix $(O)/,$(addsuffix .o,$(NAMES))) $(O)/entry.o $(O)/physical.o $(O)/memops.o
 HDR := $(wildcard $(D)/*.h) $(D)/main528_access_table.inc
 CFLAGS := -Os -std=c11 -Wall -Wextra -Werror -ffreestanding -fno-pie -fno-builtin -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -mgeneral-regs-only -mstrict-align -fstack-usage
-.PHONY: all clean FORCE check-late-retain
+.PHONY: all clean FORCE check-late-retain check-bypass
 HOST_CC ?= cc
 all: $(O)/physical.bin
 $(O):
@@ -33,5 +33,9 @@ $(O)/test-late-retain: $(D)/post528_late_channel.c $(D)/test_post528_late_retain
 	$(HOST_CC) -O2 -std=c11 -Wall -Wextra -Werror $(filter %.c,$^) -o $@
 check-late-retain: $(O)/test-late-retain
 	$(O)/test-late-retain
+$(O)/test-bypass: $(D)/main528_flow.c $(D)/test_main528_bypass.c $(HDR) | $(O)
+	$(HOST_CC) -O2 -std=c11 -Wall -Wextra -Werror $(filter %.c,$^) -o $@
+check-bypass: $(O)/test-bypass
+	$(O)/test-bypass
 clean:
 	rm -rf $(O)
