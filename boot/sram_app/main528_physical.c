@@ -7,6 +7,9 @@
 #include "../ddr_cold/post528_phase_mem.h"
 #include "../ddr_cold/post528_range.h"
 #include "../ddr_cold/post528_scan_boundary.h"
+#if defined(DDR528_VENDOR_PHYSICAL) && (!defined(DDR528_DIRECT_DB) || !defined(DDR528_PHASE_MEM_DIAG) || !defined(DDR528_VENDOR_DSU_PRELUDE) || defined(DDR528_SKIP_LATE_TRAINING) || defined(DDR528_RETAIN_ZERO_SCORES))
+#error Physical alignment requires direct cold diagnostics, full original late training, no bypass or retention
+#endif
 #if defined(DDR528_MODE8_ZERO_OFFSET) && !defined(DDR528_MODE8_COMPARE)
 #error Zero offset experiment requires MODE8 comparison
 #endif
@@ -98,14 +101,14 @@ static void phase_diag(const char *name,unsigned temporary,unsigned fresh,uint32
  for(unsigned j=0;j<d.windows;j++){
   const struct phase528_bank *b=&d.bank[j];val("DIAG bank ",j);val("DIAG reads ",b->count);val("DIAG bad ",b->bad);
   if(b->bad){val("DIAG first ",b->first);val("DIAG expected ",b->expected);val("DIAG actual ",b->actual);val("DIAG left16 ",b->left16);val("DIAG right16 ",b->right16);}
-#ifdef DDR528_SKIP_LATE_TRAINING
+#if defined(DDR528_SKIP_LATE_TRAINING) || defined(DDR528_VENDOR_PHYSICAL)
   diag_bad+=b->bad;
 #else
   if(fresh)diag_bad+=b->bad;
 #endif
  }
 }
-#ifdef DDR528_MODE8_COMPARE
+#if defined(DDR528_MODE8_COMPARE) || defined(DDR528_VENDOR_PHYSICAL)
 /* Log already collected training results. No extra training MMIO. */
 static void mode8_report(const char *label,unsigned ch,const struct cold_mode8_result *m){
  msg(label);msg("\n");val("MODE8 channel ",ch);val("MODE8 period ",m->period);
@@ -117,12 +120,15 @@ static void late_report(const struct main528_result*r,unsigned ch){
  val("DIAG late ch ",ch);if(r->bypassed_mask&(1U<<ch)){msg("DIAG late BYPASSED\n");return;}val("DIAG group0 ",r->late.groups[0]);val("DIAG group1 ",r->late.groups[1]);
  for(unsigned j=0;j<16;j++)val("DIAG lane ",r->late.lanes[j]);
  val("DIAG period ",r->late.mode8.period);
+#ifdef DDR528_VENDOR_PHYSICAL
+ mode8_report("MODE8 third",ch,&r->late.mode8);
+#endif
  val("DIAG zero scores ",r->late.zero_scores);val("DIAG restored taps ",r->late.restored_taps);
 }
 #endif
 static int gate(void*ctx,const struct main528_result*r){(void)ctx;if(main528_access_enter(&policy,r->stage,r->ch))return -90;
  val("stage ",r->stage);val("channel ",r->ch);
-#ifdef DDR528_MODE8_COMPARE
+#if defined(DDR528_MODE8_COMPARE) || defined(DDR528_VENDOR_PHYSICAL)
  if(r->stage==MAIN528_SECOND)for(unsigned ch=0;ch<4;ch++)mode8_report("MODE8 first",ch,&r->probe.channel[ch].mode8);
  if(r->stage==MAIN528_TRAIN&&r->ch)mode8_report("MODE8 second",r->ch-1,&r->mode8);
  if(r->stage==MAIN528_POST50)mode8_report("MODE8 second",3,&r->mode8);
@@ -131,12 +137,12 @@ static int gate(void*ctx,const struct main528_result*r){(void)ctx;if(main528_acc
  if(r->stage==MAIN528_LATE){
   if(!r->ch){
    phase_diag("TEMP_BEFORE_LATE_FRESH",1,1,0);
-#ifdef DDR528_LATE_SPLIT
+#if defined(DDR528_LATE_SPLIT) || defined(DDR528_VENDOR_PHYSICAL)
    if(diag_bad)return -92;
 #endif
   }
   else{late_report(r,r->ch-1);phase_diag("TEMP_AFTER_CHANNEL_RETAIN",1,0,0);
-#if defined(DDR528_RETAIN_ZERO_SCORES) || defined(DDR528_LATE_SPLIT)
+#if defined(DDR528_RETAIN_ZERO_SCORES) || defined(DDR528_LATE_SPLIT) || defined(DDR528_VENDOR_PHYSICAL)
     phase_diag("TEMP_AFTER_CHANNEL_FRESH",1,1,0);
 #endif
   }
@@ -182,7 +188,7 @@ static int gate(void*ctx,const struct main528_result*r){(void)ctx;if(main528_acc
   val("SPLIT total diagnostic errors ",diag_bad);
   return -93; /* Always stop before mapping, even if all samples pass. */
 #endif
-#if defined(DDR528_RETAIN_ZERO_SCORES) || defined(DDR528_SKIP_LATE_TRAINING)
+#if defined(DDR528_RETAIN_ZERO_SCORES) || defined(DDR528_SKIP_LATE_TRAINING) || defined(DDR528_VENDOR_PHYSICAL)
   val("DIAG errors before map ",diag_bad);if(diag_bad)return -92;
 #endif
  }
@@ -292,6 +298,9 @@ void boot_main(void){main528_status=0x528f0001;
 #endif
  if(SYS(CNTFRQ_EL0)!=24000000){main528_status=0x528f00f8;return;}
  msg("DDR528 physical candidate; fresh cold boot only\n");
+#ifdef DDR528_VENDOR_PHYSICAL
+ msg("VENDOR PHYSICAL: remove 52 known extra writes; original late training; not yet equivalent\n");
+#endif
 #ifdef DDR528_SKIP_LATE_TRAINING
  msg("A/B: late scan and third MODE8 bypassed; not vendor-equivalent\n");
 #endif
