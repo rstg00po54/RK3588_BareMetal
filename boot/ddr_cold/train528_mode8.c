@@ -7,7 +7,7 @@ static void rmw(const struct cold_io *i,uintptr_t a,uint32_t keep,uint32_t bits)
 static void pulse(const struct cold_io *i,uintptr_t p){
     rmw(i,p+0x50,~0U,0x01000000);i->delay_us(i->ctx,1);rmw(i,p+0x50,0xfeffffff,0);
 }
-static int mode8_impl(const struct cold_io *i,unsigned ch,unsigned polls,struct cold_mode8_result *out,unsigned held){
+static int mode8_impl(const struct cold_io *i,unsigned ch,unsigned polls,struct cold_mode8_result *out,unsigned held,unsigned zero_offset){
     if(!i||!i->read||!i->write||!i->delay_us||ch>=4||!polls||!out)return COLD_BAD_ARG;
     uintptr_t c=0xf7010000UL+ch*0x1000000UL,p=0xfe0c0000UL+ch*0x10000UL;
     struct cold_mode8_result r={0};
@@ -36,11 +36,13 @@ static int mode8_impl(const struct cold_io *i,unsigned ch,unsigned polls,struct 
     uint32_t b0=rd(i,p+0xb0);r.period=rd(i,p+0xb4)&0x7ff;
     if(!(b0&1))r.period/=2;
     if(!r.period)return -3;
+    unsigned offset=zero_offset?0:r.period/2;
     for(unsigned j=0;j<10;j++){
         r.raw[j]=rd(i,p+0x1f0+(j==9?0x64:12*j));
-        unsigned a=(r.raw[j]&1023)+r.period/2,b=((r.raw[j]>>16)&1023)+r.period/2;
+        unsigned a=(r.raw[j]&1023)+offset,b=((r.raw[j]>>16)&1023)+r.period/2;
         unsigned q=a/r.period,t=b/r.period;
         if(q>7||t>7)return -3;
+        if(zero_offset&&(q||t))return -12; /* only the observed subperiod case */
         r.fine[j]=(a%r.period)|((b%r.period)<<16);
         r.coarse_lo|=q<<(3*j);r.coarse_hi|=t<<(3*j);
     }
@@ -64,5 +66,7 @@ static int mode8_impl(const struct cold_io *i,unsigned ch,unsigned polls,struct 
     *out=r;return COLD_OK;
 }
 
-int cold_train528_mode8(const struct cold_io *i,unsigned ch,unsigned polls,struct cold_mode8_result *out){return mode8_impl(i,ch,polls,out,0);}
-int cold_train528_mode8_held(const struct cold_io *i,unsigned ch,unsigned polls,struct cold_mode8_result *out){return mode8_impl(i,ch,polls,out,1);}
+int cold_train528_mode8(const struct cold_io *i,unsigned ch,unsigned polls,struct cold_mode8_result *out){return mode8_impl(i,ch,polls,out,0,0);}
+int cold_train528_mode8_held(const struct cold_io *i,unsigned ch,unsigned polls,struct cold_mode8_result *out){return mode8_impl(i,ch,polls,out,1,0);}
+/* Diagnostic only, after baseline RAM test and late pause. Not vendor-equivalent. */
+int cold_train528_mode8_zero_offset(const struct cold_io *i,unsigned ch,unsigned polls,struct cold_mode8_result *out){return mode8_impl(i,ch,polls,out,0,1);}
