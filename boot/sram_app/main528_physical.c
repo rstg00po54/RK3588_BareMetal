@@ -6,6 +6,10 @@
 #include "../ddr_cold/post528_dsu_prelude.h"
 #include "../ddr_cold/post528_phase_mem.h"
 #include "../ddr_cold/post528_range.h"
+#include "../ddr_cold/post528_scan_boundary.h"
+#if defined(DDR528_MODE8_ZERO_OFFSET) && !defined(DDR528_MODE8_COMPARE)
+#error Zero offset experiment requires MODE8 comparison
+#endif
 #if defined(DDR528_MODE8_COMPARE) && !defined(DDR528_LATE_SPLIT)
 #error MODE8 comparison requires split diagnostic
 #endif
@@ -143,12 +147,27 @@ static int gate(void*ctx,const struct main528_result*r){(void)ctx;if(main528_acc
   const struct cold_io io={0,rd,wr,delay};
   val("SPLIT channel ",r->ch);
 #ifdef DDR528_MODE8_COMPARE
+#ifdef DDR528_MODE8_ZERO_OFFSET
+  unsigned kind=r->ch==2?0:3;
+#else
   unsigned kind=(r->ch==0||r->ch==3)?3:0;
+#endif
 #else
   unsigned kind=r->ch;
 #endif
   msg(kind==0?"SPLIT pause/resume only\n":kind==1?"SPLIT first sweep only\n":kind==2?"SPLIT both sweeps, no MODE8\n":"SPLIT MODE8 only\n");
-  int rc=post528_late_subset(&io,r->ch,1000,kind,&result);
+  int rc;
+#ifdef DDR528_MODE8_ZERO_OFFSET
+  if(r->ch==0||r->ch==3){
+   struct post528_scan_saved saved={0};result=(struct post528_late_result){0};
+   msg("MODE8 experiment: zero additional offset\n");
+   result.stage=1;rc=post528_scan_pause(&io,r->ch,1000,&saved);
+   if(!rc){result.stage=5;rc=cold_train528_mode8_zero_offset(&io,r->ch,1000,&result.mode8);}
+   if(!rc){result.stage=6;rc=post528_scan_resume(&io,r->ch,&saved);}
+   if(!rc)result.stage=7;
+  }else
+#endif
+  rc=post528_late_subset(&io,r->ch,1000,kind,&result);
   val("SPLIT rc ",(uint32_t)rc);val("SPLIT substage ",result.stage);
   if(rc)return rc;
 #ifdef DDR528_MODE8_COMPARE
@@ -240,7 +259,11 @@ void boot_main(void){main528_status=0x528f0001;
  #ifdef DDR528_LATE_SPLIT
  msg("SPLIT late training isolation; always stop before final map\n");
  #ifdef DDR528_MODE8_COMPARE
+ #ifdef DDR528_MODE8_ZERO_OFFSET
+ msg("MODE8 compare: CH0/CH3 zero offset, CH1 original third, CH2 pause control\n");
+ #else
  msg("MODE8 compare: CH0/CH3 third, CH1/CH2 controls\n");
+ #endif
  #endif
  #endif
  msg("preflight begin\n");
