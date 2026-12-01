@@ -3,7 +3,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 D=boot/ddr1848
-S="$D/v36-src"
+S="$D/core"
 O=out/ddr1848-physical
 CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
 CC=${AARCH64_CC:-${CROSS_COMPILE}gcc}
