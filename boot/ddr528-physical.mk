@@ -10,7 +10,7 @@ NAMES := first528 probe528 second528 second528_plan ctl528 phy528 dfi_fragments 
 OBJS := $(addprefix $(O)/,$(addsuffix .o,$(NAMES))) $(O)/entry.o $(O)/physical.o $(O)/memops.o
 HDR := $(wildcard $(D)/*.h) $(D)/main528_access_table.inc
 CFLAGS := -Os -std=c11 -Wall -Wextra -Werror -ffreestanding -fno-pie -fno-builtin -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -mgeneral-regs-only -mstrict-align -fstack-usage
-.PHONY: all clean FORCE check-late-retain check-bypass check-range
+.PHONY: all clean FORCE check-late-retain check-bypass check-range check-record
 HOST_CC ?= cc
 all: $(O)/physical.bin
 $(O):
@@ -41,5 +41,9 @@ $(O)/test-range: $(D)/post528_range.c $(D)/test_post528_range.c $(HDR) | $(O)
 	$(HOST_CC) -O2 -std=c11 -Wall -Wextra -Werror $(filter %.c,$^) -o $@
 check-range: $(O)/test-range
 	$(O)/test-range
+$(O)/test-record: $(D)/post528_record.c $(D)/post528_handoff.c $(D)/test_post528_record.c $(HDR) | $(O)
+	$(HOST_CC) -O2 -std=c11 -Wall -Wextra -Werror $(filter %.c,$^) -o $@
+check-record: $(O)/test-record
+	$(O)/test-record
 clean:
 	rm -rf $(O)
