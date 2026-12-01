@@ -8,6 +8,9 @@
 #if defined(DDR528_PHASE_MEM_DIAG) && (!defined(DDR528_COLD_SIGNATURE) || !defined(DDR528_ALLOW_TEMP_WALK))
 #error Phase memory diagnostics require reviewed cold signature and explicit walk enable
 #endif
+#if defined(DDR528_SKIP_LATE_TRAINING) && (!defined(DDR528_PHASE_MEM_DIAG) || defined(DDR528_RETAIN_ZERO_SCORES) || !defined(DDR528_VENDOR_DSU_PRELUDE))
+#error Late bypass requires phase diagnostics and vendor prelude; incompatible with retention experiment
+#endif
 #if defined(DDR528_RETAIN_ZERO_SCORES) && !defined(DDR528_PHASE_MEM_DIAG)
 #error Zero-score experiment requires phase memory diagnostics
 #endif
@@ -81,11 +84,15 @@ static void phase_diag(const char *name,unsigned temporary,unsigned fresh,uint32
  for(unsigned j=0;j<d.windows;j++){
   const struct phase528_bank *b=&d.bank[j];val("DIAG bank ",j);val("DIAG reads ",b->count);val("DIAG bad ",b->bad);
   if(b->bad){val("DIAG first ",b->first);val("DIAG expected ",b->expected);val("DIAG actual ",b->actual);val("DIAG left16 ",b->left16);val("DIAG right16 ",b->right16);}
+#ifdef DDR528_SKIP_LATE_TRAINING
+  diag_bad+=b->bad;
+#else
   if(fresh)diag_bad+=b->bad;
+#endif
  }
 }
 static void late_report(const struct main528_result*r,unsigned ch){
- val("DIAG late ch ",ch);val("DIAG group0 ",r->late.groups[0]);val("DIAG group1 ",r->late.groups[1]);
+ val("DIAG late ch ",ch);if(r->bypassed_mask&(1U<<ch)){msg("DIAG late BYPASSED\n");return;}val("DIAG group0 ",r->late.groups[0]);val("DIAG group1 ",r->late.groups[1]);
  for(unsigned j=0;j<16;j++)val("DIAG lane ",r->late.lanes[j]);
  val("DIAG period ",r->late.mode8.period);
  val("DIAG zero scores ",r->late.zero_scores);val("DIAG restored taps ",r->late.restored_taps);
@@ -105,8 +112,8 @@ static int gate(void*ctx,const struct main528_result*r){(void)ctx;if(main528_acc
   late_report(r,3);
   phase_diag("TEMP_AFTER_ALL_LATE_RETAIN",1,0,0);
   phase_diag("TEMP_AFTER_ALL_LATE_FRESH",1,1,0x5aa5c33cU);
-#ifdef DDR528_RETAIN_ZERO_SCORES
-  val("DIAG fresh errors before map ",diag_bad);if(diag_bad)return -92;
+#if defined(DDR528_RETAIN_ZERO_SCORES) || defined(DDR528_SKIP_LATE_TRAINING)
+  val("DIAG errors before map ",diag_bad);if(diag_bad)return -92;
 #endif
  }
 #endif
@@ -159,6 +166,9 @@ static void scratch(void){
 void boot_main(void){main528_status=0x528f0001;
  if(SYS(CurrentEL)!=12||(SYS(SCTLR_EL3)&0x1005)||SYS(CNTFRQ_EL0)!=24000000){main528_status=0x528f00f8;return;}
  msg("DDR528 physical candidate; fresh cold boot only\n");
+#ifdef DDR528_SKIP_LATE_TRAINING
+ msg("A/B: late scan and third MODE8 bypassed; not vendor-equivalent\n");
+#endif
  msg("preflight begin\n");
  const struct cold_io pre={0,pread,0,0};int pre_rc=cold528_snapshot(&pre,&main528_snapshot);
  val("preflight faults ",main528_snapshot.faults);if(pre_rc)stop(0x528f00f7);
@@ -179,14 +189,21 @@ void boot_main(void){main528_status=0x528f0001;
 #ifdef DDR528_RETAIN_ZERO_SCORES
  .retain_zero_scores=1,
 #endif
+#ifdef DDR528_SKIP_LATE_TRAINING
+ .skip_late_training=1,
+#endif
  };
- int rc=main528_flow(&p,1000,&main528_state);val("flow rc ",(uint32_t)rc);if(rc){val("probe stage ",main528_state.probe.stage);val("first stage ",main528_state.probe.first.stage);val("second stage ",main528_state.second.stage);val("late stage ",main528_state.late.stage);val("map step ",main528_state.final.map.step);val("final step ",main528_state.final.stage);val("map addr ",main528_state.final.map.addr);val("map expected ",main528_state.final.map.expected);val("map actual ",main528_state.final.map.actual);stop(rc==-91?0x528f0002:0x528f00f4);}
+ int rc=main528_flow(&p,1000,&main528_state);val("flow rc ",(uint32_t)rc);val("late trained mask ",main528_state.late_mask);val("late bypassed mask ",main528_state.bypassed_mask);if(rc){val("probe stage ",main528_state.probe.stage);val("first stage ",main528_state.probe.first.stage);val("second stage ",main528_state.second.stage);val("late stage ",main528_state.late.stage);val("map step ",main528_state.final.map.step);val("final step ",main528_state.final.stage);val("map addr ",main528_state.final.map.addr);val("map expected ",main528_state.final.map.expected);val("map actual ",main528_state.final.map.actual);stop(rc==-91?0x528f0002:0x528f00f4);}
 #ifdef DDR528_ALLOW_TEMP_WALK
  scratch();msg("4KiB scratch PASS (not full RAM validation)\n");
 #ifdef DDR528_PHASE_MEM_DIAG
  val("DIAG fresh errors total ",diag_bad);if(diag_bad)stop(0x528f00f1);
 #endif
+ #ifdef DDR528_SKIP_LATE_TRAINING
+ msg("A/B scratch PASS; late training not validated\n");stop(0x528f0010);
+ #else
  stop(0x528f0000);
+ #endif
 #else
  stop(0x528f00f4);
 #endif
