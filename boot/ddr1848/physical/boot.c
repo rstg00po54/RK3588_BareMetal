@@ -15,6 +15,9 @@ static uint32_t last_v,reads,writes;
 static unsigned stage,channel,sub,approved,pending,reporting;
 static uint32_t dsu_saved[4];
 static dfs_native native;
+#ifdef DDR_ENTRY_ABI
+uint64_t boot_entry_state[9];
+#endif
 static void put(char c){uint32_t v;for(unsigned i=0;i<100000;i++){if(!probe32(UART+0x14,&v))return;if(v&32){(void)probe_store32(UART,(unsigned char)c);return;}}}
 static void msg(const char*s){while(*s){if(*s=='\n')put('\r');put(*s++);}}
 static void val(const char*s,uint64_t v){msg(s);for(int i=60;i>=0;i-=4)put("0123456789abcdef"[(v>>i)&15]);msg("\n");}
@@ -43,6 +46,11 @@ static void cold(void){for(unsigned j=0;j<4;j++)if(raw_read(0xfd58a208ull+4*j))s
  * cold firewall state. No external payload or permanent handoff. */
 extern const uint32_t stage2_blob_start[],stage2_blob_end[];
 static void exec_test(void){
+#ifdef DDR_ENTRY_ABI
+ static const char *const names[]={"ENTRY X0 ","ENTRY X1 ","ENTRY X2 ","ENTRY X3 ","ENTRY LR ","ENTRY SP ","ENTRY VBAR ","ENTRY DAIF ","ENTRY SPSEL "};
+ for(unsigned j=0;j<9;j++)val(names[j],boot_entry_state[j]);
+ msg("BOOTROM ENTRY SNAPSHOT PASS\n");
+#else
  const uint64_t a=0x02000000ull,b=0x04001000ull;
  unsigned n=(unsigned)(((uintptr_t)stage2_blob_end-(uintptr_t)stage2_blob_start)/4);
  if(!n||n>128)stop("DDR STAGE2 SIZE",-1);
@@ -63,6 +71,7 @@ static void exec_test(void){
  msg("USB PROBE COMPLETE\n");
 #else
  msg("DDR C DATA BSS STACK PASS\n");
+#endif
 #endif
 }
 void boot_main(void){static const struct {uint64_t a;uint32_t v;} init[]={{0xfd5f4000ull,0x0ff00880},{0xfd5f800cull,0x0ff00aa0},{UART+0xc,0x83},{UART,1},{UART+4,0},{UART+0xc,3},{UART+0x98,1},{UART+4,0},{UART+8,7}};for(unsigned j=0;j<sizeof init/sizeof init[0];j++)if(!probe_store32(init[j].a,init[j].v))halt();msg("DDR1848 GCC DIRECT V6\n");timer();cold();native=(dfs_native){&io,delay,0,24000000,POLLS,0};int rc=vendor1848_main(&native,WS,sizeof workspace,&dram,approve,0,&result);if(rc)stop("DDR1848 INIT FAIL",rc);approved=0;msg("BB34 MAP PASS\n");val("CAPACITY FROM GEOMETRY ",result.map.capacity);rc=main_final_registers(&native,H);if(rc)stop("CE24 FAIL",rc);msg("CE24 PASS\n");/* V2 showed restore revokes DRAM access. Test first; restore before halt, never hand off this temporary state. */exec_test();if(restore())stop("DSU RESTORE FAIL",-1);msg("DSU RESTORED\n");stop("DDR1848 DIAGNOSTIC COMPLETE; NO HANDOFF",0);}
