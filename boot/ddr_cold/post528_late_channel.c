@@ -44,20 +44,22 @@ int post528_late_channel_retain(const struct cold_io *i,unsigned ch,unsigned pol
 
 /* Each channel gets one independent subset, using the same pause/resume
  * boundary. No memory accesses until resume succeeds. */
-int post528_late_split(const struct cold_io *i,unsigned ch,unsigned polls,struct post528_late_result *r){
-    if(!i||!i->read||!i->write||!i->delay_us||ch>=4||!polls||!r)return COLD_BAD_ARG;
+int post528_late_subset(const struct cold_io *i,unsigned ch,unsigned polls,unsigned kind,struct post528_late_result *r){
+    if(!i||!i->read||!i->write||!i->delay_us||ch>=4||kind>=4||!polls||!r)return COLD_BAD_ARG;
     *r=(struct post528_late_result){0};
     struct post528_scan_saved s={0};int rc;
     r->stage=1;rc=post528_scan_pause(i,ch,polls,&s);if(rc)return rc;
-    if(ch==1||ch==2){
+    if(kind==1||kind==2){
         r->stage=2;rc=post528_scan_sweep_first(i,ch,r->groups);if(rc)return rc;
-        if(ch==2){
+        if(kind==2){
             r->stage=3;rc=post528_scan_shell(i,ch);if(rc)return rc;
             r->stage=4;rc=post528_scan_sweep_second(i,ch,r->lanes);if(rc)return rc;
         }
-    }else if(ch==3){
+    }else if(kind==3){
         r->stage=5;rc=cold_train528_mode8(i,ch,polls,&r->mode8);if(rc)return rc;
     }
     r->stage=6;rc=post528_scan_resume(i,ch,&s);if(rc)return rc;
     r->stage=7;return COLD_OK;
 }
+
+int post528_late_split(const struct cold_io *i,unsigned ch,unsigned polls,struct post528_late_result *r){return post528_late_subset(i,ch,polls,ch,r);}
