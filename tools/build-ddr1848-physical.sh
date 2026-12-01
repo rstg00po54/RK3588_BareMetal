@@ -26,6 +26,15 @@ for f in "$S"/*.c "$D"/vendor1848_*.c "$D/physical/boot.c" "$D/physical/access.c
 done
 "$CC" -Os -std=c11 -ffreestanding -fno-builtin -fno-pie -fno-pic -mgeneral-regs-only -mstrict-align -c boot/sram_app/ddr_memops.c -o "$obj/memops.o"
 "$CC" -DDDR1848_COMPACT_VECTORS -c "$D/sram_probe/entry.S" -o "$obj/entry.o"
+# Independent fixed-address DDR payload, built with the same GNU cross compiler.
+"$CC" -Os -ffreestanding -fno-pic -fno-pie -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -mgeneral-regs-only -c "$D/physical/stage2.c" -o "$obj/stage2.o"
+"$CC" -nostdlib -static -no-pie -Wl,--build-id=none,-T,"$D/physical/stage2.ld" "$obj/stage2.o" -o "$O/stage2.elf"
+"$OBJCOPY" -O binary "$O/stage2.elf" "$O/stage2.bin"
+python3 -c 'import pathlib,sys; p=pathlib.Path(sys.argv[1]); b=p.read_bytes(); b+=bytes((-len(b))%4); assert 0<len(b)<=512; p.write_bytes(b); print("STAGE2 raw bytes",len(b))' "$O/stage2.bin"
+rm "$obj/stage2.o"
+printf '%s\n' '.section .rodata.stage2,"a",%progbits' '.balign 4' '.global stage2_blob_start,stage2_blob_end' 'stage2_blob_start:' ".incbin \"$O/stage2.bin\"" 'stage2_blob_end:' > "$obj/stage2-blob.S"
+"$CC" -c "$obj/stage2-blob.S" -o "$obj/stage2-blob.o"
+
 # GCC driver required for its GNU LTO plugin; no system runtime or dynamic loader.
 "$CC" -Os -flto -nostdlib -static -no-pie -mgeneral-regs-only -Wl,--gc-sections,--build-id=none,--no-undefined -Wl,-T,"$D/physical/physical.ld",-Map,"$O/physical.map" "$obj"/*.o -o "$O/physical.elf"
 "$OBJCOPY" -O binary "$O/physical.elf" "$O/physical.bin"
