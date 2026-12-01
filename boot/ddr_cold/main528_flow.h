@@ -28,6 +28,7 @@ struct main528_platform {
     post528_publish_bytes publish;
     void *ctx;
     const uint8_t *tags,*param;
+    unsigned retain_zero_scores; /* opt-in experiment, default zero */
 };
 int main528_flow(const struct main528_platform *,unsigned polls,struct main528_result *);
 #endif
