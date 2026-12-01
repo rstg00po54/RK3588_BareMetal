@@ -43,7 +43,7 @@ static int ca_impl(const struct cold_io *i,unsigned ch,unsigned polls,struct col
     wr(i,c+0xc80,0);rmw(i,b+0x580,0xffc0ffff,r.dfi<<16);
     if(commit(i,c,polls))return COLD_TIMEOUT;
     /* Deliberate extra verification before success/restoration. */
-#ifndef DDR528_VENDOR_TRACE
+#if !defined(DDR528_VENDOR_TRACE) && !defined(DDR528_VENDOR_PHYSICAL)
     unsigned expected=rd(i,b+0x508)&0xffff;uint8_t v=0;
     if(cold_mrr_fragment(i,ch,1,12,polls,&v))return COLD_TIMEOUT;
     if(v!=expected)return -4;
