@@ -74,7 +74,7 @@ int vendor1848_phy_scan(dfs_native*s,uint64_t h,uint64_t r,unsigned ch,struct ve
    rc=adjust_3af4(&io,8,1848,1,rd(&c,t+0x44),rd(&c,t+0x1ec),samples,0,s->polls,&rej);if(rc)return rc;
   }
   if(samples[2]>=33&&samples[3]>=33){if(!out->valid)out->first=v.current;out->last=v.current;out->valid++;bad=0;}
-  else if(out->valid&&++bad>3){out->stopped_early=1;break;}
+  else if(out->valid&&++bad>2){out->stopped_early=1;break;}
  }
  out->stage=2;int rc=vendor1848_set_voltage(s,8,ch,0,0,out->original,&out->restored);if(rc)return rc;
  if(!out->valid)return -4;
