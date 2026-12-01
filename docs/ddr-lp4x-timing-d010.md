@@ -1,108 +1,70 @@
-# LPDDR4X v1.18 timing generator: 0xd010
+# LPDDR4X v1.18 时序生成器：0xd010
 
-Input binary: reference/rkbin/bin/rk35/rk3588_ddr_lp4_1848MHz_lp5_2400MHz_v1.18.bin
-SHA1 8d5e55ebf63d94618b448b79757b1f07733fd076, size 75320.
-All code addresses below are offsets within that binary.
-No new target reads or writes were performed.
+输入二进制：reference/rkbin/bin/rk35/rk3588_ddr_lp4_1848MHz_lp5_2400MHz_v1.18.bin
+SHA1 8d5e55ebf63d94618b448b79757b1f07733fd076，大小 75320。
+下文所有代码地址为该二进制内偏移。未执行新的目标板读写。
 
-## 1. Dispatch and exact cold arguments
+## 1. 分发与精确冷启动参数
 
-At 0x9bfc..0x9c18, x0=R, x1=P, x2=T, w3=528,
-w4=selected type (8 on normal first candidate), w5=0.
-The w5=0 branch in 0x6dc4 is 0x7010..0x7090, not the
-w5!=0 path. It initializes the geometry of ALL four channels.
-0x6f24 calls 0xd9e4 with w0=0, storing zero at image+0x14bd0.
-0x6f30 calls 0xd9f0 with P,T. At d9fc type=P[0x28];
-da08/da14 branch for type 8 to da28, which calls 0xd010.
-Type 7 also falls through to da28. Type 9 branches to da4c.
-The large body at da4c and beyond is LPDDR5-specific and not our
-first target. After d010 returns, d9f0 returns zero unconditionally.
+0x9bfc..0x9c18：x0=R，x1=P，x2=T，w3=528，w4=选定类型（正常首选为 8），w5=0。
+0x6dc4 的 w5=0 分支为 0x7010..0x7090，而不是 w5!=0 路径。初始化全部四通道几何。
+0x6f24 以 w0=0 调用 0xd9e4，将零存入 image+0x14bd0。
+0x6f30 以 P,T 调用 0xd9f0。d9fc 的 type=P[0x28]；type 8 时 da08/da14 跳至 da28，调用 0xd010。type 7 同样落入 da28；type 9 跳至 da4c。da4c 及后面的大型函数体是 LPDDR5 专属，不是首要目标。d010 返回后 d9f0 无条件返回零。
 
-## 2. Initial geometry and flags (before probing/training)
+## 2. 初始几何与标志（探测/训练前）
 
-Template at 117e8: sixteen little-endian words:
-10,2,11,11,0,0,8,b,1,0,15,7,ff012700,0,320,0 (hex).
-6dfc replaces template+2c with 8; 6e00 replaces +38 with 528.
-7010..7070 fills each 0x6c-byte channel block with the following
-words, at offsets 0,4,...,38 respectively (decimal):
-2,11,3,1,1,0,17,17,0,0,0,0,0,0,0.
-This is initial probe geometry, NOT the final detected 4GB geometry.
-R[1b0]=528, R[1b4]=8, R[1b8]=4, R[1bc]=R[1c0]=0.
-The initial memset at 9b38 clears the complete 0x358-byte R.
-9c38 checks H+100; normal cold path branches directly to 9e14.
-9e14..9e24 calls 89dc(H,R,0). The retention-only block at
-9c58 onward does not change this normal cold geometry.
+117e8 的模板：16 个小端字（十六进制）：
+10,2,11,11,0,0,8,b,1,0,15,7,ff012700,0,320,0。
+6dfc 将 template+2c 替换为 8；6e00 将 +38 替换为 528。
+7010..7070 将每个 0x6c 字节通道块在偏移 0,4,...,38 依次填入下列字（十进制）：
+2,11,3,1,1,0,17,17,0,0,0,0,0,0,0。
+这是初始探测几何，不是最终检测的 4GB 几何。
+R[1b0]=528, R[1b4]=8, R[1b8]=4, R[1bc]=R[1c0]=0。
+9b38 的初始 memset 清零全部 0x358 字节 R。
+9c38 检查 H+100；正常冷启动直接跳至 9e14。9e14..9e24 调用 89dc(H,R,0)。9c58 起的仅保持路径不改变该正常冷启动几何。
 
-Header at 115d0, byte+a=13, selected block at 11604.
-Selected block+4=0000000d; +c=0d680000; +14=00005100.
-Decoded 9a78..9aa8:
+Header 位于 115d0，byte+a=13，选中块 11604。选中块 +4=0000000d；+c=0d680000；+14=00005100。
+解码 9a78..9aa8：
 H[e8]=0, H[ec]=13, H[f0]=1 (bit26), H[f4]=1 (bit27),
-H[f8]=0 (inverted bit19). These are original-blob values.
-Initial nonretention H[fc]=H[100]=0.
-Note that H flags are not hypothetical anymore for this input.
+H[f8]=0 (inverted bit19)。这些是原厂二进制值。
+初始非保持状态 H[fc]=H[100]=0。对于该输入，H 标志已不是假设。
 
-## 3. Basic P input and timing bucket
+## 3. 基本 P 输入及时序区间
 
-Template+30 is absolute pointer ff012700, which maps to binary
-11700 when the image is loaded at ff001000. Bytes at 11700:
-10 00 28 f0 f0 01 00 00 00 00 00 00 00 00 00 00.
-0x1404 reads that table. At 14a4 P[10]=16 (template+20=0x10, shifted by 4 gives 1).
-14ac sets P[28]=8 and P[2c]=528; 14b0 sets P[30]=1.
-14b8 sets P[34]=16; 14c0 sets P[38]=0.
-14f4 and 14fc initialize P[44]=0 and P[48]=0.
-0x6dc4 then applies electrical/frequency adjustments and clears T.
-The following early d010 values are independently decoded for this
-input; verify the complete final T against the offline oracle.
+Template+30 为绝对指针 ff012700，镜像加载于 ff001000 时映射至二进制 11700。11700 字节：
+10 00 28 f0 f0 01 00 00 00 00 00 00 00 00 00 00。
+0x1404 读取该表。14a4 的 P[10]=16（template+20=0x10，右移 4 得 1）。
+14ac 设置 P[28]=8、P[2c]=528；14b0 设置 P[30]=1。
+14b8 设置 P[34]=16；14c0 设置 P[38]=0。
+14f4、14fc 初始化 P[44]=0、P[48]=0。
+0x6dc4 再应用电气/频率调整并清零 T。独立解码该输入的下列 d010 早期值；完整最终 T 应与离线参考模型核对。
 
-d010..d088 scans P's 0x14-stride rank blocks to obtain a maximum
-capacity field. d094 clears 0x2ac bytes of T.
-d0b0 stores T[0]=528; d0b8 T[1e4]=0; d0c0 T[1f0]=16.
-d160 compares frequency against 533 (0x215).
-d168 reads global image+14bd0, previously cleared by d9e4.
-For <=533 and that global <=6:
-d178..d1bc take the P[44]==0 branch:
+d010..d088 扫描 P 中步长 0x14 的 Rank 块以获取最大容量字段。d094 清零 T 的 0x2ac 字节。
+d0b0 存储 T[0]=528；d0b8 T[1e4]=0；d0c0 T[1f0]=16。
+d160 比较频率与 533（0x215）；d168 读取此前 d9e4 清零的全局 image+14bd0。
+当 <=533 且该全局值 <=6 时：
+d178..d1bc 走 P[44]==0 分支：
 T[138]=9; T[1e8]=10; T[1ec]=6; T[1f4]=10
 (2*(5+(P[10]==8))); T[38]=8; T[134]=20
-(20 OR (P[34]==32)); T[a8]=T[ac]=0.
-The later shared arithmetic starts at d108 and d42c; these are
-not yet the complete timing algorithm. 6f40/7140 adds 2 to
-T[1c4], T[78], T[188], T[190], T[84] AFTER d010 returns.
+(20 OR (P[34]==32)); T[a8]=T[ac]=0。
+之后共享运算始于 d108 和 d42c，这还不是完整时序算法。d010 返回后，6f40/7140 给 T[1c4], T[78], T[188], T[190], T[84] 加 2。
 
-## 4. Controller configuration corrections and predictions
+## 4. 控制器配置修正与预测
 
-For 5e38(H,0,R,0), initial geometry and type predict:
-C+000=03080002, C+200=00000136, C+288=1, C+508=80008000.
-C=F7010000. H.f0=1 also enables the extra timing and
-controller writes described in ddr-controller-5e38.md.
-These are static predictions of the first cold call, not measured
-hardware or an approved write script. The original 89dc maintains
-temporary global clock fields across 5e38; our stage1 restored them.
+5e38(H,0,R,0) 的初始几何和类型预测：
+C+000=03080002, C+200=00000136, C+288=1, C+508=80008000。
+C=F7010000。H.f0=1 还启用 ddr-controller-5e38.md 所述附加时序与控制器写入。这些是首次冷调用静态预测，不是硬件实测或已批准写入脚本。原厂 89dc 在 5e38 期间保持临时全局时钟字段；我们的 stage1 已恢复。
 
-## 5. Offline oracle
+## 5. 离线参考模型
 
-tools/ddr-v118-oracle.c loads only the exact vendor binary in
-Unicorn at its original address. Calls 6dc4 with the actual cold
-arguments but isolated synthetic R,P,T buffers; verifies return,
-type, frequency and decoded initial geometry. Dumps all three
-structures. Optional --ctl calls 5e38 with synthetic H and a 4 MiB
-zero-initialized virtual CH0 register bank and prints each MMIO
-read/write, including instruction offset. Unmapped access aborts.
-No actual device access, no physical DDR or flash modifications.
-Initial register values are deliberately synthetic, so RMW values
-cannot be used as a hardware initialization sequence.
+tools/ddr-v118-oracle.c 仅在 Unicorn 中以原始地址加载精确原厂二进制。使用实际冷启动参数但独立合成 R,P,T 缓冲区调用 6dc4；验证返回值、类型、频率及解码初始几何，转储三个结构。可选 --ctl 使用合成 H 与 4 MiB 零初始化虚拟 CH0 寄存器 Bank 调用 5e38，打印每次 MMIO 读写及指令偏移。未映射访问中止。无实际设备访问，不修改物理 DDR 或 Flash。初始寄存器值刻意合成，故 RMW 值不可用作硬件初始化序列。
 
-Build on a host with libunicorn-dev and pkg-config:
+在具有 libunicorn-dev 和 pkg-config 的主机构建：
     make -f tools/ddr-v118-oracle.mk
-Run:
+运行：
     out/host/ddr-v118-oracle reference/rkbin/bin/rk35/rk3588_ddr_lp4_1848MHz_lp5_2400MHz_v1.18.bin --ctl
 
-The current analysis environment lacks Unicorn, so that oracle remains
-unexecuted. A restricted LLVM-disassembly interpreter was run locally
-and completed both 6dc4 and 5e38: see ddr-v118-offline-results.md.
-The reusable exact-blob harness is tools/ddr-v118-interpret.py; its
-input/disassembly wrapper still needs full-file integration validation.
-Next: compare oracle output against independent C timing calculations,
-trace the remaining D010 arithmetic and 53e4 bitfield packing,
-then follow the first DFI/training sequence. No board action needed.
+当时分析环境缺少 Unicorn，故该参考模型未执行。受限 LLVM 反汇编解释器已在本地运行并完成 6dc4 与 5e38，见 ddr-v118-offline-results.md。可复用精确二进制框架为 tools/ddr-v118-interpret.py，其输入/反汇编封装仍需完整文件集成验证。
+下一步：与独立 C 时序计算比较参考输出，追踪剩余 D010 运算及 53e4 位字段打包，再跟进首次 DFI/训练序列。无需板卡操作。
 
-For the later offline execution results and corrected values, see [ddr-v118-offline-results.md](ddr-v118-offline-results.md).
+后续离线执行结果和修正值见 [ddr-v118-offline-results.md](ddr-v118-offline-results.md)。

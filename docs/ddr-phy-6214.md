@@ -1,36 +1,22 @@
-# DDR v1.18: isolated second PHY wrapper, LPDDR4X 528
+# DDR v1.18：独立第二 PHY 封装，LPDDR4X 528
 
-Original binary SHA1 8d5e55ebf63d94618b448b79757b1f07733fd076.
-0x6214..0x6aac is 2200 bytes, FNV-1a32 1d86a539. Local copied
-bytes independently matched repository bytes after correcting one
-transcription error. The executed instruction set across parameter
-generation, DDRCTL and this PHY call contains 1375 unique words,
-FNV-1a32 59caa160, independently matched against the blob.
+原厂二进制 SHA1 8d5e55ebf63d94618b448b79757b1f07733fd076。
+0x6214..0x6aac 共 2200 字节，FNV-1a32 1d86a539。修正一处转录错误后，本地复制字节独立与仓库字节匹配。参数生成、DDRCTL 与本 PHY 调用所执行指令集合含 1375 个唯一字，FNV-1a32 59caa160，独立与二进制核对一致。
 
-## Preconditions and scope
+## 前提与范围
 
-Actual 8e14 sets w3=0, 8e18 loads w4 from caller stack+ac (0 for
-first 89dc cold call). 8e3c calls 6aac(H,ch,R,0,0). Wrapper 6b14
-sets w5=w4 and w3=w4=0, then calls 6214(H,ch,R,0,0,0).
-6214 uses P=R[228], T=R[230], DDRCTL=H[ch*20], PHY=H[ch*20+8].
-Type8 branch at 6268 goes to 676c (frequency unchanged); T[0]=528.
-Unlike earlier mode1 call, this is the second PHY configuration.
+实际 8e14 设置 w3=0，8e18 从调用者 stack+ac 加载 w4（首次 89dc 冷调用为 0）。8e3c 调用 6aac(H,ch,R,0,0)。封装 6b14 设置 w5=w4，w3=w4=0，再调用 6214(H,ch,R,0,0,0)。
+6214 使用 P=R[228]、T=R[230]、DDRCTL=H[ch*20]、PHY=H[ch*20+8]。6268 的 type8 分支跳至 676c（频率不变），T[0]=528。不同于之前 mode1 调用，这是第二次 PHY 配置。
 
-Actual restricted interpreter run:
-- 6dc4 returned after 641 steps.
-- 5e38 returned after another 497 steps.
-- 6aac -> 6214 -> 6aac return after another 313 steps.
-- 22 writes, 21 reads in the isolated PHY phase.
+实际受限解释器运行：
+- 6dc4 在 641 步后返回。
+- 5e38 再经过 497 步返回。
+- 6aac -> 6214 -> 6aac 再经过 313 步返回。
+- 独立 PHY 阶段 22 次写入、21 次读取。
 
-IMPORTANT: this is NOT a replay of full 89dc. Prior 32a0, reset
-release, address-map and commit side effects have not been emulated.
-DDRCTL values come from first simulated 5e38, and six PHY words
-come from the user's measured stage1 prefix; other words zero.
-Thus results are useful for formulas and order, not as an exact
-hardware register script. In particular 6214 uses R+1d5..1df
-electrical fields in other branches; 32a0 must be understood first.
+重要：这不是完整 89dc 重放。此前 32a0、释放复位、地址映射及提交副作用尚未模拟。DDRCTL 值来自第一次模拟 5e38，六个 PHY 字来自用户实测 stage1 前缀，其余字为零。因此结果可用于公式和顺序，不可作为精确硬件寄存器脚本。尤其 6214 在其他分支使用 R+1d5..1df 电气字段，必须先理解 32a0。
 
-## Isolated trace (addresses relative to PHY, unless stated)
+## 独立轨迹（未注明时地址相对 PHY）
 
 ```
 W 631c a2c 00020146
@@ -78,38 +64,28 @@ R 6b24 a1c 0002080a
 W 6b2c a1c 0002080a
 ```
 
-## Formula fragments
+## 公式片段
 
-At 6784..679c for type8:
-q = (8*T[0] + floor(P[2c]*46/1000) + 999)/1000,
-unsigned integer arithmetic, q=5 for 528.
-PHY+a2c = (T[a0]<<14)|(T[274]<<18)|(q<<6)|T[1ec].
-PHY+a30 = (T[38]<<8)|(T[24]<<14)|0x67c00008.
+type8 在 6784..679c：
+q = (8*T[0] + floor(P[2c]*46/1000) + 999)/1000，
+无符号整数运算，528 时 q=5。
+PHY+a2c = (T[a0]<<14)|(T[274]<<18)|(q<<6)|T[1ec]。
+PHY+a30 = (T[38]<<8)|(T[24]<<14)|0x67c00008。
 PHY+a34 = (T[9c]<<6)|(T[2c]<<13)|
-           ((T[1f0]/2-T[1ec]+T[1e8]+T[50])<<21).
-All three match isolated trace. At 685c..68d4 the routine packs
-controller MR words into PHY+a80/a84; use actual configured bank.
-At 6528..6550 PHY+000 = (old & ffffc0c0)|T[1e8]|
-          (T[1f0]==16 ? 0x1000 : 0x2000).
-At 6554..6564 PHY+a1c = (old & ffffffc0)|T[1e8].
-At 6578..6590 PHY+000 bit27 comes from timing bank B+504 bit17.
-At 6598..65ac PHY+b8 = (old & fffff000)|(T[0]&fff).
-At 65b4..65d4 PHY+b0 = (old & fff800fe)|0002ef00|table_byte0.
-This gives 2002ef7f with measured prefix word 2000017e, consistent
-with original 528 MHz post-init PHY baseline. The low 12 bits of
-b8 are 210 (528), high bits may differ due to earlier/other stages.
-At 6b2c PHY+a1c &= ~0x40000.
+           ((T[1f0]/2-T[1ec]+T[1e8]+T[50])<<21)。
+三者均匹配独立轨迹。685c..68d4 将控制器 MR 字打包入 PHY+a80/a84；使用实际已配置 Bank。
+6528..6550：PHY+000 = (old & ffffc0c0)|T[1e8]|
+          (T[1f0]==16 ? 0x1000 : 0x2000)。
+6554..6564：PHY+a1c = (old & ffffffc0)|T[1e8]。
+6578..6590：PHY+000 bit27 来自时序 Bank B+504 bit17。
+6598..65ac：PHY+b8 = (old & fffff000)|(T[0]&fff)。
+65b4..65d4：PHY+b0 = (old & fff800fe)|0002ef00|table_byte0。
+实测前缀字 2000017e 时得 2002ef7f，与原厂 528 MHz 初始化后 PHY 基线一致。b8 低 12 位为 210（528），高位可能因早期/其他阶段不同。
+6b2c：PHY+a1c &= ~0x40000。
 
-Remaining PHY fields depend on geometry and lookup table bytes.
-Avoid replacing RMW with full constants. No DDR state machine,
-training, bus responses or actual memory are simulated.
+其余 PHY 字段依赖几何与查找表字节。避免将 RMW 替换为全常量。未模拟 DDR 状态机、训练、总线响应或实际内存。
 
-## Reproduction
+## 复现
 
-tools/ddr-v118-interpret.py extended in 684b381. The local
-partial-disassembly harness has executed successfully and hashes
-match the original. Exact-full-file wrapper still awaits integration
-validation. No change to Monitor, no new board executable.
-Next: reconstruct 32a0(H,ch,R,0,0,0), then integrate the entire
-guarded first-channel setup before DFI. Do not run fragments on
-the board in isolation.
+tools/ddr-v118-interpret.py 在 684b381 扩展。本地部分反汇编框架已成功执行，哈希与原厂匹配。精确完整文件封装仍待集成验证。未修改 Monitor，无新板卡可执行文件。
+下一步：重建 32a0(H,ch,R,0,0,0)，再于 DFI 前集成整个受保护首通道设置。不要在板卡独立执行片段。
