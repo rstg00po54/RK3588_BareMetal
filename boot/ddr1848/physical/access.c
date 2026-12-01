@@ -1,7 +1,8 @@
 #include "access.h"
 #include <stddef.h>
 /* Model-observed address and direction only; not proof of hardware safety. */
-struct span {uint32_t lo,hi;uint8_t mask;};
+/* Packed read-only table; GCC -mstrict-align handles unaligned fields. */
+struct __attribute__((packed)) span {uint32_t lo,hi;uint8_t mask;};
 static const struct span aux[]={
  {0x8,0x24,0xf0},
 };
