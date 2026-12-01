@@ -39,7 +39,7 @@ static int mode8_impl(const struct cold_io *i,unsigned ch,unsigned polls,struct 
     unsigned offset=zero_offset?0:r.period/2;
     for(unsigned j=0;j<10;j++){
         r.raw[j]=rd(i,p+0x1f0+(j==9?0x64:12*j));
-        unsigned a=(r.raw[j]&1023)+offset,b=((r.raw[j]>>16)&1023)+r.period/2;
+        unsigned a=(r.raw[j]&1023)+offset,b=((r.raw[j]>>16)&1023)+offset;
         unsigned q=a/r.period,t=b/r.period;
         if(q>7||t>7)return -3;
         if(zero_offset&&(q||t))return -12; /* only the observed subperiod case */
