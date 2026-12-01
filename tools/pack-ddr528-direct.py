@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Offline boot_merger wrapper: produce a RAM-only RKBOOT CODE471 container.
 No USB, no flash. Keep vendor-generated UsbHead, remove all CODE472/loader
-entries, and recompute the Rockchip non-reflected CRC32 (init=0, xorout=0).
+entries, and recompute the Rockchip non-reflected CRC32 (poly=0x04c10db7, init=0, xorout=0).
 """
 import argparse
 import configparser
@@ -17,7 +17,7 @@ def crc32_rk(data):
     for byte in data:
         crc ^= byte << 24
         for _ in range(8):
-            crc = ((crc << 1) ^ (0x04c11db7 if crc & 0x80000000 else 0)) & 0xffffffff
+            crc = ((crc << 1) ^ (0x04c10db7 if crc & 0x80000000 else 0)) & 0xffffffff
     return crc
 
 
@@ -26,8 +26,10 @@ def entries471(blob, raw):
         raise ValueError('invalid word-aligned SRAM image')
     if len(blob) < 106 or blob[:4] not in (b'BOOT', b'LDR '):
         raise ValueError('invalid RKBOOT magic')
-    if crc32_rk(blob[:-4]) != struct.unpack_from('<I', blob, len(blob)-4)[0]:
-        raise ValueError('RKBOOT CRC mismatch')
+    calculated = crc32_rk(blob[:-4])
+    stored, = struct.unpack_from('<I', blob, len(blob)-4)
+    if calculated != stored:
+        raise ValueError(f'RKBOOT CRC mismatch: stored=0x{stored:08x}, calculated=0x{calculated:08x}, size={len(blob)}')
     header, = struct.unpack_from('<H', blob, 4)
     count, off, stride = struct.unpack_from('<BIB', blob, 25)
     end = off + count * stride
