@@ -1,5 +1,14 @@
 # Experimental fixed-board physical candidate. Default locked, no flash target.
+DIRECT ?= 0
+ifeq ($(DIRECT),1)
+O := out/ddr528-direct
+DIRECT_CPPFLAGS := -DDDR528_DIRECT_DB
+DIRECT_LDFLAGS := --defsym=ddr528_load_base=0xff001000
+else ifeq ($(DIRECT),0)
 O := out/ddr528-physical
+else
+$(error DIRECT must be 0 or 1)
+endif
 D := boot/ddr_cold
 A := boot/sram_app
 CROSS_COMPILE ?= aarch64-linux-gnu-
@@ -10,7 +19,7 @@ NAMES := first528 probe528 second528 second528_plan ctl528 phy528 dfi_fragments 
 OBJS := $(addprefix $(O)/,$(addsuffix .o,$(NAMES))) $(O)/entry.o $(O)/physical.o $(O)/memops.o
 HDR := $(wildcard $(D)/*.h) $(D)/main528_access_table.inc
 CFLAGS := -Os -std=c11 -Wall -Wextra -Werror -ffreestanding -fno-pie -fno-builtin -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -mgeneral-regs-only -mstrict-align -fstack-usage
-.PHONY: all clean FORCE check-late-retain check-bypass check-range check-record
+.PHONY: all clean FORCE check-late-retain check-bypass check-range check-record direct-pack
 HOST_CC ?= cc
 all: $(O)/physical.bin
 $(O):
@@ -18,13 +27,13 @@ $(O):
 $(O)/%.o: $(D)/%.c $(HDR) | $(O)
 	$(AARCH64_CC) $(CFLAGS) -c $< -o $@
 $(O)/entry.o: $(A)/main528_physical_entry.S | $(O)
-	$(AARCH64_CC) -c $< -o $@
+	$(AARCH64_CC) $(DIRECT_CPPFLAGS) -c $< -o $@
 $(O)/physical.o: $(A)/main528_physical.c $(HDR) FORCE | $(O)
-	$(AARCH64_CC) $(CFLAGS) $(LIVE_CPPFLAGS) -c $< -o $@
+	$(AARCH64_CC) $(CFLAGS) $(DIRECT_CPPFLAGS) $(LIVE_CPPFLAGS) -c $< -o $@
 $(O)/memops.o: $(A)/ddr_memops.c | $(O)
 	$(AARCH64_CC) $(CFLAGS) -c $< -o $@
 $(O)/physical.elf: $(OBJS) boot/sram/physical528-link.ld
-	$(AARCH64_LD) --no-undefined -T boot/sram/physical528-link.ld -Map=$(O)/physical.map -o $@ $(OBJS)
+	$(AARCH64_LD) --no-undefined $(DIRECT_LDFLAGS) -T boot/sram/physical528-link.ld -Map=$(O)/physical.map -o $@ $(OBJS)
 $(O)/physical.bin: $(O)/physical.elf
 	$(AARCH64_OBJCOPY) -O binary $< $@
 	python3 -c 'import pathlib; p=pathlib.Path("$@"); b=p.read_bytes(); p.write_bytes(b+bytes((-len(b))%4))'
@@ -45,5 +54,12 @@ $(O)/test-record: $(D)/post528_record.c $(D)/post528_handoff.c $(D)/test_post528
 	$(HOST_CC) -O2 -std=c11 -Wall -Wextra -Werror $(filter %.c,$^) -o $@
 check-record: $(O)/test-record
 	$(O)/test-record
+ifeq ($(DIRECT),1)
+direct-pack: $(O)/physical.bin
+	python3 tools/pack-ddr528-direct.py $(O)/physical.bin $(O)/rk3588-ddr528-direct.bin
+else
+direct-pack:
+	@echo 'Use DIRECT=1 direct-pack'; exit 1
+endif
 clean:
 	rm -rf $(O)
