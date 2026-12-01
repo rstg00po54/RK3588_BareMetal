@@ -55,9 +55,12 @@ def import_tree(archive):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('archive',type=Path)
+    p.add_argument('--stage-only',action='store_true',help='Stage sources without running host model tests')
     a = p.parse_args()
     tree = import_tree(a.archive)
     print(f'Imported host-only source: {tree}',flush=True)
+    if a.stage_only:
+        return
     for test in ('test_main_second.py','test_vendor1848_prefix.py'):
         subprocess.run([sys.executable,test],cwd=tree,check=True)
 

@@ -1,0 +1,34 @@
+#!/bin/sh
+# First experimental physical DDR1848 diagnostic, GNU tools only.
+set -eu
+cd "$(dirname "$0")/.."
+D=boot/ddr1848
+S=out/ddr1848-model/unified/src
+O=out/ddr1848-physical
+CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
+CC=${AARCH64_CC:-${CROSS_COMPILE}gcc}
+OBJCOPY=${AARCH64_OBJCOPY:-${CROSS_COMPILE}objcopy}
+for tool in "$CC" "$OBJCOPY"; do
+ command -v "$tool" >/dev/null || { echo "Missing GNU cross tool: $tool" >&2; exit 1; }
+done
+if [ ! -f "$S/dfs_native.c" ]; then
+ [ "$#" -eq 1 ] || { echo "Provide your existing V36 archive path: $0 /path/to/rk3588-ddr-recovery-v36.zip" >&2; exit 1; }
+ python3 tools/import-v36-high.py "$1" --stage-only
+fi
+grep -q "#ifndef VENDOR1848_PREFIX" "$S/probe.c"
+mkdir -p "$O"
+obj=$(mktemp -d "$O/objects.XXXXXX")
+trap 'rm -rf "$obj"' EXIT
+flags='-Os -flto -std=c11 -ffreestanding -fno-pie -fno-pic -fno-builtin -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -mgeneral-regs-only -mstrict-align -ffunction-sections -fdata-sections -Wall -Wextra -Werror -DVENDOR1848_PREFIX'
+for f in "$S"/*.c "$D"/vendor1848_*.c "$D/physical/boot.c" "$D/physical/access.c"; do
+ case "$f" in "$S"/vendor1848_*) continue;; esac
+ "$CC" $flags -I"$S" -I"$D" -I"$D/physical" -c "$f" -o "$obj/$(basename "${f%.c}").o"
+done
+"$CC" -Os -std=c11 -ffreestanding -fno-builtin -fno-pie -fno-pic -mgeneral-regs-only -mstrict-align -c boot/sram_app/ddr_memops.c -o "$obj/memops.o"
+"$CC" -c "$D/sram_probe/entry.S" -o "$obj/entry.o"
+# GCC driver required for its GNU LTO plugin; no system runtime or dynamic loader.
+"$CC" -Os -flto -nostdlib -static -no-pie -mgeneral-regs-only -Wl,--gc-sections,--build-id=none,--no-undefined -Wl,-T,"$D/physical/physical.ld",-Map,"$O/physical.map" "$obj"/*.o -o "$O/physical.elf"
+"$OBJCOPY" -O binary "$O/physical.elf" "$O/physical.bin"
+python3 -c 'import pathlib,sys; p=pathlib.Path(sys.argv[1]); b=p.read_bytes(); p.write_bytes(b+bytes((-len(b))%4)); print("CODE471 raw bytes",p.stat().st_size); assert 4<=p.stat().st_size<=65536' "$O/physical.bin"
+python3 tools/pack-ddr528-direct.py "$O/physical.bin" "$O/rk3588-ddr1848-direct.bin"
+echo "First DDR1848 physical candidate; fresh MaskROM boot only; capture all UART output."
