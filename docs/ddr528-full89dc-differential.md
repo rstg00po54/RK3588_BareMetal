@@ -1,57 +1,26 @@
-# Whole 89dc differential checkpoint
+# 完整 89dc 差分检查点
 
-Original v1.18 SHA1 26e6d5213061dde0d8cb9aceb322c4706b864365.
-Offline only; no target MMIO or storage operation.
+原厂 v1.18 SHA1 26e6d5213061dde0d8cb9aceb322c4706b864365。
+仅离线；无目标 MMIO 或存储操作。
 
-Executed cf38 and the parameter generator, then the original 89dc
-for each fixed 528 MHz mode with all four channels active. Initial
-register seeds match the existing native first/second tests:
-CRU 280=104, 304=165, 594=80; per PHY 0=44005011,
-a1c=20820, b0=2000017e, b8=2640, others default zero.
-ACKs scripted; DFI read at 29c0 returns 0, initial start and
-post-switch wait return 1. PLL lock supplied at +18. Timer and
-printf stubbed; no actual electrical or timing-margin model.
-An earlier isolated second-pass run with different seeds and
-unsatisfied PLL lock ran 42435 instructions/4478 reads/776 writes.
-Use the matched-seed result below for differential verification.
+执行 cf38 和参数生成器，再在四通道全部活动时执行每种固定 528 MHz 模式的原厂 89dc。初始寄存器预置匹配现有原生第一/第二轮测试：
+CRU 280=104, 304=165, 594=80；每 PHY 0=44005011,
+a1c=20820, b0=2000017e, b8=2640，其余默认零。
+ACK 为脚本化；29c0 的 DFI 读取返回 0，初始启动及切换后等待返回 1。PLL 锁定由 +18 提供。定时器与 printf 为替身；无实际电气或时序裕量模型。此前独立第二轮使用不同预置且 PLL 锁定未满足，共运行 42435 条指令/4478 次读/776 次写。差分验证使用下述匹配预置结果。
 
-Mode0: original 10335 instructions, 462 reads, 760 writes, rc=0.
-Mode1: original 10459 instructions, 482 reads, 776 writes, rc=0.
+Mode0：原厂 10335 条指令，462 次读，760 次写，rc=0。
+Mode1：原厂 10459 条指令，482 次读，776 次写，rc=0。
 
-Actual GCC native compilation of both implementations and local
-mock harnesses, using the same initial seeds. Corrected source
-blob hashes verified against branch:
+实际 GCC 原生编译两个实现及本地模拟框架，使用相同初始预置。修正源码 Blob 哈希与分支核对：
 first528.c 5fcedeecf9555876c32fd5ceee770f40726ba490
 second528.c b142364a92f13c5e64fe680eb32ec045f28edfe3
 
-Original store instruction at 61ec writes PHY+a94=9 for all
-four channels in both modes. Previous C prefix wrote PHY+bf4=9.
-For mode1, zero-based write indices 14,147,280,413 differed.
-Correcting the address changes exactly those four native trace
-entries. Before correction, 45/49 16-write blocks matched.
-After correction 49/49 match. Mode0 after correction 48/48
-blocks match (760 writes). Block hashes are FNV-1a32 over
-little-endian address/value u32 pairs, not a proof of exact
-equality. Both corrected C source files also compiled to
-freestanding AArch64 objects with Clang. No full linked firmware
-test. Native test assertions updated to check a94 instead of bf4.
+61ec 原厂存储指令在两种模式对全部四通道写 PHY+a94=9。此前 C 前缀写 PHY+bf4=9。mode1 的零基写入索引 14,147,280,413 不同。修正地址仅改变四个原生轨迹条目。修正前 49 个 16 写块中 45 个匹配，修正后 49/49。mode0 修正后 48/48 块匹配（760 次写）。块哈希为小端地址/值 u32 对的 FNV-1a32，不证明完全相等。两个修正 C 文件亦经 Clang 编译为裸机 AArch64 目标文件。未测试完整链接固件。原生断言改为检查 a94 而非 bf4。
 
-The new repository runner compares exact entries, but has not
-yet been invoked end-to-end with a full checkout and blob in
-one runtime. Original interpreter and native C trace/hash tests
-were actually run separately.
+新仓库运行器精确逐条比较，但尚未在同一环境完整检出和二进制条件下端到端调用。原厂解释器与原生 C 轨迹/哈希测试确实分别运行。
 
     node tools/ddr-v118-full89dc-compare.js
     node tools/ddr-v118-second-trace.js reference/rkbin/bin/rk35/rk3588_ddr_lp4_1848MHz_lp5_2400MHz_v1.18.bin --full89dc --first89dc
     node tools/ddr-v118-second-trace.js reference/rkbin/bin/rk35/rk3588_ddr_lp4_1848MHz_lp5_2400MHz_v1.18.bin --full89dc
 
-Still missing: outer main entry/flags and exact transitions
-between the two passes, complete 50bc/1174/c6ec path, later training
-and finalization, complete delay and read semantics, permissions,
-continuous original vs C trace and silicon validation. The
-isolated c6ec run returns six writes after 188 instructions but
-several timing descriptor fields were seeded zero. Do NOT replay
-that table on hardware. Recover real descriptor fields first.
-Do not call the corrected partial firmware a completed DDR init.
-No new board testing requested until the unresolved steps are
-reconstructed and a reviewable coherent build exists.
+仍缺：外层主入口/标志及两轮精确转换、完整 50bc/1174/c6ec 路径、后期训练及最终化、完整延时和读取语义、权限、连续原厂/C 轨迹及芯片验证。独立 c6ec 在 188 条指令后返回六次写入，但若干时序描述符字段预置为零。不得在硬件重放该表，先恢复真实描述符字段。不可称修正后的部分固件为完整 DDR 初始化。未解决步骤重建并形成可审查一致构建前，不要求新板卡测试。

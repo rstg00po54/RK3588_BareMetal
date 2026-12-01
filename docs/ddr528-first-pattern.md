@@ -1,30 +1,10 @@
-# DDR528 first successful CPU read and next scratch test
+# DDR528 首次成功 CPU 读取与下一次暂存区测试
 
-Board 20261130-070335, commit 9f23966: same-run cold map checks pass;
-six baseline reads ABORT. The isolated EL3 secure-master diagnostic
-then returns FFFFFFFF at 02000000, rc=1 and verifies restoration.
-This is evidence for an access-policy contribution, not data integrity.
-CE24 was not enabled. No other permission changes are needed for this
-limited test; do not broaden access or use on a live system.
+板卡 20261130-070335，提交 9f23966：同次冷启动映射检查通过；六次基线读取 ABORT。独立 EL3 安全主设备诊断随后在 02000000 返回 FFFFFFFF，rc=1，验证恢复。这是访问策略影响的证据，不是数据完整性。未启用 CE24。此受限测试不需要其他权限改变，不要扩大访问或在运行系统使用。
 
-Next opt-in DDR528_DSU_PATTERN_DIAG (requires DDR528_DSU_SECURE_DIAG,
-reviewed cold signature, BUS/MAP flags) reuses the same isolated
-secure-master helper and restoration. With fresh physical cold boot,
-no OS and disposable RAM, destructively test only 02000000..02000fff
-from SRAM, first two complementary words then three whole-block passes
-(address-derived, inverted address, alternating bits).
-Every store uses DSB SY. A read or store synchronous abort at its
-explicit probe instruction returns failure to the helper; the original
-permission is then restored and verified. An asynchronous abort, fault
-elsewhere, or bus hang is not recoverable here: cold power cycle.
-No other RAM writes, no storage writes, no change to NS policy or
-region controls. The test does NOT establish all 4 GiB, timing margins,
-complete DDR training, or permission configuration for production.
+下一可选 DDR528_DSU_PATTERN_DIAG（要求 DDR528_DSU_SECURE_DIAG、已审查冷启动签名、BUS/MAP 标志）复用同一独立安全主设备辅助函数及恢复。全新物理冷启动、无 OS 且 RAM 可丢弃时，从 SRAM 仅对 02000000..02000fff 进行破坏性测试，先两个互补字，再三轮整块测试（地址衍生、反地址、交替位）。
+每次写入使用 DSB SY。显式探测指令的同步读/写异常向辅助函数返回失败；随后恢复并核对原权限。异步异常、其他位置故障或总线挂起在此不可恢复：冷断电。
+无其他 RAM 写入、存储写入、NS 策略或区域控制改变。测试不证明全部 4 GiB、时序裕量、完整训练或生产权限配置。
 
-Native test actually passed 3074 writes/3074 reads, simulated store
-abort, load abort, adjacent alias, constant FFFFFFFF. AArch64 pattern
-object and modified entry object assembled locally; disassembly checked
-both exact probe sites and the exception return path. Full firmware
-link and target run not yet verified.
-Use existing SRAM monitor procedure (timerinit then usbstart).
-Never retry without full power cycle. Keep default diagnostics intact.
+原生测试实际通过 3074 次写入/3074 次读取、模拟写异常、读异常、相邻别名、常量 FFFFFFFF。AArch64 模式目标文件与修改入口目标文件在本地汇编；反汇编检查两个精确探测位置及异常返回路径。完整固件链接及目标运行尚未验证。
+使用现有 SRAM Monitor 流程（timerinit 后 usbstart）。不得不经完全断电重试。保留默认诊断。

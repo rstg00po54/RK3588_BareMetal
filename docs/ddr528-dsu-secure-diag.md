@@ -1,34 +1,12 @@
-# Isolated secure-master DSU diagnostic, fresh cold boot only
+# 独立安全主设备 DSU 诊断（仅全新冷启动）
 
-Actual board capture 20261130-065325: CE24 experiment returned zero,
-18 writes checked and expected CRU/PHY/GRF readbacks; all six DRAM
-reads still ABORT. Do not combine CE24 and this experiment.
+实际板卡采集 20261130-065325：CE24 实验返回零，18 次写入已检查且 CRU/PHY/GRF 回读符合预期；六次 DRAM 读取仍 ABORT。不要将 CE24 与本实验组合。
 
-Vendor disassembly: 10598 calls 9904, 1059c branches on nonzero,
-105a0 calls 9a0, then 105a8 calls 10528. At 9a0 the firmware reads
-FF000010 and conditionally configures FD5F8098 (meaning unresolved);
-9c8..9dc clears four DSU region controls unconditionally.
-The independent path has not reproduced that early sequence.
-Do not copy the broad vendor region-disable behavior.
+原厂反汇编：10598 调用 9904，1059c 非零分支，105a0 调用 9a0，再由 105a8 调用 10528。9a0 读取 FF000010 并有条件配置 FD5F8098（含义待定）；9c8..9dc 无条件清除四个 DSU 区域控制。独立路径尚未复现该早期序列。不要复制原厂广泛禁用区域的行为。
 
-Upstream TF-A RK3588 drivers/secure/secure.c, secure_fw_master_init,
-identifies DSU MST1 as the secure master and MST0 as nonsecure;
-secure.h and rk3588_def.h identify register layout and base. The
-new experiment leaves region controls and nonsecure permissions
-unchanged. It temporarily applies the documented secure-master
-configuration, performs exactly one EL3 read of the existing
-scratch address, restores original policy, checks restoration and
-stops. No DRAM stores, DDR firewall changes, or storage writes.
-No OS may be running, no valuable memory may be present. Do not
-run on warm hardware or retry on partial state. A stalled MMIO or
-DDR transaction can prevent restoration; cold power-cycle required
-after every run. This is a diagnostic, not production security policy.
+上游 TF-A RK3588 drivers/secure/secure.c 的 secure_fw_master_init 将 DSU MST1 标为安全主设备、MST0 标为非安全；secure.h 和 rk3588_def.h 确定寄存器布局及基址。新实验保留区域控制和非安全权限不变，临时应用已记录的安全主设备配置，仅对现有暂存地址执行一次 EL3 读取，恢复原策略、检查恢复并停止。无 DRAM 写入、DDR 防火墙修改或存储写入。
+不得有 OS 运行或有价值的内存数据。不得在热状态运行或部分状态重试。MMIO 或 DDR 事务挂起可能妨碍恢复；每次运行后必须冷断电。这是诊断，不是生产安全策略。
 
-Actual isolated native test: success/abort restoration, 22
-precondition faults, two dropped writes PASS. Clang AArch64
-object compilation passed. Full link and hardware untested.
-Build only with reviewed cold signature and DDR528_DSU_SECURE_DIAG,
-mutually exclusive with LATE/GRF diagnostics. Existing cold guard
-and map publication still run first. Expected logs:
-[DSU] original permission restored, then READ returned or STILL ABORT.
-Neither a returned value nor this test proves DRAM data integrity.
+实际独立原生测试：成功/异常恢复、22 个前提故障、两次丢失写入 PASS。Clang AArch64 目标文件编译通过，完整链接和实机未测。仅以已审查冷启动签名及 DDR528_DSU_SECURE_DIAG 构建，与 LATE/GRF 诊断互斥。仍先执行已有冷启动保护与映射发布。预期日志：
+[DSU] original permission restored，随后 READ returned 或 STILL ABORT。
+返回值和此测试均不能证明 DRAM 数据完整性。
