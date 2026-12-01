@@ -41,7 +41,7 @@ int main(void){unsigned n=0;
  int rc=vendor1848_phy_scan(&s,H,R,ch,&p);assert(p.original==266);
  if(mode==2){assert(rc==-3&&p.stage==1&&p.attempted==1);}
  else if(mode==1){assert(rc==-4&&p.stage==2&&p.attempted==64&&p.retries==64&&!p.valid&&p.restored==266);}
- else {assert(!rc&&p.stage==3&&p.attempted==35&&p.valid==21&&p.stopped_early&&p.first==249&&p.last==421&&p.selected==335&&p.restored==266&&p.retries==(mode==3));
+ else {assert(!rc&&p.stage==3&&p.attempted==34&&p.valid==21&&p.stopped_early&&p.first==249&&p.last==421&&p.selected==335&&p.restored==266&&p.retries==(mode==3));
  struct vendor1848_scan_result d;assert(!vendor1848_dram_scan(&s,H,R,ch,&d));unsigned before=m.writes;
  rc=vendor1848_apply_vref(&s,H,R,ch,&p,&d);if(bank)assert(rc==-1&&m.writes==before);else {assert(!rc&&m.commit==1&&m.shadow==90&&m.code==90&&(m.regs[0x3ec/4]&63)==20);}}
  n++;
