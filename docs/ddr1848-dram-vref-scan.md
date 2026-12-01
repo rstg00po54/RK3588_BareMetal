@@ -1,40 +1,17 @@
-# 1848 MHz DRAM VREF scan fragment
+# 1848 MHz DRAM VREF 扫描片段
 
-New vendor1848_scan.c composes the existing 9270 bounds, 93a4
-voltage setter, V36 adjust_3af4 output-buffer mode and seven-point
-selector. Scope: original adc0..afc8, type8, 1848 MHz, single rank.
-Caller must already have entered the late paused state. It is
-not a complete late-channel implementation or a physical backend.
+新增 vendor1848_scan.c，组合已有的 9270 边界计算、93a4 电压设置、V36 adjust_3af4 输出缓冲区模式及七点选择器。范围：原厂 adc0..afc8，type8，1848 MHz，单 Rank。调用者必须已进入后期暂停状态。并非完整后期通道实现或实机后端。
 
-Original scans from high to low in steps of 10 around current
-voltage +/-100, clipped to bounds on the same 10-unit lattice.
-Each iteration broadcasts MR14/MR15, clears a 12-byte record,
-calls 3af4 with NULL phase0 and phase1 output pointer, and saves
-the requested value (not the quantized return) if all relevant
-measurement fields are nonzero. Restore starting voltage before
-scoring. Our selector retains invalid rows in diagnostics and
-compacts valid indices for identical selection. Reject <7 valid
-rows rather than allowing original unsigned underflow. Timeout
-is terminal without further MRW. No selected voltage application,
-PHY VREF phase, MR shadow update, late resume or publication.
+原厂以当前电压 +/-100 为中心，从高到低按 10 的步长扫描，并在相同的 10 单位网格上限制到边界内。每次迭代广播 MR14/MR15，清零 12 字节记录，调用 3af4（phase0 为 NULL，phase1 为输出指针），若所有相关测量字段非零，则保存请求值（不是量化后的返回值）。评分前恢复起始电压。本选择器在诊断中保留无效行，并压缩有效索引以保证选择结果一致。有效行不足 7 个时拒绝，而不是允许原厂无符号下溢。超时即终止，不再执行 MRW。未实现选定电压应用、PHY VREF 阶段、MR 影子更新、后期恢复或发布。
 
-Actual local verification:
-- Re-ran user V36 oracle/test_full.py using copies of the same
-  unified adjust_full/apply/sample sources in the oracle directory:
-  1728 cases, 78008 ordered MMIO/helper events, 433/433 distinct
-  instructions, 503 rejected samples; bounded timeout passed.
-- New native C scan test with actual V36 dfs_native_call and
-  adjust_3af4: 48 scenarios (4 channels x 4 banks x 3 response modes),
-  28592 callback reads, 22640 writes. Normal 21 candidates,
-  zero-valid candidate rejection after restore, immediate timeout.
-  Synthetic model has constant nonzero samples for the normal case,
-  so the strict tie rule selects the first center (490).
-- AArch64 freestanding compilation of new module passed.
-- GitHub hashes of new source/test files matched tested local files.
-- No complete original instruction trace comparison of this composed
-  scan yet; no physical 1848 test, no changes to existing 528 firmware.
+实际本地验证：
+- 使用 oracle 目录中与 unified 相同的 adjust_full/apply/sample 源码副本，重新运行用户 V36 oracle/test_full.py：1728 个用例、78008 个有序 MMIO/辅助函数事件、433/433 条不同指令，503 个拒绝样本；有界超时通过。
+- 使用实际 V36 dfs_native_call 与 adjust_3af4 的新原生 C 扫描测试：48 种场景（4 通道 x 4 Bank x 3 种响应模式），28592 次回调读取、22640 次写入。正常 21 个候选项、恢复后拒绝零有效候选项、立即超时。合成模型正常情况下使用固定非零样本，因此严格平局规则选择第一个中心（490）。
+- 新模块 AArch64 裸机编译通过。
+- GitHub 新源码/测试文件哈希与本地已测试文件一致。
+- 尚未对该组合扫描完成原厂完整指令轨迹比较；无 1848 实机测试，未修改现有 528 固件。
 
-With V36 already staged by tools/import-v36-high.py, reproduce:
+通过 tools/import-v36-high.py 准备好 V36 后复现：
 ~~~sh
 S=out/ddr1848-model/unified/src
 D=boot/ddr1848
@@ -44,6 +21,4 @@ cc -std=c11 -O2 -Wall -Wextra -Werror -I"$S" -I"$D" \
  "$D/vendor1848_vref.c" "$S"/*.c -o /tmp/vendor1848-scan-test
 /tmp/vendor1848-scan-test
 ~~~
-Next: recover preceding PHY VREF phase and final rank voltage
-application / MR shadow logic, then join to original high late
-training and compare against the continuous interpreter.
+下一步：恢复前置 PHY VREF 阶段与最终 Rank 电压应用/MR 影子逻辑，接入原厂高频后期训练，并与连续解释器对比。

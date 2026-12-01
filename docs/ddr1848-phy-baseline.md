@@ -1,8 +1,8 @@
-# 1848 MHz PHY control, v0.8
+# 1848 MHz PHY 控制，v0.8
 
-Same payload and read allowlist as the 528 MHz experiment. All four commands completed. All 96 register words nonzero (some subfields zero).
+与 528 MHz 实验使用相同载荷和读取白名单。四条命令均完成。全部 96 个寄存器字非零（部分子字段为零）。
 
-| PHY offset | CH0 | CH1 | CH2 | CH3 |
+| PHY 偏移 | CH0 | CH1 | CH2 | CH3 |
 |---|---|---|---|---|
 | 00B0 | 2002EF7E | 2002EF7E | 2002EF7E | 2002EF7E |
 | 00B4 | 243C0124 | 23DC0121 | 23DC0122 | 235C011D |
@@ -29,9 +29,10 @@ Same payload and read allowlist as the 528 MHz experiment. All four commands com
 | 0DC0 | 01249249 | 01249249 | 00049249 | 00001248 |
 | 0DC4 | 01249049 | 01249209 | 00249209 | 01240001 |
 
-Compared with [528 MHz baseline](ddr528-phy-baseline.md), the 84 training-associated words change from zero to nonzero. DLL count B4[10:0] = 292, 289, 290, 285. B8 numerically matches frequency in MHz in both captures. B0 differs at bit 0; function not yet established. These are post-init readbacks, not a write sequence.
+与 [528 MHz 基线](ddr528-phy-baseline.md) 相比，84 个训练相关字从零变为非零。DLL 计数 B4[10:0] = 292, 289, 290, 285。两次采样中 B8 数值均与 MHz 频率匹配。B0 的 bit 0 不同，功能尚未确定。这些是初始化后的回读值，而不是写入序列。
 
-## Static analysis leads
-Original v1.18 binary file offsets (not runtime addresses): 0x6598..0x65ac read/modify/write +0xb8 relative to x19, 0x65b4..0x65d4 read/modify/write +0xb0 relative to x19, merging a byte from [x0]. Need establish x19 provenance and caller before attributing these writes to PHY and interpreting the byte. Other stores with identical immediate offsets can refer to unrelated structures.
+## 静态分析线索
 
-Next: trace actual PHY configuration and cold-start call graph; verify memory stability separately. Do not replay DLL result or assume zero training-related readbacks imply no training.
+原厂 v1.18 二进制文件偏移（不是运行地址）：0x6598..0x65ac 对相对于 x19 的 +0xb8 进行读/改/写；0x65b4..0x65d4 对相对于 x19 的 +0xb0 进行读/改/写，合并来自 [x0] 的字节。必须先确定 x19 来源和调用者，再将这些写入归因于 PHY 并解释该字节。具有相同立即数偏移的其他存储指令可能对应无关结构。
+
+下一步：追踪实际 PHY 配置与冷启动调用图，独立验证内存稳定性。不可重放 DLL 结果，也不可认为训练相关回读为零就表示未训练。

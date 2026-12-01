@@ -1,44 +1,11 @@
-# Vendor-default cold prefix (V36 integration, 2026-12-01)
+# 原厂默认冷启动前缀（V36 集成，2026-12-01）
 
-Preserve the physically proven fixed-528 direct-db baseline.
-New boot/ddr1848/vendor1848_prefix is callback-only. Exact source
-archive SHA256 is checked by tools/import-v36-high.py; it copies only
-source and oracle fixtures into out/ddr1848-model, no USB/flash and no
-modification of the working physical build.
+保留已实机证明的固定 528 MHz direct-db 基线。新增 boot/ddr1848/vendor1848_prefix 仅使用回调。tools/import-v36-high.py 检查准确的源码压缩包 SHA256；只复制源码和参考夹具到 out/ddr1848-model，无 USB/Flash，不修改可用实机构建。
 
-Original unmodified v1.18 interpreter snapshots at 9e24, a8b8, aa04:
-H+e8..100 = 0,13,1,1,0,0,0. H+ec/f0/f4 had been zero in the
-V36 relocated workspace. R+1b0 changes from 528 to 1848. Default
-header words +48=5100, +88=210738, not fixed-528 patches. Set these
-observed H fields for the narrow board configuration; general
-derivation of all header flags is not claimed. First STAT&7 must
-be zero, skip CED0, clear primary/mirror map words, run first
-stage, validate single-rank LP4X geometry on all four channels,
-run V36 native second stage including 41b8 high dispatch and 3af4.
-Stop after aad0 (before 50bc and late training). No map publication.
-Suppress original diagnostic-only geometry report. Patch V36
-probe pulse under VENDOR1848_PREFIX only; preserve other builds.
-No physical backend included.
+未修改的原厂 v1.18 解释器在 9e24、a8b8、aa04 的快照：H+e8..100 = 0,13,1,1,0,0,0。V36 重定位工作区的 H+ec/f0/f4 原先为零。R+1b0 从 528 变为 1848。默认 header 字 +48=5100，+88=210738，不使用固定 528 补丁。为限定板卡配置设置上述已观测 H 字段；不宣称能普遍推导全部 header 标志。首次 STAT&7 必须为零，跳过 CED0，清零主/镜像映射字，执行第一阶段，验证四通道单 Rank LP4X 几何配置，运行包含 41b8 高频分发和 3af4 的 V36 原生第二阶段。在 aad0 后停止（50bc 及后期训练前）。不发布映射。省略原厂仅诊断用途的几何报告。仅在 VENDOR1848_PREFIX 下修改 V36 probe 脉冲，保留其他构建。无实机后端。
 
-Ran actual import script against supplied archive:
-512 second-pass oracle cases (13824 ordered events, helpers hooked),
-5 helper failures, 6 invalid configurations, 32 native second-pass
-models (42128 events); 16 new 4-channel prefix models (103936
-events), warm-state, MR8 timeout, dual-rank rejection. Both modified
-modules compiled freestanding AArch64 with Clang. Exact tested
-Git blobs verified for new files and patched probe.
-Native full prefix not yet compared write-for-write to continuous
-original instruction replay under identical MMIO replies.
+使用提供的压缩包实际运行导入脚本：512 个第二轮参考用例（13824 个有序事件，辅助函数已挂钩），5 个辅助函数故障，6 个无效配置，32 个原生第二轮模型（42128 个事件）；16 个新四通道前缀模型（103936 个事件），热启动状态、MR8 超时及双 Rank 拒绝。两个修改模块均通过 Clang AArch64 裸机编译。已核实新文件与修改 probe 的精确 Git Blob 和测试版本一致。
+原生完整前缀尚未在相同 MMIO 响应下与原厂连续指令重放逐写入比较。
 
-Unmodified vendor main: offline high PHY completion scripted by
-acknowledging PHY+684 bit0 when bits1/2 request; all second-pass
-channels and 50bc, 128 walk reads/writes reached. Checkpoints:
-9e24=2 writes, a8b8=1842, aa04(CH0)=2618, ab40=3518, ab44=3636.
-Extended 2-million-instruction interpreter run still hits limit at
-late VREF scoring loop afa8..afac; this is a model limitation, not
-a proven hardware hang. Original late high path includes MR14 and
-MR13 commands, additional 3af4 and other helpers, not merely the
-528 sweep or third low-frequency MODE8. Do not reuse the low path
-as a substitute. Need recover high VREF sample bounds, original
-50bc/late/DFS handoff and exact access policy. Full SRAM linked
-image and board high-frequency test not done; no board action now.
+未修改的原厂 main：离线高频 PHY 完成由脚本在 bits1/2 请求时确认 PHY+684 bit0；到达全部第二轮通道、50bc 及 128 次 walking-bit 读/写。检查点：9e24=2 次写入，a8b8=1842，aa04(CH0)=2618，ab40=3518，ab44=3636。
+扩展至两百万条指令的解释器运行仍在后期 VREF 评分循环 afa8..afac 达到上限；这是模型限制，并非已证明的硬件挂起。原厂后期高频路径包含 MR14/MR13 命令、额外 3af4 与其他辅助函数，并非只有 528 扫描或第三次低频 MODE8。不可用低频路径替代。需恢复高频 VREF 采样边界、原厂 50bc/后期/DFS 交接和精确访问策略。完整 SRAM 链接镜像及板卡高频测试未完成；此时无需板卡操作。

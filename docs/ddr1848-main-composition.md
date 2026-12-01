@@ -1,39 +1,17 @@
-# DDR1848 main orchestration, default narrow path
+# DDR1848 主流程编排：默认限定路径
 
-Compose the existing V36-derived prefix, MR5 command, 50BC temporary
-mapping, walking-bit tests, four per-channel late training stages and
-final BB34 map adapter. Stop after B520; no DDR readiness or handoff.
+组合现有 V36 衍生前缀、MR5 命令、50BC 临时映射、walking-bit 测试、四通道各自的后期训练阶段和最终 BB34 映射适配器。在 B520 之后停止，不发布 DDR 就绪状态或交接。
 
-Original default header word at +0x40 = 0x0d680000: bits 21/22 set,
-bit23 clear. H+F8 and H+100 are zero. AB0C reads MR5 on CH0 rank 1;
-keep the command even though its original use is UART output. AB44
-branches around 26F0 for type8. ABE4 performs the walking-bit test.
-A250..A268 derive VREF flags; A298..B1AC loop through late channels.
-B1B8 branches directly to B4E0 and B51C calls BB34. Other paths
-(including alternate VREF flags, recovery/retry and diagnostic printing)
-are intentionally not reproduced. A23C's vendor global R pointer
-publication is replaced by explicit relocated R arguments; the
-original absolute scratch memory is not written. No claim of continuous
-original instruction equivalence.
+原厂默认 header +0x40 字为 0x0d680000：bits 21/22 置位，bit23 清零。H+F8、H+100 为零。AB0C 读取 CH0 Rank 1 的 MR5；即使原厂仅用于 UART 输出，也保留该命令。type8 时 AB44 分支绕过 26F0。ABE4 执行 walking-bit 测试。A250..A268 推导 VREF 标志；A298..B1AC 循环处理后期通道。B1B8 直接跳转到 B4E0，B51C 调用 BB34。其他路径（含备选 VREF 标志、恢复/重试及诊断打印）有意未复现。A23C 的原厂全局 R 指针发布改为显式重定位 R 参数，不写原厂绝对地址暂存区。不宣称连续原厂指令等价。
 
-The main composition is callback-only. Explicit approval of the
-temporary apertures is required before any DRAM accesses; this is a
-caller contract, not hardware access validation. Any error terminates;
-never retry a partial initialization. Final capacity is derived from
-geometry, not a full capacity or stability test.
+主流程仅通过回调实现。任何 DRAM 访问前必须显式批准临时地址窗口；这是调用者契约，而非硬件访问验证。任何错误均终止；不得重试部分初始化。最终容量由几何配置推导，不是全容量或稳定性测试。
 
-Actual local validation:
-- 18 main contract cases: 1 success, 9 injected stage failures, 2
-  config rejections, 1 real walking-bit corruption, 5 input rejections.
-  Real bridge functions; mocked prefix, MR5, 50BC, late training and
-  BB34. This is not an all-native integration run.
-- Freestanding AArch64 object compiled for vendor1848_main.c.
-- Re-ran V36 test_main_map.py: 32 cold-to-map model cases (217504
-  synthetic events), 128 standalone map cases. 1088 + 4352 mapping
-  MMIO events match original BB34; map rejections and MRR failure
-  also passed.
+实际本地验证：
+- 18 个主流程契约用例：1 个成功、9 个阶段故障注入、2 个配置拒绝、1 个实际 walking-bit 损坏、5 个输入拒绝。使用真实桥接函数；前缀、MR5、50BC、后期训练及 BB34 为模拟。这不是全原生集成运行。
+- vendor1848_main.c 的 AArch64 裸机目标文件编译通过。
+- 重新运行 V36 test_main_map.py：32 个冷启动至映射模型用例（217504 个合成事件）、128 个独立映射用例。1088 + 4352 个映射 MMIO 事件与原厂 BB34 一致；映射拒绝和 MRR 故障也通过。
 
-Reproduce with V36 extracted (or imported) source directory S:
+使用已解压（或导入）的 V36 源码目录 S 复现：
 ```sh
 D=boot/ddr1848
 cc -std=c11 -O2 -Wall -Wextra -Werror -I"$D" -I"$S" \
@@ -45,6 +23,4 @@ clang -target aarch64-none-elf -ffreestanding -std=c11 -O2 \
  -o /tmp/vendor1848-main.o
 ```
 
-Next: run real combined callback model through all modules, recover
-post-B520 and final handoff, and verify access policy before a linked
-SRAM board image. Fixed-528 physical firmware unchanged.
+下一步：让真实组合回调模型运行全部模块，恢复 B520 后流程及最终交接，并在链接 SRAM 板卡镜像之前验证访问策略。固定 528 实机固件未修改。

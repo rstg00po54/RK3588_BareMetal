@@ -1,38 +1,18 @@
-# Native DDR1848 composition and SRAM link audit
+# 原生 DDR1848 组合与 SRAM 链接审计
 
-2026-12-01. Entire callback-only high-frequency path actually compiled and
-executed with original V36 native helpers and scripted status registers:
-4 successful models (46,761 synthetic MMIO events each, plus 256 temporary
-DRAM accesses and 22 CE24 final-register events per case). No helper
-fallback. Four channels reached V1848_DONE and BB34 map stage 3.
-Two additional models deliberately refused aperture approval or corrupted
-walking-bit data, stopping before any late training. These are synthetic
-status/DRAM replies, not original continuous differential traces or
-physical hardware proof. CE24 was already available in V36 and is called
-after successful composition in the model and link audit only.
+2026-12-01。使用原始 V36 原生辅助函数及脚本化状态寄存器，实际编译并运行全部仅回调的高频路径：4 个成功模型（每个 46,761 个合成 MMIO 事件、另有 256 次临时 DRAM 访问及 22 个 CE24 最终寄存器事件）。无辅助函数回退。四通道均到达 V1848_DONE，BB34 映射到达阶段 3。另外两个模型刻意拒绝窗口批准或破坏 walking-bit 数据，均在后期训练前停止。这些属于合成状态/DRAM 响应，并非原厂连续差分轨迹或实机证明。CE24 已存在于 V36，仅在模型和链接审计中于组合成功后调用。
 
-First real freestanding link exposed an undefined memset, now supplied by
-a small freestanding implementation. Measured with clang -Oz and LLD:
+首次真实裸机链接发现 memset 未定义，现已提供小型裸机实现。使用 clang -Oz 和 LLD 测量：
 
-- Non-LTO code+rodata 61,528 bytes; BSS + 16 KiB stack 33,740 bytes.
-- LTO code+rodata 53,444 bytes; BSS + 16 KiB stack 33,736 bytes.
-- LTO with 4 KiB stack still exceeds 64 KiB (74,892 bytes sections).
-- Prefix-only LTO with 4 KiB stack: 57,576 bytes sections (link-only;
-  stack high-water and actual entry/backend overhead not established).
-- LTO split layout fits: code end 0xff00e0c8, state starts 0xff011000
-  and ends 0xff0193d0. Keep 16 KiB stack. This is a **link-only** audit,
-  with no physical entry, UART, fault-vector, MMIO policy or wrapper.
+- 非 LTO：代码+rodata 61,528 字节；BSS + 16 KiB 栈 33,740 字节。
+- LTO：代码+rodata 53,444 字节；BSS + 16 KiB 栈 33,736 字节。
+- LTO 配合 4 KiB 栈仍超过 64 KiB（段总计 74,892 字节）。
+- 仅前缀 LTO 配合 4 KiB 栈：段总计 57,576 字节（仅链接；未确定栈峰值及实际入口/后端开销）。
+- LTO 分离布局可容纳：代码结束 0xff00e0c8，状态区起始 0xff011000，结束 0xff0193d0。保留 16 KiB 栈。这是**仅链接**审计，无实机入口、UART、异常向量、MMIO 策略或封装。
 
-The existing direct and monitor slots are each limited to 64 KiB in
-physical528-link.ld. Do not enlarge the packing limit or load this audit
-ELF as a boot image. Need prove both SRAM regions simultaneously accessible
-and non-aliasing on cold entry, then validate exact physical MMIO and DRAM
-aperture policy, DSU prelude and UART/fault reporting. No raw binary emitted.
+现有 direct 和 monitor 槽在 physical528-link.ld 中各限 64 KiB。不可扩大打包限制，也不可将此审计 ELF 作为启动镜像加载。需要证明冷启动入口时两个 SRAM 区域可同时访问且不别名，再验证精确的实机 MMIO 与 DRAM 窗口策略、DSU 前置流程及 UART/异常报告。没有生成裸二进制。
 
-Reproduce after importing the original V36 archive using
-tools/import-v36-high.py (skip reimport if already imported):
+使用 tools/import-v36-high.py 导入原始 V36 压缩包后复现（已导入则跳过）：
     sh tools/check-ddr1848-native.sh
 
-The checked-in driver reproduces the local compiler/link/model procedure;
-the repository wrapper itself was not run in a full Git checkout here.
-No USB, no storage writes, no changes to fixed-528 firmware.
+已提交的驱动可复现本地编译器/链接/模型流程；此处未在完整 Git 检出环境运行仓库封装脚本。无 USB、无存储写入，未修改固定 528 固件。
