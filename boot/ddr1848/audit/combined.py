@@ -1,4 +1,4 @@
-import sys, pathlib
+import sys, pathlib, os
 sys.path.insert(0,sys.argv[1]);from test_prepare import *
 exec((ROOT/'test_handoff_chain.py').read_text().split('\nwith tempfile.TemporaryDirectory() as tmp:')[0])
 class Board(PlatformBoard):
@@ -30,4 +30,7 @@ for k in range(6):
   assert rc==-2 and report[0]==6 and len(access)==256 and not report[3];continue
  assert rc==0 and list(report[:9])==[9,0,4,4,5,7,0,2,3] and list(report[9:13])==[7]*4
  assert not m.fallback and len(access)==256;before=len(m.events);assert lib.main_final_registers(C.byref(s),w+0x3440)==0;assert len(m.events)-before==22;print('final regs events',len(m.events)-before)
+ if os.environ.get('DDR1848_TRACE_DIR'):
+  trace=pathlib.Path(os.environ['DDR1848_TRACE_DIR']);trace.mkdir(parents=True,exist_ok=True)
+  (trace/f'ddr1848-addr-{k}.txt').write_text(''.join(f'{e[0]} {hex(e[1])}\n' for e in m.events if e[0] in ('R','W') and e[1]>=0xf0000000))
 print('PASS 4 full native model cases; 2 fail-closed cases; no physical access')
