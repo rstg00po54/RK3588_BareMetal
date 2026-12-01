@@ -83,6 +83,11 @@ recover:
  msr elr_el3,x3
  eret
 fatal:
+#ifdef DDR1848_COMPACT_VECTORS
+ /* Fatal DDR execution/stack test must report on known SRAM stack. */
+ adr x3,__stack_top
+ mov sp,x3
+#endif
  mrs x0,esr_el3
  mrs x1,elr_el3
  mrs x2,far_el3
