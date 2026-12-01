@@ -10,4 +10,6 @@ int post528_late_channel_retain(const struct cold_io *,unsigned ch,unsigned poll
 /* Diagnostic only: ch0 pause/resume, ch1 first sweep, ch2 both sweeps,
  * ch3 MODE8 only. Never use as final training result. */
 int post528_late_split(const struct cold_io *,unsigned ch,unsigned polls,struct post528_late_result *);
+/* Select a subset independently of the physical channel for A/B comparison. */
+int post528_late_subset(const struct cold_io *,unsigned ch,unsigned polls,unsigned kind,struct post528_late_result *);
 #endif
