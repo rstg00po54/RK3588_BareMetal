@@ -1,6 +1,18 @@
 .section .text.boot,"ax",%progbits
 .global _start
 _start:
+#ifdef DDR_ENTRY_ABI
+ /* Diagnostic only: capture incoming context before replacing the stack. */
+ mov x19,x0
+ mov x20,x1
+ mov x21,x2
+ mov x22,x3
+ mov x23,x30
+ mov x24,sp
+ mrs x25,vbar_el3
+ mrs x26,daif
+ mrs x27,spsel
+#endif
  msr daifset,#0xf
  mrs x0,CurrentEL
  cmp x0,#12
@@ -50,7 +62,16 @@ _start:
  b.hs 2f
  str xzr,[x0],#8
  b 1b
-2: bl boot_main
+2:
+#ifdef DDR_ENTRY_ABI
+ adr x0,boot_entry_state
+ stp x19,x20,[x0]
+ stp x21,x22,[x0,#16]
+ stp x23,x24,[x0,#32]
+ stp x25,x26,[x0,#48]
+ str x27,[x0,#64]
+#endif
+ bl boot_main
 halt: wfe
  b halt
 .global probe32,probe_store32
