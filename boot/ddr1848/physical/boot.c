@@ -46,7 +46,16 @@ static void cold(void){for(unsigned j=0;j<4;j++)if(raw_read(0xfd58a208ull+4*j))s
  * cold firewall state. No external payload or permanent handoff. */
 extern const uint32_t stage2_blob_start[],stage2_blob_end[];
 static void exec_test(void){
-#ifdef DDR_ENTRY_ABI
+#ifdef DDR_RETURN_ROM
+ /* Match the measured stock DDR CODE472 state, not the cold reset state. */
+ for(unsigned j=0;j<16;j++)if(raw_read(0xfe010000ull+4*j)!=(j?0u:0xffff0000u))stop("ROM FW REGION MISMATCH",-1);
+ for(unsigned j=0;j<2;j++)if(raw_read(0xfe010040ull+4*j)!=0xffffffffu)stop("ROM FW MASTER MISMATCH",-1);
+ for(unsigned j=0;j<4;j++)if(raw_read(0xfe0100f0ull+4*j))stop("ROM FW CONTROL MISMATCH",-1);
+ for(unsigned j=0;j<4;j++)if(raw_read(0xfd58a208ull+4*j)!=((j&1)?0x30001005u:0x32c512c5u))stop("ROM DDR MAP MISMATCH",-1);
+ raw_write(0x02000000ull,0x1848c047u);
+ if(raw_read(0x02000000ull)!=0x1848c047u)stop("ROM DDR TEST FAIL",-1);
+ msg("REFERENCE POLICY PASS\n");
+#elif defined(DDR_ENTRY_ABI)
  static const char *const names[]={"ENTRY X0 ","ENTRY X1 ","ENTRY X2 ","ENTRY X3 ","ENTRY LR ","ENTRY SP ","ENTRY VBAR ","ENTRY DAIF ","ENTRY SPSEL "};
  for(unsigned j=0;j<9;j++)val(names[j],boot_entry_state[j]);
  msg("BOOTROM ENTRY SNAPSHOT PASS\n");
@@ -74,4 +83,14 @@ static void exec_test(void){
 #endif
 #endif
 }
-void boot_main(void){static const struct {uint64_t a;uint32_t v;} init[]={{0xfd5f4000ull,0x0ff00880},{0xfd5f800cull,0x0ff00aa0},{UART+0xc,0x83},{UART,1},{UART+4,0},{UART+0xc,3},{UART+0x98,1},{UART+4,0},{UART+8,7}};for(unsigned j=0;j<sizeof init/sizeof init[0];j++)if(!probe_store32(init[j].a,init[j].v))halt();msg("DDR1848 GCC DIRECT V6\n");timer();cold();native=(dfs_native){&io,delay,0,24000000,POLLS,0};int rc=vendor1848_main(&native,WS,sizeof workspace,&dram,approve,0,&result);if(rc)stop("DDR1848 INIT FAIL",rc);approved=0;msg("BB34 MAP PASS\n");val("CAPACITY FROM GEOMETRY ",result.map.capacity);rc=main_final_registers(&native,H);if(rc)stop("CE24 FAIL",rc);msg("CE24 PASS\n");/* V2 showed restore revokes DRAM access. Test first; restore before halt, never hand off this temporary state. */exec_test();if(restore())stop("DSU RESTORE FAIL",-1);msg("DSU RESTORED\n");stop("DDR1848 DIAGNOSTIC COMPLETE; NO HANDOFF",0);}
+void boot_main(void){static const struct {uint64_t a;uint32_t v;} init[]={{0xfd5f4000ull,0x0ff00880},{0xfd5f800cull,0x0ff00aa0},{UART+0xc,0x83},{UART,1},{UART+4,0},{UART+0xc,3},{UART+0x98,1},{UART+4,0},{UART+8,7}};for(unsigned j=0;j<sizeof init/sizeof init[0];j++)if(!probe_store32(init[j].a,init[j].v))halt();msg("DDR1848 GCC DIRECT V6\n");timer();cold();native=(dfs_native){&io,delay,0,24000000,POLLS,0};int rc=vendor1848_main(&native,WS,sizeof workspace,&dram,approve,0,&result);if(rc)stop("DDR1848 INIT FAIL",rc);approved=0;msg("BB34 MAP PASS\n");val("CAPACITY FROM GEOMETRY ",result.map.capacity);rc=main_final_registers(&native,H);if(rc)stop("CE24 FAIL",rc);msg("CE24 PASS\n");/* V2 showed restore revokes DRAM access. Test first; restore before halt, never hand off this temporary state. */exec_test();
+#ifdef DDR_RETURN_ROM
+ /* Keep precisely the stock reference policy for this RAM-only handoff.
+  * Error exits still restore cold state. No permanent security policy claim. */
+ msg("RETURN TO BOOTROM\n");
+ pending=0;
+ return;
+#else
+ if(restore())stop("DSU RESTORE FAIL",-1);msg("DSU RESTORED\n");stop("DDR1848 DIAGNOSTIC COMPLETE; NO HANDOFF",0);
+#endif
+}
