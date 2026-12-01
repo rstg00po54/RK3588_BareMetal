@@ -16,7 +16,7 @@ int lp4x_geometry528(const struct lp4x_probe*x,struct lp4x_geo*g){assert(x->mr8_
 int cold_mrw_fragment(const struct cold_io*i,unsigned ch,unsigned rank,unsigned mr,unsigned value,unsigned polls){(void)i;(void)ch;(void)rank;(void)mr;(void)value;(void)polls;return 0;}
 int cold_mrr_fragment(const struct cold_io*i,unsigned ch,unsigned rank,unsigned mr,unsigned polls,uint8_t*v){(void)polls;struct mock*m=i->ctx;m->mrr++;unsigned d=(get(m,p(ch)+0xa2c)>>6)&31;*v=mr==12?(rank==2?0:d>=8&&d<=18?0x5c:0):mr==14?0x5d:mr==8?0x12:1;/* Model exactly four command writes. */wr(m,c(ch)+0x80,0x01000030);wr(m,c(ch)+0x80,(rank<<4)|1);wr(m,c(ch)+0x84,mr<<8);wr(m,c(ch)+0x80,0x80000000|(rank<<4)|1);return 0;}
 int main(void){struct mock m={0};struct cold_io i={&m,rd,wr,delay};struct probe528_result r;assert(!cold_probe528(&i,4,&r)&&r.candidate_mask==15);unsigned a=m.writes,b=m.mrr,pulses=m.pulses;for(unsigned ch=0;ch<4;ch++){struct cold_ca_result ca;struct cold_mode8_result md;assert(!cold_train528_ca_hold(&i,ch,4,&ca));assert(!cold_train528_mode8_held(&i,ch,4,&md));assert(ca.selected==10);}
-#ifdef DDR528_VENDOR_TRACE
+#if defined(DDR528_VENDOR_TRACE) || defined(DDR528_VENDOR_PHYSICAL)
 assert(a==1068&&b==49&&pulses==16&&m.writes-a==952&&m.mrr-b==36&&m.pulses-pulses==12);
 #else
 assert(a==1104&&b==53&&pulses==20&&m.writes-a==968&&m.mrr-b==40&&m.pulses-pulses==12);
