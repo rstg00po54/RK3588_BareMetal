@@ -1,6 +1,30 @@
 .section .text.boot,"ax",%progbits
 .global _start
 _start:
+#ifdef DDR_RETURN_ROM
+ /* Preserve AAPCS64 callee-saved context on the original ROM stack.
+  * The measured ROM enters with SP_EL3 selected and interrupts masked. */
+ mrs x9,spsel
+ cbz x9,halt
+ mrs x9,daif
+ cmp x9,#0x3c0
+ b.ne halt
+ sub sp,sp,#144
+ stp x18,x19,[sp]
+ stp x20,x21,[sp,#16]
+ stp x22,x23,[sp,#32]
+ stp x24,x25,[sp,#48]
+ stp x26,x27,[sp,#64]
+ stp x28,x29,[sp,#80]
+ str x30,[sp,#96]
+ mrs x9,vbar_el3
+ str x9,[sp,#104]
+ mrs x9,daif
+ str x9,[sp,#112]
+ mrs x9,cntfrq_el0
+ str x9,[sp,#120]
+ mov x19,sp
+#endif
 #ifdef DDR_ENTRY_ABI
  /* Diagnostic only: capture incoming context before replacing the stack. */
  mov x19,x0
@@ -72,6 +96,30 @@ _start:
  str x27,[x0,#64]
 #endif
  bl boot_main
+#ifdef DDR_RETURN_ROM
+ /* boot_main only returns after DDR and reference-policy checks pass. */
+ mov sp,x19
+ ldr x9,[sp,#104]
+ msr vbar_el3,x9
+ ldr x9,[sp,#120]
+ msr cntfrq_el0,x9
+ dsb sy
+ ic iallu
+ dsb sy
+ isb
+ ldr x9,[sp,#112]
+ msr daif,x9
+ ldr x30,[sp,#96]
+ ldp x28,x29,[sp,#80]
+ ldp x26,x27,[sp,#64]
+ ldp x24,x25,[sp,#48]
+ ldp x22,x23,[sp,#32]
+ ldp x20,x21,[sp,#16]
+ ldp x18,x19,[sp]
+ add sp,sp,#144
+ mov w0,#0
+ ret
+#endif
 halt: wfe
  b halt
 .global probe32,probe_store32
