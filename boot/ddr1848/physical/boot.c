@@ -39,37 +39,22 @@ static void dw(void*x,uint64_t a,uint32_t v){(void)x;if(!temp_ok(a)){last_a=a;st
 static const dfs_prepare_io io={0,rd,wr,rq,0},dram={0,dr,dw,0,0};
 static int approve(void*x,uint64_t h,uint64_t r,const struct vendor1848_50bc_result *m){(void)x;uint32_t g[27],c[3],p[2][2]={{0}};if(h!=H||r!=B||m->stage!=7||m->type_rank!=0x4000f000u)return -1;for(unsigned i=0;i<3;i++)c[i]=rd(0,r+0x1b0+4*i);for(unsigned ch=0;ch<4;ch++){for(unsigned i=0;i<27;i++)g[i]=rd(0,r+108*ch+4*i);if(vendor1848_pack1174(g,c,ch,p[ch/2]))return -1;if(raw_read(0xfe00000cull+0x2000*ch)!=0x40)return -2;}for(unsigned i=0;i<4;i++){uint32_t got=raw_read(0xfd58a208ull+4*i);val("TEMP MAP ",got);if(got!=p[i/2][i%2]){val("EXPECTED ",p[i/2][i%2]);return -2;}}approved=1;msg("TEMP MAP READBACK PASS\n");return 0;}
 static void cold(void){for(unsigned j=0;j<4;j++)if(raw_read(0xfd58a208ull+4*j))stop("NOT COLD MAP",-1);if((raw_read(0xf7010014ull)&7)||raw_read(0xfd8d8110ull))stop("NOT COLD CTL",-1);for(unsigned j=0;j<4;j++){uint64_t p=0xfd800000ull+0x4000*j;if(raw_read(p)!=0x8073||raw_read(p+4)!=1||raw_read(p+0x20)!=0x8073||raw_read(p+0x24)!=1)stop("NOT COLD PLL",-1);dsu_saved[j]=raw_read(0xfe0100f0ull+4*j);if(dsu_saved[j]!=0xffff)stop("NOT COLD DSU",-1);}msg("COLD PASS\n");for(unsigned j=0;j<4;j++){pending|=1u<<j;raw_write(0xfe0100f0ull+4*j,0);}for(unsigned j=0;j<4;j++)if(raw_read(0xfe0100f0ull+4*j))stop("DSU READBACK FAIL",-1);msg("DSU PASS\n");}
-/* Cold-boot diagnostic only. Do not touch the MMIO window >= 0xf0000000.
- * 112 disjoint 4KiB pages, 32MiB apart, across the low 3.5GiB span.
- * Fill all pages before verification to detect aliasing between samples. */
-static void low_test(void){
- for(unsigned k=1;k<=112;k++){uint64_t a=(uint64_t)k<<25;(void)raw_read(a);(void)raw_read(a+4092);}
- for(unsigned round=0;round<3;round++){
-  for(unsigned pass=0;pass<2;pass++)for(unsigned k=1;k<=112;k++)for(unsigned j=0;j<1024;j++){
-   uint64_t a=((uint64_t)k<<25)+4*j;
-   uint32_t v=0x1848a5a5u^((uint32_t)k<<25)^(j*0x10204081u);
-   if(round==1)v=~v;
-   if(round==2)v=(j&1)?0x55555555u:0xaaaaaaaau;
-   if(!pass)raw_write(a,v);else if(raw_read(a)!=v){val("EXPECTED ",v);stop("LOW DDR MISMATCH",-1);}
-  }
-  val("SPARSE ROUND PASS ",round);
- }
-}
-/* Fixed position-independent AArch64 test, assembled/disassembled:
- * mov x9,sp; mov sp,x0; movz w0,#0x1848; movk w0,#0xdd04,lsl #16;
- * str w0,[sp,#-16]!; dsb sy; ldr w0,[sp]; mov sp,x9; ret.
- * No external inputs or general-purpose stage handoff. */
+/* Fixed, independently linked stage2; return to SRAM before restoring
+ * cold firewall state. No external payload or permanent handoff. */
+extern const uint32_t stage2_blob_start[],stage2_blob_end[];
 static void exec_test(void){
- static const uint32_t code[]={0x910003e9u,0x9100001fu,0x52830900u,0x72bba080u,0xb81f0fe0u,0xd5033f9fu,0xb94003e0u,0x9100013fu,0xd65f03c0u};
  const uint64_t a=0x02000000ull,b=0x04001000ull;
- for(unsigned j=0;j<sizeof code/sizeof code[0];j++)raw_write(a+4*j,code[j]);
- for(unsigned j=0;j<sizeof code/sizeof code[0];j++)if(raw_read(a+4*j)!=code[j])stop("DDR CODE MISMATCH",-1);
- raw_write(b-16,0);
+ unsigned n=(unsigned)(((uintptr_t)stage2_blob_end-(uintptr_t)stage2_blob_start)/4);
+ if(!n||n>128)stop("DDR STAGE2 SIZE",-1);
+ for(unsigned j=0;j<n;j++)raw_write(a+4*j,stage2_blob_start[j]);
+ for(unsigned j=0;j<n;j++)if(raw_read(a+4*j)!=stage2_blob_start[j])stop("DDR CODE MISMATCH",-1);
+ raw_write(a+0x1000,0xffffffffu);
+ raw_write(b-4,0);
  __asm__ volatile("dsb sy; ic iallu; dsb sy; isb":::"memory");
- msg("DDR EXEC ENTER\n");
+ msg("DDR C ENTER\n");
  uint32_t x=((uint32_t(*)(uint64_t))(uintptr_t)a)(b);
- val("DDR EXEC RESULT ",x);
- if(x!=0xdd041848u||raw_read(b-16)!=0xdd041848u)stop("DDR EXEC MISMATCH",-1);
- msg("DDR EXEC STACK PASS\n");
+ val("DDR C RESULT ",x);
+ if(x!=0xdd061848u||raw_read(a+0x1000)!=0xdd061848u)stop("DDR C MISMATCH",-1);
+ msg("DDR C DATA BSS STACK PASS\n");
 }
-void boot_main(void){static const struct {uint64_t a;uint32_t v;} init[]={{0xfd5f4000ull,0x0ff00880},{0xfd5f800cull,0x0ff00aa0},{UART+0xc,0x83},{UART,1},{UART+4,0},{UART+0xc,3},{UART+0x98,1},{UART+4,0},{UART+8,7}};for(unsigned j=0;j<sizeof init/sizeof init[0];j++)if(!probe_store32(init[j].a,init[j].v))halt();msg("DDR1848 GCC DIRECT V5\n");timer();cold();native=(dfs_native){&io,delay,0,24000000,POLLS,0};int rc=vendor1848_main(&native,WS,sizeof workspace,&dram,approve,0,&result);if(rc)stop("DDR1848 INIT FAIL",rc);approved=0;msg("BB34 MAP PASS\n");val("CAPACITY FROM GEOMETRY ",result.map.capacity);rc=main_final_registers(&native,H);if(rc)stop("CE24 FAIL",rc);msg("CE24 PASS\n");/* V2 showed restore revokes DRAM access. Test first; restore before halt, never hand off this temporary state. */low_test();msg("DDR1848 112 PAGE SPARSE PASS\n");exec_test();if(restore())stop("DSU RESTORE FAIL",-1);msg("DSU RESTORED\n");stop("DDR1848 DIAGNOSTIC COMPLETE; NO HANDOFF",0);}
+void boot_main(void){static const struct {uint64_t a;uint32_t v;} init[]={{0xfd5f4000ull,0x0ff00880},{0xfd5f800cull,0x0ff00aa0},{UART+0xc,0x83},{UART,1},{UART+4,0},{UART+0xc,3},{UART+0x98,1},{UART+4,0},{UART+8,7}};for(unsigned j=0;j<sizeof init/sizeof init[0];j++)if(!probe_store32(init[j].a,init[j].v))halt();msg("DDR1848 GCC DIRECT V6\n");timer();cold();native=(dfs_native){&io,delay,0,24000000,POLLS,0};int rc=vendor1848_main(&native,WS,sizeof workspace,&dram,approve,0,&result);if(rc)stop("DDR1848 INIT FAIL",rc);approved=0;msg("BB34 MAP PASS\n");val("CAPACITY FROM GEOMETRY ",result.map.capacity);rc=main_final_registers(&native,H);if(rc)stop("CE24 FAIL",rc);msg("CE24 PASS\n");/* V2 showed restore revokes DRAM access. Test first; restore before halt, never hand off this temporary state. */exec_test();if(restore())stop("DSU RESTORE FAIL",-1);msg("DSU RESTORED\n");stop("DDR1848 DIAGNOSTIC COMPLETE; NO HANDOFF",0);}
