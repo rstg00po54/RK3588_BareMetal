@@ -1,105 +1,49 @@
-# Continuous native fixed-528 cold path checkpoint
+# 连续原生固定 528 MHz 冷启动路径检查点
 
-Offline only. No hardware I/O, no storage operations, no physical DDR
-backend. Original v1.18 SHA1 26e6d5213061dde0d8cb9aceb322c4706b864365.
-Scope: four-channel, 1GiB/channel, single rank, type8, FSP0, 528MHz.
+仅离线。无硬件 I/O、存储操作、实机 DDR 后端。原厂 v1.18 SHA1 26e6d5213061dde0d8cb9aceb322c4706b864365。
+范围：四通道、每通道 1GiB、单 Rank、type8、FSP0、528MHz。
 
-## Native continuous execution
+## 原生连续执行
 
-The actual GCC native program trace_main528.c now links 24 C translation
-units and runs in one process with one retained MMIO mock:
-initial two map clears, cold_probe528 (first 89dc and geometry),
-cold_second528, four CA-hold/MODE8-held calls with AFC/B4 updates,
-CH0 MR5, 50bc, four-window walking-bit, four late-channel scans,
-map publication, four descriptor writes, ATAG callback, CE24 and
-parameter callback. Two complete runs returned zero, 7692 raw MMIO
-writes each. 256 temporary-memory operations, 960 score samples per
-channel, two ordered handoff callbacks. Original interpreter returned
-zero, 7640 writes in both sample models.
+实际 GCC 原生程序 trace_main528.c 现链接 24 个 C 编译单元，在一个进程使用同一保留状态的 MMIO 模拟运行：初始两个映射清除、cold_probe528（首次 89dc 与几何）、cold_second528、四次 CA-hold/MODE8-held 调用并更新 AFC/B4、CH0 MR5、50bc、四窗口 walking-bit、四个后期通道扫描、映射发布、四个描述符写入、ATAG 回调、CE24、参数回调。两次完整运行均返回零，各 7692 次原始 MMIO 写入。256 次临时内存操作，每通道 960 个评分样本，两个有序交接回调。原厂解释器在两个样本模型均返回零，各 7640 次写入。
 
-Actual native cumulative write counts:
-  initial map clear + first probe: 1878
-  second pass: 2654
-  four post-second channels + MR5 + 50bc: 3756
-  late channels: 4730,5704,6678,7652
-  ATAG callback: 7674
-  final parameter callback: 7692
-The 52 extra native MMIO writes are:
-  16 first CA final MR12 verification writes,
-  20 first-probe post-MODE8 PHY pulse writes,
-  16 second CA final MR12 verification writes.
-No removal from real C execution. The normalizer removes only these
-specific indexed address/value pairs and rejects altered extras.
-The original continuous model did NOT take the extra pulse branch
-at aa08 (observed stack word x29+d0 = fffffffb); do not infer that
-the branch is never taken on silicon or that this stack word is
-the configured 528 MHz frequency. The interpreter's context and
-branch provenance need further review. The independent original
-disassembly checks the word against 532. No live pulse change here.
+实际原生累计写入数：
+  初始映射清除 + 首次探测：1878
+  第二轮：2654
+  第二轮后四通道 + MR5 + 50bc：3756
+  后期通道：4730,5704,6678,7652
+  ATAG 回调：7674
+  最终参数回调：7692
+52 次额外原生 MMIO 写入：
+  首次 CA 最终 MR12 验证写入 16 次；
+  首次探测后 MODE8 的 PHY 脉冲写入 20 次；
+  第二次 CA 最终 MR12 验证写入 16 次。
+不从真实 C 执行删除。规范化器仅去掉这些特定索引的地址/值对，拒绝被修改的额外项。
+原厂连续模型未进入 aa08 的额外脉冲分支（观测栈字 x29+d0 = fffffffb）；不可推断芯片永不进入该分支，也不可将此栈字解释为配置的 528 MHz 频率。解释器上下文和分支来源需复核。独立原厂反汇编检查该字与 532 的关系。此处未修改实机脉冲。
 
-After normalization the entire original vs native write stream
-matches SHA-256 in both models (LE u32 address + LE u32 value):
+规范化后两个模型的整个原厂与原生写流 SHA-256 匹配（小端 u32 地址 + 小端 u32 值）：
 model0 cf77f0a9ccc5d29ab084265d4ae04edf79e3293db1e31dd48fe122a6e840aace
 model1 8a954ea3187a82b3ce638934590b3f32e4a8cfcac8f1a39f53749c590384916e
-Before first DDR store the normalized 3704-write stream:
+首次 DDR 写入前规范化 3704 次写流：
 380bfa5b05d866a4eecbb91b1bf61d9c38f190169f75217b984cc90a7d90c70f
-FNV1a32 5008337f. Original executed in connector runtime, actual native
-GCC output hashed locally. Not a literal entry-by-entry comparison
-of the entire stream in a single runtime. New Node runner compares
-exactly entry by entry, but has not yet been run with full checkout
-and original blob in the same runtime. Local normalizer logic tested
-against actual native trace and rejects modified extra write.
-Verified all 16 pre-store implementation source Git blob hashes
-and their relevant headers against repository; late/final modules
-match previously tested blob hashes. New continuous test source
-c56c7d4d34f58030f0a0b8f056ca41632abf457f.
+FNV1a32 5008337f。原厂在连接器运行环境执行，实际原生 GCC 输出在本地计算哈希。并非同一运行环境逐条比较全流。新 Node 运行器可精确逐条比较，但尚未在同一环境完整检出并具备原始二进制时运行。本地规范化逻辑已对实际原生轨迹测试并拒绝修改的额外写入。
+已核对全部 16 个写入前实现源码及相关头文件 Git Blob 哈希；后期/最终模块与此前已测 Blob 哈希一致。新连续测试源码 c56c7d4d34f58030f0a0b8f056ca41632abf457f。
 
-## First memory test recovered
+## 已恢复首次内存测试
 
-Original instruction execution recorded ac20 stores and ac44 reads:
-four windows 0, 8, 16, 24GiB, 16 words walking-one, read whole group,
-then 16 words inverse walking-one, read whole group. All four windows
-had identical relative addresses/values/order, 128 writes, 128 reads.
-All 256 operations occur after 50bc and before late training, not
-after final system map. Windows are temporary mappings, NOT valid
-final physical 4GiB layout. Offline callback-only implementation
-post528_walk_reference. Native GCC tests 256 ordered operations,
-all 256 single callback failure injections, local alias, corruption,
-bad argument. Stops at first mismatch (deliberately stricter than
-original success-path reference). This test does not detect aliases
-between different channel windows because they are tested sequentially,
-nor cover all 32 data bits or all RAM. No physical callback supplied.
-Freestanding AArch64 Clang compiled 1248-byte object, own stack
-frame 112 bytes. Source/test/header Git hashes match local:
+原厂指令执行记录 ac20 写入和 ac44 读取：四个窗口 0、8、16、24GiB，各写 16 字 walking-one，整组读取，再写 16 字反 walking-one、整组读取。四窗口相对地址/值/顺序相同，128 次写入、128 次读取。256 次操作全部在 50bc 后、后期训练前，而非最终系统映射后。窗口是临时映射，不是有效最终物理 4GiB 布局。离线仅回调实现 post528_walk_reference。原生 GCC 测试 256 次有序操作、全部 256 个单回调故障注入、局部别名、损坏、错误参数。首次不匹配即停止（有意比原厂成功路径更严格）。由于窗口顺序测试，不检测不同通道窗口间别名；也不覆盖全部 32 数据位或所有 RAM。无实机回调。
+裸机 AArch64 Clang 编译 1248 字节目标文件，自身栈帧 112 字节。源码/测试/头文件 Git 哈希与本地匹配：
 a3f58eed9c5835457c62fb255af7aab77cda98a7
 033926bb90d024834592dcbb5c0d739aed840b25
 1d0489c55ae2a2d57df14a949ee97ef77a88af78
 
-## Explicit model limitations
+## 明确的模型限制
 
-The C mock initially mirrors original raw MMIO command-word state
-and scripted PHY/DFI/MR replies. For guarded finalization it models
-MAP0 reserved-bit read masking, hiword writes and explicitly seeds
-the measured CRU+858/+864=200 and per-channel GRF+1c=10 state.
-Those are mock assignments, not additional target writes. This is
-not yet a continuous hardware-accurate state model; the final
-callbacks use dummy 780/320-byte buffers and verify only order and
-length, not real payload generation. The independent serializer
-test is not a replacement for integrated real handoff generation.
-Original debug buffer not implemented. Delay durations, read
-semantics and all failure paths not equivalent by MMIO write hashes.
-The current live image remains unchanged. No full firmware link,
-SRAM footprint/stack budget, temporary-window access permission
-proof, final real DDR integrity or DDR execution verification yet.
+C 模拟初始镜像原厂原始 MMIO 命令字状态及脚本化 PHY/DFI/MR 响应。受保护最终化阶段模拟 MAP0 保留位读取掩码、高字写入，并显式预置实测 CRU+858/+864=200 与每通道 GRF+1c=10。这些为模拟赋值，不是新增目标写入。尚非连续硬件精确模型；最终回调使用虚拟 780/320 字节缓冲区，仅验证顺序与长度，不验证真实载荷生成。独立序列化测试不能替代集成真实交接生成。原厂调试缓冲区未实现。延时时长、读取语义及全部故障路径不会因 MMIO 写哈希一致而等价。
+当前实机镜像不变。尚无完整固件链接、SRAM 空间/栈预算、临时窗口访问权限证明、最终真实 DDR 完整性或 DDR 执行验证。
 
     node tools/ddr-v118-main528-compare.js
     cc -std=c11 -O2 -Wall -Wextra -Werror boot/ddr_cold/post528_walk.c boot/ddr_cold/test_post528_walk.c -o /tmp/test-walk
     /tmp/test-walk
 
-Next: construct target entry from verified modules with narrow
-stage-specific write guards and bounded abort-aware memory callback;
-derive handoff payloads and resolve original low-frequency pulse
-branch/readback provenance before hardware testing. First perform
-a full SRAM firmware link, inspect ELF map, image and worst-case
-stack, run host regression and ensure failure cannot resume traffic.
-No new board test requested.
+下一步：基于已验证模块构建目标入口，使用严格分阶段写保护和有界异常感知内存回调；推导交接载荷，并在硬件测试前解决原厂低频脉冲分支/回读来源。先完成 SRAM 固件链接，检查 ELF map、镜像及最坏栈，运行主机回归，确保失败不能恢复流量。不要求新板卡测试。

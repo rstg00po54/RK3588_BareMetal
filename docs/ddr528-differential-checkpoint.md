@@ -1,34 +1,23 @@
-# Original-instruction differential checkpoint (2026-11-30)
+# 原厂指令差分检查点（2026-11-30）
 
-Scope: fixed four-channel LPDDR4X board, 528 MHz, v1.18 original
-SHA1 26e6d5213061dde0d8cb9aceb322c4706b864365.
-All work below is offline. No board or flash writes.
+范围：固定四通道 LPDDR4X 板卡、528 MHz、原厂 v1.18 SHA1 26e6d5213061dde0d8cb9aceb322c4706b864365。以下全部离线，无板卡或 Flash 写入。
 
-## Actual tests
-The C sources were copied into the local native build environment
-and checked using git hash-object against the GitHub blob SHAs.
-GCC -std=c11 -O2 -Wall -Wextra -Werror built both trace harnesses.
-The original bytes were fetched via the connector and executed
-with the existing restricted AArch64 interpreter, in a separate
-runtime. Ordered write address/value pairs were hashed using FNV-1a32
-over two little-endian u32 values per pair. Equal hashes are evidence,
-not a mathematical proof of identical sequences. The repository
-Node comparison runners compare entries directly when run together.
+## 实际测试
 
-Combined 0x41b8 mask 0x18 after correcting 0x16c0 bit24:
-Each original vector: 1750 instructions, 177 MMIO reads, 238 writes.
-Native C: 242 writes, of which four at indexes 84..87 (zero based)
-are the intentional final MR12 readback. After excluding exactly
-those four writes, original/native hashes both:
-- default: c09dc16f
-- latest board CH0: 4a8f218f
-- CH1 samples normalized to CH0: 20a6caaf
-- CH2 samples normalized to CH0: 54aca147
-- CH3 samples normalized to CH0: 88272277
-- synthetic nonzero coarse vector: 61c31793
-All C returns zero. Not an electrical or timing-margin simulation.
+C 源码复制到本地原生构建环境，以 git hash-object 与 GitHub Blob SHA 核对。GCC -std=c11 -O2 -Wall -Wextra -Werror 构建两个轨迹框架。通过连接器获取原厂字节，在另一运行环境用现有受限 AArch64 解释器执行。有序写入地址/值对按每对两个小端 u32 计算 FNV-1a32。相同哈希是证据，而非序列完全一致的数学证明。仓库 Node 比较运行器共同运行时直接逐条比较。
 
-Isolated profile calls, original and native hashes both:
+修正 0x16c0 bit24 后组合 0x41b8 掩码 0x18：
+每个原厂向量：1750 条指令、177 次 MMIO 读取、238 次写入。
+原生 C：242 次写入，其中索引 84..87（从零起）四次为有意的最终 MR12 回读。排除这四次后，原厂/原生哈希均为：
+- 默认：c09dc16f
+- 最新板卡 CH0：4a8f218f
+- CH1 样本规范化至 CH0：20a6caaf
+- CH2 样本规范化至 CH0：54aca147
+- CH3 样本规范化至 CH0：88272277
+- 合成非零粗延时向量：61c31793
+所有 C 返回零。不是电气或时序裕量模拟。
+
+独立配置调用，原厂及原生哈希均为：
 - controller0: 53 writes, 7877f15c
 - electrical0: 16 writes, 56784818
 - phy0: 22 writes, e614da40
@@ -36,47 +25,31 @@ Isolated profile calls, original and native hashes both:
 - electrical1: 16 writes, 56784818
 - phy1: 22 writes, 40f27650
 
-## Newly executed 50bc
-Actual disassembly of a8b8..aa04 and aa08..aabc:
-- a8b8 calls second 89dc; conditional H+100==1 path includes
-  self refresh transitions and extra ZQ (a968..a988).
-- aa04 invokes 41b8 mask 0x18, rank selection derived from geometry;
-  aa30 calls the corrected 16c0, aa68 calls 3af4,
-  aa94 writes AFC, aaa4/aab0 pulses B4 bit17.
-- ab40 calls 50bc on the branch starting at aad0; whether that
-  branch is taken depends on descriptor flags and parameter table.
-- map528_publish reproduces the bb34 global map, not 50bc.
+## 新执行的 50bc
 
-Extended interpreter executes cf38 (real hardware descriptor address
-construction), clones the isolated generated CH0 profile into four
-channels, seeds active channels and scripts MRR/ACK results.
-50bc returned after 3002 instructions, 84 MMIO reads, 118 writes.
-This is a void function; x0 at return is not a success code.
-With B+580=07110204 (measured trained DFI) the original 50bc path
-writes FD59C018=ffff0004, consistent with prior GRF experiment.
-Without this seed change it writes ffff0008.
-Other example writes in the synthetic model:
-  F7000604=0000004a (current independent snapshot 000000c9)
-  F7000038=00160098 (current independent snapshot 001600cd)
-  FE000010=4f120a10 (current independent snapshot ff361d33)
-  FE0C0E04=80000000 (not in current snapshot)
-  F7010180=00000200 then 00000210 (current snapshot zero)
-  FD58A208/20c, FD588088/8c, DDRSCH and additional GRF registers.
-Values depend on descriptor and prior hardware state. Some writes
-have hiword mask or self-clearing semantics. Do not replay them as
-a register table. No new target code or security changes in this step.
+a8b8..aa04 和 aa08..aabc 实际反汇编：
+- a8b8 调用第二轮 89dc；条件 H+100==1 路径包含自刷新转换及额外 ZQ（a968..a988）。
+- aa04 调用 41b8 掩码 0x18，Rank 选择由几何推导；aa30 调用已修正 16c0，aa68 调用 3af4，aa94 写 AFC，aaa4/aab0 脉冲 B4 bit17。
+- ab40 在 aad0 开始的分支调用 50bc；是否进入取决于描述符标志与参数表。
+- map528_publish 重现 bb34 全局映射，不是 50bc。
 
-Next audit 50bc subcalls 1174/dec/c6ec/2748/cb78 and their actual
-geometry inputs, then full 89dc ordering; compare against the vendor
-528 MHz reference at matched FSP and actual hardware state.
-Do not infer completeness from isolated path matches.
+扩展解释器执行 cf38（真实硬件描述符地址构造），将独立生成的 CH0 配置复制到四通道，预置活动通道及脚本化 MRR/ACK 响应。50bc 在 3002 条指令、84 次 MMIO 读取、118 次写入后返回。它是 void 函数；返回时 x0 不是成功码。
+B+580=07110204（实测训练后 DFI）时，原厂 50bc 写 FD59C018=ffff0004，与此前 GRF 实验一致。无此预置变化则写 ffff0008。
+合成模型其他示例写入：
+  F7000604=0000004a（当前独立快照 000000c9）
+  F7000038=00160098（当前独立快照 001600cd）
+  FE000010=4f120a10（当前独立快照 ff361d33）
+  FE0C0E04=80000000（当前快照未包含）
+  F7010180=00000200 再 00000210（当前快照为零）
+  FD58A208/20c、FD588088/8c、DDRSCH 及额外 GRF 寄存器。
+值依赖描述符及此前硬件状态。一些写入有高字掩码或自清零语义。不要作为寄存器表重放。本步骤无新目标代码或安全配置修改。
 
-## Reproduce without a board
+下一步审计 50bc 子调用 1174/dec/c6ec/2748/cb78 及实际几何输入，再检查完整 89dc 顺序；在 FSP 和实际硬件状态匹配时与原厂 528 MHz 参考比较。不可由独立路径匹配推断完整性。
+
+## 无板卡复现
+
     node tools/ddr-v118-combined-compare.js
     node tools/ddr-v118-profiles-compare.js
     node tools/ddr-v118-second-trace.js reference/rkbin/bin/rk35/rk3588_ddr_lp4_1848MHz_lp5_2400MHz_v1.18.bin --post50bc --trained-dfi
 
-The newly committed exact Node runners have not yet been invoked
-end-to-end in one local environment with the entire blob and checkout.
-Native C and original-instruction results above were actually run.
-Full firmware link and silicon verification still pending.
+新提交的精确 Node 运行器尚未在同一本地环境完整二进制和检出条件下端到端调用。上述原生 C 与原厂指令结果确实已运行。完整固件链接和芯片验证仍待完成。

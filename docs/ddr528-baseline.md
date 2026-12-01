@@ -1,16 +1,14 @@
-# 528 MHz board baseline (frequency-only experiment, 2026-11-27)
+# 528 MHz 板卡基线（仅频率实验，2026-11-27）
 
-v0.6 shell reached, all four DDRCTL and PHY CRU snapshots completed.
-Original DFS and boot FSP retained; only lp4x_freq changed.
-This is observed state, not an initialization replay sequence.
+v0.6 Shell 已进入，全部四通道 DDRCTL 和 PHY CRU 快照完成。保留原始 DFS 和启动 FSP，仅修改 lp4x_freq。此为观测状态，不是初始化重放序列。
 
-OS_REG2/4 32C512C5; OS_REG3/5 30001005.
-All 55 non-STAT/DFISTAT DDRCTL samples identical across channels in this capture.
-STAT/DFISTAT CH0/1 = 1/1, CH2/3 = 2/7.
-Unchanged common register values: see ddr-board-baseline.md.
-21 changed configuration names below (CH0 values, hexadecimal):
+OS_REG2/4 32C512C5; OS_REG3/5 30001005。
+此次采集中除 STAT/DFISTAT 外 55 项 DDRCTL 样本跨通道相同。
+STAT/DFISTAT CH0/1 = 1/1, CH2/3 = 2/7。
+未改变的共同寄存器值见 ddr-board-baseline.md。
+以下 21 个配置名称发生改变（CH0 值，十六进制）：
 
-| Register | 1848 | 528 |
+| 寄存器 | 1848 | 528 |
 |---|---|---|
 | DRAMSET1TMG0_F0 | 3B4A3F4E | 19161217 |
 | DRAMSET1TMG1_F0 | 00100E70 | 00070821 |
@@ -34,7 +32,6 @@ Unchanged common register values: see ddr-board-baseline.md.
 | ZQSET1TMG0_F0 | 00380738 | 00100210 |
 | RANKTMG1_F0 | 00003434 | 0000201F |
 
-PLL all channels: APLL CON0=58 CON1=81 CON2=FFFF0000 CON6=A400.
-BPLL CON0=82 CON1=41 CON2=FFFF0000; CON6=C000 CH0/1, BC00 CH2/3.
-CLKSEL_CON00=0 all channels. Nominal APLL setting corresponds to 528 MHz
-DDR clock, not a direct frequency measurement. No stress testing yet.
+全部通道 PLL：APLL CON0=58 CON1=81 CON2=FFFF0000 CON6=A400。
+BPLL CON0=82 CON1=41 CON2=FFFF0000；CON6=C000（CH0/1），BC00（CH2/3）。
+所有通道 CLKSEL_CON00=0。标称 APLL 设置对应 528 MHz DDR 时钟，并非直接频率测量。尚无压力测试。

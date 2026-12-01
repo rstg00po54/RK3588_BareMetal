@@ -1,32 +1,10 @@
-# Combined18 checkpoint and pulse-only result
+# Combined18 检查点与仅脉冲结果
 
-UART 20261130-074248: 144 unique complete records, 5184 reads,
-496 errors, 648 groups, 62 stable wrong, zero variable; all errors
-are 1->0. Patterns 0..5 error counts 152,48,0,0,296,0.
-All four pulse-only AFC readbacks stayed 1. DSU restored.
-Use GRF=4 without PHYPOST as comparison baseline (prior one-run
-result 368 errors). No causality from single cold boots.
+UART 20261130-074248：144 条唯一完整记录，5184 次读取，496 错误，648 组，62 个稳定错误，零可变错误；全部错误为 1->0。模式 0..5 错误计数 152,48,0,0,296,0。
+四通道仅脉冲 AFC 回读均保持 1。DSU 已恢复。以 GRF=4、不启用 PHYPOST 作为对照基线（此前一次运行 368 错误）。单次冷启动不能确定因果。
 
-Original v1.18 SHA 8d5e55ebf63d94618b448b79757b1f07733fd076:
-real instruction words retrieved via base64 and decoded with
-LLVM for 41b8..4470, 4a0c..4dbc, 3114..3180 and 1e48 entry.
-41b8 mask is stack+0xb0; w23 is low byte of final stack argument,
-not the training mask. 44ec branches to 4a0c if bit4 set.
-4d40 -> 4a18 -> call 1e48 -> 44f0 on success when w23 !=0.
-1e48 returns zero without MMIO for descriptor word0 <=799.
-3114 sets C+280 bit31 if clear; sets C+208 bit0 and toggles
-bit4. 3154 restores C+280 as requested, clears C+208 bit0,
-toggles bit4. Combined mask executes one common entry/exit.
-Existing CA/MODE8 separately call these wrappers; CA also
-clears PHY+b0 bit23 and PHY+160 bit0 and pulses PHY+50
-before MODE8 re-enters. Experimental hold omits that
-intermediate cleanup and extra between-call MRR checkpoint.
-CA's final sample recheck retained. MODE8 accepts held state
-only for the known idle starting conditions and restores once.
-Not a full instruction-equivalent 41b8 implementation; assumes
-low-frequency descriptor condition for skipped 1e48 and retains
-earlier simplified training arithmetic.
-Opt in DDR528_COMBINED18_DIAG with GRF comparison, no PHYPOST.
-First run from physical POR and reviewed cold signature only;
-existing SRAM-only guards, no storage access. No completed full
-build or silicon validation of this new option yet.
+原厂 v1.18 SHA 8d5e55ebf63d94618b448b79757b1f07733fd076：
+实际指令字经 base64 获取，以 LLVM 解码 41b8..4470、4a0c..4dbc、3114..3180 和 1e48 入口。41b8 掩码在 stack+0xb0；w23 为最后栈参数低字节，不是训练掩码。bit4 置位时 44ec 跳 4a0c。w23 !=0 时成功路径 4d40 -> 4a18 -> 调用 1e48 -> 44f0。描述符 word0 <=799 时 1e48 无 MMIO 返回零。
+3114 在 C+280 bit31 未置位时置位；设置 C+208 bit0 并翻转 bit4。3154 按请求恢复 C+280，清 C+208 bit0、翻转 bit4。组合掩码执行一次共同入口/退出。现有 CA/MODE8 分别调用这些封装；CA 还在 MODE8 重进入前清 PHY+b0 bit23、PHY+160 bit0 并脉冲 PHY+50。实验性保持模式省略中间清理与额外的调用间 MRR 检查点。保留 CA 最终样本复检。MODE8 仅在已知空闲起始条件接受保持状态，并恢复一次。
+并非完整指令等价 41b8 实现；假设跳过 1e48 的低频描述符条件成立，保留之前简化训练运算。
+使用 DDR528_COMBINED18_DIAG 选择启用，配合 GRF 对照，不启用 PHYPOST。首次运行必须由物理 POR 且已审查冷启动签名开始；保留仅 SRAM 防护，无存储访问。新选项尚未完成完整构建或芯片验证。

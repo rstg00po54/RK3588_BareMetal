@@ -1,31 +1,14 @@
-# RK3588 vendor 528 MHz CODE472 handoff checkpoint
+# RK3588 原厂 528 MHz CODE472 交接检查点
 
-The 2026-11-30 UART log confirms the patched v1.18 CODE471 stage selected
-LPDDR4X 528 MHz, detected four channels of 1024 MB each, and printed
-channel hash masks 0x20/0x40 and bank masks 0xa00/0x1400/0x2800/0.
-These agree with the reconstructed system map. DQS/DQ `l0` strings are
-preserved as raw vendor output; their meaning is not inferred here.
+2026-11-30 UART 日志确认修改后的 v1.18 CODE471 选择 LPDDR4X 528 MHz，检测到四个各 1024 MB 的通道，打印通道哈希掩码 0x20/0x40 和 Bank 掩码 0xa00/0x1400/0x2800/0。这与重建系统映射一致。DQS/DQ 的 `l0` 字符串作为原厂原始输出保留，此处不推断含义。
 
-The log did not contain `[BUS] VENDOR REFERENCE` or a CODE472 entry marker.
-The rkdeveloptool DownloadBoot implementation sends every CODE471 entry
-with request 0x471 and then every CODE472 entry with request 0x472. Thus
-the DDR output alone proves CODE471, not execution of our diagnostic.
+日志没有 `[BUS] VENDOR REFERENCE` 或 CODE472 入口标记。rkdeveloptool DownloadBoot 实现先以请求 0x471 发送每个 CODE471 条目，再以 0x472 发送每个 CODE472 条目。因此 DDR 输出仅证明 CODE471，不证明诊断程序执行。
 
-The prior pack script incorrectly substituted the custom diagnostic for
-`FlashBoot` (the SPL used in the storage loader). That field is not the
-CODE472 entry and must remain `rk3588_spl_v1.13.bin`. New script preserves
-it and verifies actual packed CODE471/CODE472 entries, including the
-2 KiB padding and Rockchip RC4 transform, before allowing use.
+之前打包脚本错误地用自定义诊断替换 `FlashBoot`（存储 Loader 使用的 SPL）。该字段并非 CODE472 条目，必须保留 `rk3588_spl_v1.13.bin`。新脚本保留该字段，并在允许使用前核对实际打包的 CODE471/CODE472 条目，包括 2 KiB 填充和 Rockchip RC4 变换。
 
-The vendor diagnostic now has a dedicated CODE472 entry point that prints
-`[ENTRY] CODE472 start EL=<n>` before checking EL3 and 4 KiB alignment.
-Then it prints `[ENTRY] EL3 ready` before the read-only register probe.
-This separates three cases:
-- no entry marker: CODE472 did not start or UART is unavailable at handoff;
-- entry marker plus EL mismatch/alignment message: the entry started but
-  the BootROM handoff context differs from assumptions;
-- EL3 ready plus BUS lines: the diagnostic reached the probe.
+原厂对照诊断现有独立 CODE472 入口，在检查 EL3 与 4 KiB 对齐之前打印 `[ENTRY] CODE472 start EL=<n>`，再在只读寄存器探测前打印 `[ENTRY] EL3 ready`。区分三种情况：
+- 无入口标记：CODE472 未启动，或交接时 UART 不可用；
+- 有入口标记及 EL 不匹配/对齐信息：入口已启动，但 BootROM 交接上下文与假设不同；
+- EL3 ready 及 BUS 日志：诊断已到达探测。
 
-Only use `rkdeveloptool db` with the RAM-only diagnostic loader. Never use
-`wl`, `ef`, or flash the generated file. Capture both UART and host
-terminal output. No new hardware run has been performed for this revision.
+仅对 RAM-only 诊断 Loader 使用 `rkdeveloptool db`。禁止使用 `wl`、`ef` 或将生成文件写入 Flash。采集 UART 与主机终端输出。本修订未进行新实机运行。
