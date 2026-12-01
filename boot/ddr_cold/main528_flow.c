@@ -10,6 +10,7 @@ int main528_flow(const struct main528_platform *p,unsigned polls,struct main528_
     if(!r)return COLD_BAD_ARG;
     *r=(struct main528_result){.ch=4,.rc=COLD_BAD_ARG};
     if(!p||!p->mmio.read||!p->mmio.write||!p->mmio.delay_us||!p->memory.read32||!p->memory.write32||!p->gate||!p->publish||!p->tags||!p->param||!polls)return COLD_BAD_ARG;
+    if(p->skip_late_training>1||p->retain_zero_scores>1||(p->skip_late_training&&p->retain_zero_scores))return COLD_BAD_ARG;
     const struct cold_io *i=&p->mmio;
     ST(MAIN528_CLEAR,4);i->write(i->ctx,0xfd586300UL,0);i->write(i->ctx,0xfd587240UL,0);
     ST(MAIN528_PROBE,4);TRY(cold_probe528(i,polls,&r->probe));
@@ -33,9 +34,14 @@ int main528_flow(const struct main528_platform *p,unsigned polls,struct main528_
     ST(MAIN528_WALK,4);TRY(post528_walk_reference(&p->memory,&r->walk));
     for(unsigned ch=0;ch<4;ch++){
         ST(MAIN528_LATE,ch);
+        if(p->skip_late_training){r->bypassed_mask|=1U<<ch;continue;}
         TRY(p->retain_zero_scores?post528_late_channel_retain(i,ch,polls,&r->late):post528_late_channel(i,ch,polls,&r->late));
         r->late_mask|=1U<<ch;
     }
-    ST(MAIN528_FINAL,4);TRY(post528_finalize_reference(i,&r->probe,&r->second,r->late_mask,p->publish,p->ctx,p->tags,p->param,&r->final));
+    /* For the explicit A/B path, the platform gate must independently
+     * check fresh memory before accepting finalization. The bypass mask
+     * records skipped channels; never report them as late-trained. */
+    if(r->trained_mask!=15||(r->late_mask|r->bypassed_mask)!=15||(r->late_mask&r->bypassed_mask))return COLD_BAD_ARG;
+    ST(MAIN528_FINAL,4);TRY(post528_finalize_reference(i,&r->probe,&r->second,r->late_mask|r->bypassed_mask,p->publish,p->ctx,p->tags,p->param,&r->final));
     r->stage=MAIN528_DONE;r->ch=4;r->rc=0;return 0;
 }
