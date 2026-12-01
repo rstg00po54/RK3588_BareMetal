@@ -6,6 +6,9 @@
 #include "../ddr_cold/post528_dsu_prelude.h"
 #include "../ddr_cold/post528_phase_mem.h"
 #include "../ddr_cold/post528_range.h"
+#if defined(DDR528_LATE_SPLIT) && (!defined(DDR528_SKIP_LATE_TRAINING) || defined(DDR528_RANGE_TEST))
+#error Split diagnostic requires baseline bypass and no range test
+#endif
 #if defined(DDR528_RANGE_TEST) && !defined(DDR528_SKIP_LATE_TRAINING)
 #error Range test requires explicitly selected A/B baseline
 #endif
@@ -106,16 +109,36 @@ static int gate(void*ctx,const struct main528_result*r){(void)ctx;if(main528_acc
  val("stage ",r->stage);val("channel ",r->ch);
 #ifdef DDR528_PHASE_MEM_DIAG
  if(r->stage==MAIN528_LATE){
-  if(!r->ch)phase_diag("TEMP_BEFORE_LATE_FRESH",1,1,0);
+  if(!r->ch){
+   phase_diag("TEMP_BEFORE_LATE_FRESH",1,1,0);
+#ifdef DDR528_LATE_SPLIT
+   if(diag_bad)return -92;
+#endif
+  }
   else{late_report(r,r->ch-1);phase_diag("TEMP_AFTER_CHANNEL_RETAIN",1,0,0);
-#ifdef DDR528_RETAIN_ZERO_SCORES
+#if defined(DDR528_RETAIN_ZERO_SCORES) || defined(DDR528_LATE_SPLIT)
     phase_diag("TEMP_AFTER_CHANNEL_FRESH",1,1,0);
 #endif
   }
+#ifdef DDR528_LATE_SPLIT
+  /* Gate is already in this channel's late whitelist slot. The normal
+   * flow bypasses its late path. All probes occur after resume. */
+  struct post528_late_result result;
+  const struct cold_io io={0,rd,wr,delay};
+  val("SPLIT channel ",r->ch);
+  msg(r->ch==0?"SPLIT pause/resume only\n":r->ch==1?"SPLIT first sweep only\n":r->ch==2?"SPLIT both sweeps, no MODE8\n":"SPLIT MODE8 only\n");
+  int rc=post528_late_split(&io,r->ch,1000,&result);
+  val("SPLIT rc ",(uint32_t)rc);val("SPLIT substage ",result.stage);
+  if(rc)return rc;
+#endif
  }else if(r->stage==MAIN528_FINAL){
   late_report(r,3);
   phase_diag("TEMP_AFTER_ALL_LATE_RETAIN",1,0,0);
   phase_diag("TEMP_AFTER_ALL_LATE_FRESH",1,1,0x5aa5c33cU);
+#ifdef DDR528_LATE_SPLIT
+  val("SPLIT total diagnostic errors ",diag_bad);
+  return -93; /* Always stop before mapping, even if all samples pass. */
+#endif
 #if defined(DDR528_RETAIN_ZERO_SCORES) || defined(DDR528_SKIP_LATE_TRAINING)
   val("DIAG errors before map ",diag_bad);if(diag_bad)return -92;
 #endif
@@ -190,6 +213,9 @@ void boot_main(void){main528_status=0x528f0001;
 #ifdef DDR528_SKIP_LATE_TRAINING
  msg("A/B: late scan and third MODE8 bypassed; not vendor-equivalent\n");
 #endif
+ #ifdef DDR528_LATE_SPLIT
+ msg("SPLIT late training isolation; always stop before final map\n");
+ #endif
  msg("preflight begin\n");
  const struct cold_io pre={0,pread,0,0};int pre_rc=cold528_snapshot(&pre,&main528_snapshot);
  val("preflight faults ",main528_snapshot.faults);if(pre_rc)stop(0x528f00f7);
@@ -214,7 +240,7 @@ void boot_main(void){main528_status=0x528f0001;
  .skip_late_training=1,
 #endif
  };
- int rc=main528_flow(&p,1000,&main528_state);val("flow rc ",(uint32_t)rc);val("late trained mask ",main528_state.late_mask);val("late bypassed mask ",main528_state.bypassed_mask);if(rc){val("probe stage ",main528_state.probe.stage);val("first stage ",main528_state.probe.first.stage);val("second stage ",main528_state.second.stage);val("late stage ",main528_state.late.stage);val("map step ",main528_state.final.map.step);val("final step ",main528_state.final.stage);val("map addr ",main528_state.final.map.addr);val("map expected ",main528_state.final.map.expected);val("map actual ",main528_state.final.map.actual);stop(rc==-91?0x528f0002:0x528f00f4);}
+ int rc=main528_flow(&p,1000,&main528_state);val("flow rc ",(uint32_t)rc);val("late trained mask ",main528_state.late_mask);val("late bypassed mask ",main528_state.bypassed_mask);if(rc){val("probe stage ",main528_state.probe.stage);val("first stage ",main528_state.probe.first.stage);val("second stage ",main528_state.second.stage);val("late stage ",main528_state.late.stage);val("map step ",main528_state.final.map.step);val("final step ",main528_state.final.stage);val("map addr ",main528_state.final.map.addr);val("map expected ",main528_state.final.map.expected);val("map actual ",main528_state.final.map.actual);stop(rc==-93?0x528f0012:rc==-91?0x528f0002:0x528f00f4);}
 #ifdef DDR528_ALLOW_TEMP_WALK
  scratch();msg("4KiB scratch PASS (not full RAM validation)\n");
 #ifdef DDR528_PHASE_MEM_DIAG
