@@ -52,9 +52,17 @@ static void exec_test(void){
  raw_write(b-4,0);
  __asm__ volatile("dsb sy; ic iallu; dsb sy; isb":::"memory");
  msg("DDR C ENTER\n");
+#ifdef DDR_STAGE2_USB
+ uint32_t x=((uint32_t(*)(uint64_t,int(*)(uint64_t,uint32_t *),void(*)(const char*,uint64_t)))(uintptr_t)a)(b,probe32,val);
+#else
  uint32_t x=((uint32_t(*)(uint64_t))(uintptr_t)a)(b);
+#endif
  val("DDR C RESULT ",x);
  if(x!=0xdd061848u||raw_read(a+0x1000)!=0xdd061848u)stop("DDR C MISMATCH",-1);
+#ifdef DDR_STAGE2_USB
+ msg("USB PROBE COMPLETE\n");
+#else
  msg("DDR C DATA BSS STACK PASS\n");
+#endif
 }
 void boot_main(void){static const struct {uint64_t a;uint32_t v;} init[]={{0xfd5f4000ull,0x0ff00880},{0xfd5f800cull,0x0ff00aa0},{UART+0xc,0x83},{UART,1},{UART+4,0},{UART+0xc,3},{UART+0x98,1},{UART+4,0},{UART+8,7}};for(unsigned j=0;j<sizeof init/sizeof init[0];j++)if(!probe_store32(init[j].a,init[j].v))halt();msg("DDR1848 GCC DIRECT V6\n");timer();cold();native=(dfs_native){&io,delay,0,24000000,POLLS,0};int rc=vendor1848_main(&native,WS,sizeof workspace,&dram,approve,0,&result);if(rc)stop("DDR1848 INIT FAIL",rc);approved=0;msg("BB34 MAP PASS\n");val("CAPACITY FROM GEOMETRY ",result.map.capacity);rc=main_final_registers(&native,H);if(rc)stop("CE24 FAIL",rc);msg("CE24 PASS\n");/* V2 showed restore revokes DRAM access. Test first; restore before halt, never hand off this temporary state. */exec_test();if(restore())stop("DSU RESTORE FAIL",-1);msg("DSU RESTORED\n");stop("DDR1848 DIAGNOSTIC COMPLETE; NO HANDOFF",0);}
