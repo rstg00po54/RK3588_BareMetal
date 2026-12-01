@@ -250,8 +250,47 @@ static void range_test(void){
  }
 }
 #endif
+#ifdef DDR528_DIRECT_DB
+/* Same UART2 M0 startup as the board-tested monitor entry. No USB writes.
+ * All stores go through the already installed EL3 abort handler. */
+static int direct_uart(void){
+ const struct {uintptr_t a;uint32_t v;} init[]={
+  {0xfd5f4000UL,0x0ff00880},{0xfd5f800cUL,0x0ff00aa0},
+  {UART+0xc,0x83},{UART,1},{UART+4,0},{UART+0xc,3},
+  {UART+0x98,1},{UART+4,0},{UART+8,7}
+ };
+ for(unsigned j=0;j<sizeof init/sizeof init[0];j++)if(!probe_store32(init[j].a,init[j].v))return -1;
+ return 0;
+}
+static int direct_counter_moves(void){
+ uint64_t t=SYS(CNTPCT_EL0);
+ for(unsigned j=0;j<10000;j++)if(SYS(CNTPCT_EL0)!=t)return 1;
+ return 0;
+}
+static void direct_timer(void){
+ uint64_t hz=24000000;
+ __asm__ volatile("msr cntfrq_el0, %0; isb"::"r"(hz):"memory");
+ if(!direct_counter_moves()){
+  static const unsigned off[]={4,0x14,0x18,8,4};
+  static const uint32_t v[]={0,~0U,~0U,0,1};
+  for(unsigned j=0;j<5;j++){
+   val("DIRECT TIMER W ",0xfd8c8000UL+off[j]);
+   if(!probe_store32(0xfd8c8000UL+off[j],v[j]))stop(0x528f00fa);
+  }
+  __asm__ volatile("dsb sy; isb":::"memory");
+ }
+ if(!direct_counter_moves())stop(0x528f00fa);
+ msg("DIRECT TIMER PASS\n");
+}
+#endif
 void boot_main(void){main528_status=0x528f0001;
- if(SYS(CurrentEL)!=12||(SYS(SCTLR_EL3)&0x1005)||SYS(CNTFRQ_EL0)!=24000000){main528_status=0x528f00f8;return;}
+ if(SYS(CurrentEL)!=12||(SYS(SCTLR_EL3)&0x1005)){main528_status=0x528f00f8;return;}
+#ifdef DDR528_DIRECT_DB
+ if(direct_uart()){main528_status=0x528f00f8;return;}
+ msg("DDR528 DIRECT CODE471 ENTRY\n");
+ direct_timer();
+#endif
+ if(SYS(CNTFRQ_EL0)!=24000000){main528_status=0x528f00f8;return;}
  msg("DDR528 physical candidate; fresh cold boot only\n");
 #ifdef DDR528_SKIP_LATE_TRAINING
  msg("A/B: late scan and third MODE8 bypassed; not vendor-equivalent\n");
