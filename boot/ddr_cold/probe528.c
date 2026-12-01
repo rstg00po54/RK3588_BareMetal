@@ -7,7 +7,7 @@ int cold_mrr_fragment(const struct cold_io *,unsigned,unsigned,unsigned,unsigned
 int cold_mrw_fragment(const struct cold_io *,unsigned,unsigned,unsigned,unsigned,unsigned);
 static uint32_t rd(const struct cold_io *i,uintptr_t a){return i->read(i->ctx,a);}
 static void wr(const struct cold_io *i,uintptr_t a,uint32_t v){i->write(i->ctx,a,v);}
-#ifndef DDR528_VENDOR_TRACE
+#if !defined(DDR528_VENDOR_TRACE) && !defined(DDR528_VENDOR_PHYSICAL)
 static void rmw(const struct cold_io *i,uintptr_t a,uint32_t keep,uint32_t bits){wr(i,a,(rd(i,a)&keep)|bits);}
 #endif
 #define TRY(expr) do{int rc=(expr);if(rc){out->rc=rc;return rc;}}while(0)
@@ -26,7 +26,7 @@ int cold_probe528(const struct cold_io *i,unsigned polls,struct probe528_result 
         out->stage=P528_MR14_WRITE;TRY(cold_mrw_fragment(i,ch,3,14,rd(i,b+0x50c)&255,polls));
         out->stage=P528_MODE8;TRY(cold_train528_mode8(i,ch,polls,&r->mode8));
         /* v1.18 9fe4..9fec: unsigned (freq-533)<=532; false at 528. */
-#ifndef DDR528_VENDOR_TRACE
+#if !defined(DDR528_VENDOR_TRACE) && !defined(DDR528_VENDOR_PHYSICAL)
         uintptr_t p=0xfe0c0000UL+ch*0x10000UL;
         out->stage=P528_PULSE;rmw(i,p+4,~0U,0x20);rmw(i,p+0x10,~0U,0x200);
         rmw(i,p+0x50,~0U,0x01000000);i->delay_us(i->ctx,1);rmw(i,p+0x50,0xfeffffff,0);rmw(i,p+0x10,0xfffffdff,0);
