@@ -1,9 +1,9 @@
 #!/bin/sh
-# First experimental physical DDR1848 diagnostic, GNU tools only.
+# Build the physical DDR1848 diagnostic from tracked sources, GNU tools only.
 set -eu
 cd "$(dirname "$0")/.."
 D=boot/ddr1848
-S=out/ddr1848-model/unified/src
+S="$D/v36-src"
 O=out/ddr1848-physical
 CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
 CC=${AARCH64_CC:-${CROSS_COMPILE}gcc}
@@ -11,10 +11,11 @@ OBJCOPY=${AARCH64_OBJCOPY:-${CROSS_COMPILE}objcopy}
 for tool in "$CC" "$OBJCOPY"; do
  command -v "$tool" >/dev/null || { echo "Missing GNU cross tool: $tool" >&2; exit 1; }
 done
-if [ ! -f "$S/dfs_native.c" ]; then
- [ "$#" -eq 1 ] || { echo "Provide your existing V36 archive path: $0 /path/to/rk3588-ddr-recovery-v36.zip" >&2; exit 1; }
- python3 tools/import-v36-high.py "$1" --stage-only
-fi
+[ -f "$S/dfs_native.c" ] && [ -f "$S/probe.c" ] || {
+ echo "Missing tracked V36 sources in $S; check the repository checkout." >&2
+ exit 1
+}
+echo "Using tracked V36 source: $S"
 grep -q "#ifndef VENDOR1848_PREFIX" "$S/probe.c"
 mkdir -p "$O"
 obj=$(mktemp -d "$O/objects.XXXXXX")
