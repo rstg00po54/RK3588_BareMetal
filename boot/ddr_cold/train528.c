@@ -1,6 +1,9 @@
 /* v1.18 41b8 mask 0x10, with bounded waits and final sample recheck.
  * No physical IO backend. Other training modes are not implemented here. */
 #include "train528.h"
+#if defined(DDR528_VENDOR_TRACE) && !__STDC_HOSTED__
+#error DDR528_VENDOR_TRACE is an offline comparison only
+#endif
 int cold_ca_select(unsigned,uint32_t,unsigned *,unsigned *);
 int cold_mrr_fragment(const struct cold_io *,unsigned,unsigned,unsigned,unsigned,uint8_t *);
 static uint32_t rd(const struct cold_io *i,uintptr_t a){return i->read(i->ctx,a);}
@@ -40,9 +43,11 @@ static int ca_impl(const struct cold_io *i,unsigned ch,unsigned polls,struct col
     wr(i,c+0xc80,0);rmw(i,b+0x580,0xffc0ffff,r.dfi<<16);
     if(commit(i,c,polls))return COLD_TIMEOUT;
     /* Deliberate extra verification before success/restoration. */
+#ifndef DDR528_VENDOR_TRACE
     unsigned expected=rd(i,b+0x508)&0xffff;uint8_t v=0;
     if(cold_mrr_fragment(i,ch,1,12,polls,&v))return COLD_TIMEOUT;
     if(v!=expected)return -4;
+#endif
     /* Combined 0x18 experiment: keep common 3114/PHY entry state until mode8 finishes. */
     if(hold){*out=r;return COLD_OK;}
     rmw(i,p+0xb0,0xff7fffff,0);rmw(i,p+0x160,0xfffffffe,0);
