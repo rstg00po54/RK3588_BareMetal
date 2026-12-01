@@ -9,6 +9,16 @@ O := out/ddr528-physical
 else
 $(error DIRECT must be 0 or 1)
 endif
+VENDOR_PHYSICAL ?= 0
+ifeq ($(VENDOR_PHYSICAL),1)
+ifneq ($(DIRECT),1)
+$(error VENDOR_PHYSICAL requires DIRECT=1)
+endif
+O := out/ddr528-vendor-direct
+VARIANT_CPPFLAGS := -DDDR528_VENDOR_PHYSICAL
+else ifneq ($(VENDOR_PHYSICAL),0)
+$(error VENDOR_PHYSICAL must be 0 or 1)
+endif
 D := boot/ddr_cold
 A := boot/sram_app
 CROSS_COMPILE ?= aarch64-linux-gnu-
@@ -25,11 +35,11 @@ all: $(O)/physical.bin
 $(O):
 	mkdir -p $@
 $(O)/%.o: $(D)/%.c $(HDR) | $(O)
-	$(AARCH64_CC) $(CFLAGS) -c $< -o $@
+	$(AARCH64_CC) $(CFLAGS) $(VARIANT_CPPFLAGS) -c $< -o $@
 $(O)/entry.o: $(A)/main528_physical_entry.S | $(O)
 	$(AARCH64_CC) $(DIRECT_CPPFLAGS) -c $< -o $@
 $(O)/physical.o: $(A)/main528_physical.c $(HDR) FORCE | $(O)
-	$(AARCH64_CC) $(CFLAGS) $(DIRECT_CPPFLAGS) $(LIVE_CPPFLAGS) -c $< -o $@
+	$(AARCH64_CC) $(CFLAGS) $(DIRECT_CPPFLAGS) $(VARIANT_CPPFLAGS) $(LIVE_CPPFLAGS) -c $< -o $@
 $(O)/memops.o: $(A)/ddr_memops.c | $(O)
 	$(AARCH64_CC) $(CFLAGS) -c $< -o $@
 $(O)/physical.elf: $(OBJS) boot/sram/physical528-link.ld
