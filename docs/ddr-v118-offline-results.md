@@ -1,43 +1,23 @@
-# Offline v1.18 LPDDR4X cold generator and DDRCTL trace
+# v1.18 LPDDR4X 冷启动生成器及 DDRCTL 离线轨迹
 
-## Scope and verification
+## 范围及验证
 
-Input: original 75320-byte DDR v1.18 binary, SHA1
-8d5e55ebf63d94618b448b79757b1f07733fd076. This run used a local
-restricted interpreter of LLVM disassembly (not Unicorn). The
-memset routine at a0c was implemented as a byte-fill shortcut.
-All other executed instructions were interpreted. No hardware access.
-The 1072 distinct executed instruction words, sorted by address,
-have FNV-1a32 b26c2d45, independently recomputed against the repository
-binary. Data block 115d0..11828 has FNV-1a32 a1b636de, also matched.
-Generator 6dc4 returned 0 after 641 interpreter steps (including
-the memset shortcuts). Controller 5e38 returned after 497 additional
-steps, 53 synthetic writes and 15 reads. Controller initial MMIO
-values were zero, not actual cold reset values; RMW writes below
-cannot be copied blindly. No training, physical memory or actual
-controller state machine is emulated.
+输入：原厂 75320 字节 DDR v1.18 二进制，SHA1 8d5e55ebf63d94618b448b79757b1f07733fd076。本次使用本地受限 LLVM 反汇编解释器（非 Unicorn）。a0c 的 memset 例程使用字节填充捷径，其他执行指令均解释执行。无硬件访问。按地址排序的 1072 个不同执行指令字 FNV-1a32 b26c2d45，独立根据仓库二进制重算一致。数据块 115d0..11828 FNV-1a32 a1b636de 亦匹配。
+生成器 6dc4 在 641 个解释步骤后返回 0（含 memset 捷径）。控制器 5e38 再经 497 步返回，53 次合成写入、15 次读取。控制器初始 MMIO 值为零，不是实际冷启动复位值；下方 RMW 写入不可盲目复制。未模拟训练、物理内存或实际控制器状态机。
 
-## Corrections to static analysis
+## 静态分析修正
 
-* Initial geometry words (decimal) at every channel:
-  2,11,3,1,1,0,17,17,0,0,0,0,0,0,0.
-  G+10 is 1, not 0. The remainder of the zeroed 0x6c block is zero.
-* P+10 is 16 (template+20 = 0x10, shift by 4 then 8<<1).
-  Therefore T+1f4 is 10, not 12.
-* C+000 width expression in 5ef8..5f04 is
-  P[34]==16 ? 0x80000 : 0x40000, opposite of earlier prose.
-  Actual simulated C+000=03080002.
-* H.f0=1,H.f4=1,H.f8=0, H.e8=0,H.ec=13. R+1b0=528,
-  R+1b4=8,R+1b8=4,R+228=P,R+230=T.
-* Oracle geometry assertion corrected in 99e3b3d. Unicorn itself
-  is not installed in the current environment and has not run.
+- 每通道初始几何字（十进制）：
+  2,11,3,1,1,0,17,17,0,0,0,0,0,0,0。
+  G+10 为 1，而非 0。清零的 0x6c 块其余为零。
+- P+10 为 16（template+20 = 0x10，右移 4 再 8<<1），因此 T+1f4 为 10 而非 12。
+- 5ef8..5f04 的 C+000 位宽表达式为 P[34]==16 ? 0x80000 : 0x40000，与较早文字相反。实际模拟 C+000=03080002。
+- H.f0=1,H.f4=1,H.f8=0, H.e8=0,H.ec=13。R+1b0=528，R+1b4=8,R+1b8=4,R+228=P,R+230=T。
+- 99e3b3d 修正参考几何断言。当前环境未安装 Unicorn，尚未运行。
 
-## Generated P and T blocks
+## 生成的 P 与 T 块
 
-All values below hex. Unlisted words zero. P 148 bytes; T 684 bytes.
-These are reference data for fixed 528 MHz first LPDDR4X candidate,
-not a general DDR timing generator. T includes postprocessing
-by 6dc4 at 7140..717c.
+下列值均为十六进制，未列出的字为零。P 148 字节；T 684 字节。这是固定 528 MHz 首次 LPDDR4X 候选参考数据，而非通用 DDR 时序生成器。T 含 6dc4 在 7140..717c 的后处理。
 
 ```
 P
@@ -59,11 +39,9 @@ T
 1e8:a 1ec:6 1f0:10 1f4:a
 ```
 
-## Full first-call synthetic DDRCTL trace
+## 完整首次调用合成 DDRCTL 轨迹
 
-Original instruction offsets and addresses below. R = read, W = write.
-RMW source reads all zero except the repeat at F7010510. Values are
-not a hardware script. First 29 writes are timing setup inside 53e4.
+以下为原厂指令偏移与地址。R=读，W=写。RMW 源读取除 F7010510 的重复操作外均为零。这些值不是实机脚本。前 29 次写入是 53e4 内时序设置。
 
 ```
 W pc=05488 addr=f7000000 value=19161217
@@ -136,18 +114,12 @@ R pc=06104 addr=f7010510 value=00000004
 W pc=0610c addr=f7010510 value=00000004
 ```
 
-## Comparison with 528 MHz vendor hardware baseline
+## 与 528 MHz 原厂硬件基线比较
 
-The first call is pre-detection; baseline docs/ddr528-baseline.md
-is post-init. DRAMSET1TMG0..6,12,13,25, INITMR0, DFITMG2,
-RFSHSET1TMG0/2, ZQSET1TMG0, and RANKTMG1 match the recorded
-528 MHz values. The differences are useful evidence that subsequent
-configuration is necessary:
+首次调用在检测前，docs/ddr528-baseline.md 为初始化后基线。DRAMSET1TMG0..6,12,13,25, INITMR0, DFITMG2, RFSHSET1TMG0/2, ZQSET1TMG0 和 RANKTMG1 与记录的 528 MHz 值匹配。差异是后续配置必要性的证据：
 DRAMSET1TMG14=001600cd vs 00160098;
 RFSHSET1TMG1=000000c9 vs 0000004a;
 INITMR2=00000000 vs 0000005c;
 INITMR3=00000000 vs 0006005c;
-DFITMG0=07190204 vs 07110204.
-Do not interpret agreement as DDR readiness. Next trace 89dc after
-8bd8, then its PHY setup and DFI/training calls. Temporary global
-clock state still needs to be integrated before any target writes.
+DFITMG0=07190204 vs 07110204。
+不要将匹配理解为 DDR 就绪。下一步追踪 8bd8 之后的 89dc，再跟进 PHY 设置及 DFI/训练调用。目标板写入前仍需集成临时全局时钟状态。

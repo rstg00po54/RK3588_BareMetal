@@ -1,111 +1,53 @@
-# DDR v1.18 second training operation and first geometry detection
+# DDR v1.18 第二训练操作与首次几何检测
 
-Scope: LPDDR4X type 8, 528 MHz, first cold probe, not the complete
-89dc or main initialization. No target MMIO or DRAM access.
+范围：LPDDR4X type 8、528 MHz、首次冷探测，不是完整 89dc 或主初始化。无目标 MMIO 或 DRAM 访问。
 
-## Second training operation
+## 第二训练操作
 
-Main 9f28..9f3c writes MR14 rank mask 3 using B+50c low halfword;
-9f40..9f6c invokes 41b8 with operation mask 8 instead of 0x10.
-Arguments: H,ch,0,R,0,0,8,1, stack argument ff.
-Correction verified from actual instruction words: in 9f8c..9fbc,
-CCMP executes only when the preceding CMP is NE. Type7 accepts
-MR14=4d; type8 accepts MR14=5d. Matches branch to 9f28; mismatches
-for these types branch to failure (w26=-1).
-The full main state machine still needs reconstruction.
+主流程 9f28..9f3c 使用 B+50c 低半字写 MR14 Rank 掩码 3；9f40..9f6c 以操作掩码 8 而非 0x10 调用 41b8。参数 H,ch,0,R,0,0,8,1，栈参数 ff。
+实际指令字确认修正：9f8c..9fbc 中 CCMP 仅在前一 CMP 为 NE 时执行。type7 接受 MR14=4d，type8 接受 MR14=5d。匹配跳至 9f28；这些类型不匹配跳失败（w26=-1）。完整主状态机仍需重建。
 
-For 528, PHY+b8 high two bits zero, the operation enters 4dc0:
-- PHY+4 set bit26, PHY+14 clear low six bits, PHY+160 clear bit1.
-- 462c..4654 sets five pattern registers +98,+9c,+a0,+a4,+a8.
-  Values 00ff55aa, ff00aa55, 00ff55aa, ff00aa55, 00005aa5.
-- PHY+a24 set bit6; clear bits14/15 then select rank using
-  4000<<rank_index (or c000 for rank mask 3); set bit0.
-- 4dec waits bit1; original infinite wait; new driver must bound.
-- 4e00,4e0c,4e18 clear bit0, bits14/15, bit6 separately.
-- 4e20..4e84 reads 10 training words at PHY+1f0+12*i
-  for i=0..8, and PHY+254 for i=9. Reads PHY+b4 low11
-  bits; halves this value if PHY+b0 bit0 is zero.
-- 4e88..4f54 computes per-word fine/coarse delay, duplicates
-  fields into paired output banks. For each packed 10-bit low
-  and high sample, period L=as above; a=sample+floor(L/2),
-  q=a/L, r=a%L. Fine pair = low_r | (high_r<<16).
-  Write raw words to +8b0+4*i and +910+4*i, fine words to
-  +880+4*i and +8e0+4*i. Coarse quotients are placed in
-  3-bit slots in +dd0/+dd8 (low) and +dd4/+ddc (high).
-  Original does not explicitly guard period=0 or quotient>7;
-  any new implementation should reject these cases.
-- 4f5c calls 16c0, clears PHY+10 bit9, sets PHY+14 low bits
-  to 2f, clears PHY+4 bit26; clears all temporary output
-  registers just listed and +dd0/dd4/dd8/ddc; calls 16c0 again.
-  Do not conclude the computed delays are permanent settings.
-- 4fc4..4fdc reads PHY+e8 low16 and +ec low2; nonzero => failure,
-  zero => restores 3114/3154 and PHY state, returns success.
+528 时 PHY+b8 高两位为零，操作进入 4dc0：
+- PHY+4 置 bit26，PHY+14 清低六位，PHY+160 清 bit1。
+- 462c..4654 配置五个模式寄存器 +98,+9c,+a0,+a4,+a8，值 00ff55aa, ff00aa55, 00ff55aa, ff00aa55, 00005aa5。
+- PHY+a24 置 bit6；清 bits14/15 再通过 4000<<rank_index（Rank 掩码 3 时 c000）选择 Rank，置 bit0。
+- 4dec 等待 bit1；原厂无限等待，新驱动需限制。
+- 4e00,4e0c,4e18 分别清 bit0、bits14/15、bit6。
+- 4e20..4e84 读取十个训练字，i=0..8 时 PHY+1f0+12*i，i=9 时 PHY+254。读取 PHY+b4 低 11 位；PHY+b0 bit0 为零则减半。
+- 4e88..4f54 计算每字粗细延时，复制字段至成对输出 Bank。每个打包的 10 位低/高样本，周期 L 如上；a=sample+floor(L/2)，q=a/L，r=a%L。细延时对 = low_r | (high_r<<16)。原始字写 +8b0+4*i 和 +910+4*i，细延时字写 +880+4*i 和 +8e0+4*i。粗延时商放入 +dd0/+dd8（低）及 +dd4/+ddc（高）的 3 位槽。原厂未显式保护周期=0 或商>7；新实现应拒绝。
+- 4f5c 调用 16c0，清 PHY+10 bit9，设 PHY+14 低位为 2f，清 PHY+4 bit26；清上述所有临时输出寄存器及 +dd0/dd4/dd8/ddc，再调用 16c0。不要认为所计算延时是永久配置。
+- 4fc4..4fdc 读取 PHY+e8 低16位及 +ec 低2位；非零失败，零则恢复 3114/3154 与 PHY 状态，返回成功。
 
-## Actual local restricted interpreter results
+## 实际本地受限解释器结果
 
-/tmp/emu_second.py derived from the prior saved /tmp/emu_train.py.
-First scan ran with scripted MR12 pass window 8..14, then second
-operation mask8. Scripted a24 bit1 when bit0 set, b4=100,
-raw training sample 01000080 at each of ten locations,
-status e8/ec zero (success) or e8=1 (failure).
-As before, 16c0 update and UART output are stubbed.
-Success: returned 0, total 3688 steps, second phase 240 accesses.
-Failure: returned ffffffff, total 3651 steps, 229 accesses.
-Both retain synthetic first-phase DFITMG0=07110204.
-Example period 256, raw 01000080 -> fine 00800000, both coarse 1.
-The failure case is a status injection, not measured PHY failure.
-Training code section hashes checked against repository:
-41b8..49d0 21ceff52, 49d0..50bc 3a25f3f8.
-This extension is not yet integrated into full-blob interpreter.
+/tmp/emu_second.py 衍生自保存的 /tmp/emu_train.py。首扫使用脚本化 MR12 通过窗口 8..14，再执行第二操作掩码 8。bit0 置位时脚本设置 a24 bit1，b4=100，十个位置原始训练样本 01000080，状态 e8/ec 为零（成功）或 e8=1（失败）。同前，16c0 更新和 UART 输出用替身。
+成功：返回 0，总 3688 步，第二阶段 240 次访问。失败：返回 ffffffff，总 3651 步，229 次访问。均保留合成首阶段 DFITMG0=07110204。例：周期 256、原始 01000080 -> fine 00800000，两个 coarse 均为 1。失败为注入状态，非实测 PHY 故障。
+训练代码段哈希与仓库核对：
+41b8..49d0 21ceff52, 49d0..50bc 3a25f3f8。
+该扩展尚未集成完整二进制解释器。
 
-## First geometry decode (main a06c onward)
+## 首次几何解码（主流程 a06c 起）
 
-Verified local copied words against original repository bytes:
-a06c..a380 FNV-1a32 a29c56c0; a6d0..a850 8c29817c.
-For each active channel, after training:
-a030..a068 chooses compare MR list [12,5,14], type from R+1b4,
-sets G+0c=1, calls MRR rank selector 1, MR8.
-For type7/8 a080..a0f4:
+本地复制字与原厂仓库字节核对：
+a06c..a380 FNV-1a32 a29c56c0; a6d0..a850 8c29817c。
+每个活动通道训练后，a030..a068 选择 MR 比较列表 [12,5,14]，类型来自 R+1b4，设置 G+0c=1，以 Rank 选择器 1 调用 MRR MR8。
+type7/8 a080..a0f4：
   G+08=3; G+04=10; G+10=1
   row0=14+ceil(((MR8>>2)&15)/2)
   if MR8[7:6]==1: G+10=0; row0++
   G+18=row0; G+14=MR8.bit2 (a0e0/a6f8)
-Then save C+180 and write zero. For freq<=799:
-a120..a178 reads MR12/MR5/MR14 from rank masks 1 and 2,
-compares each low byte. Any mismatch -> a734 sets G+1c and
-G+2c zero and treats rank1 as absent. If all match, read rank
-mask2 MR8 at a18c. G+1c same row formula, add 1 when width
-code is 1; if width category differs between ranks, reads rank
-mask2 MR0 and accepts mismatch only if bit1 set (a1f0/a81c);
-otherwise takes error/retry branch. G+10=0 if either rank's
-width code is 1. a79c..a7dc updates rank count, saves second
-row, copies first row to G+28, restores C+180.
-Actual rank count and density depend on board MR results, which
-we do NOT yet have. Matching MR bytes alone may be an alias.
-Raw field names preserved where TRM meaning uncertain.
+再保存 C+180 并写零。freq<=799 时 a120..a178 从 Rank 掩码 1、2 读取 MR12/MR5/MR14 比较低字节。任何不匹配 -> a734 将 G+1c、G+2c 设零，视 Rank1 不存在。全部匹配则在 a18c 读 Rank 掩码 2 MR8。G+1c 同一行公式，位宽代码为 1 加 1；若两 Rank 位宽类别不同，读 Rank 掩码 2 MR0，仅 bit1 置位时接受差异（a1f0/a81c），否则进入错误/重试分支。任一 Rank 位宽代码为 1 则 G+10=0。a79c..a7dc 更新 Rank 数、保存第二行、将首行复制到 G+28、恢复 C+180。
+实际 Rank 数及密度依赖板卡 MR 结果，当时尚无数据。MR 字节匹配本身可能别名。TRM 含义不明确时保留原始字段名。
 
-For example MR8=10 gives row0=16, width category 1 (G+10),
-G+14=0, col=10 and bank bits=3. With a single 16-bit channel
-rank and conventional geometry this corresponds to 1 GiB;
-four such channels would match earlier vendor 4GB log. This
-is only an example MR8, NOT an observed value from this board.
+例如 MR8=10 得 row0=16、位宽类别 1（G+10）、G+14=0、col=10、Bank 位数=3。按常规几何，单 16 位通道 Rank 对应 1 GiB；四个这样的通道符合此前原厂 4GB 日志。这只是 MR8 示例，并非该板卡实测值。
 
-## C reference and host test
+## C 参考及主机测试
 
-boot/ddr_cold/lp4x_geometry.c implements only the decoded low-
-frequency raw geometry formula, not the register probing,
-retry, address map or capacity detection. Uses successful
-MRR values as inputs. Fresh structure starts zero, unlike the
-full vendor structure which retains unrelated earlier fields.
-Return -2 on width mismatch without MR0.bit1, no output mutation.
-No validity filtering of reserved MR8 encodings, deliberately
-tests raw arithmetic only.
-Actual host test:
+boot/ddr_cold/lp4x_geometry.c 仅实现已解码的低频原始几何公式，不包含寄存器探测、重试、映射或容量检测。以成功 MRR 值为输入。新结构从零开始，与保留其他早期字段的完整原厂结构不同。位宽不匹配且 MR0.bit1 未置位返回 -2，不修改输出。未过滤保留 MR8 编码，有意仅测试原始运算。
+实际主机测试：
   cc -std=c11 -Wall -Wextra -Werror -O2 \
     boot/ddr_cold/test_lp4x_geometry.c -o /tmp/test-lp4x-geometry
   /tmp/test-lp4x-geometry
   LPDDR4X geometry: 65536 MR8 pairs, width consistency and rank candidate tests PASS
 
-Next: follow a230 onward to final parameter regeneration and
-address map; integrate guarded cold stages and collect actual
-DFI, MR and PHY status. No board operations requested this turn.
+下一步：跟进 a230 之后的最终参数再生成及地址映射；集成受保护冷启动阶段并收集实际 DFI、MR、PHY 状态。本轮无需板卡操作。

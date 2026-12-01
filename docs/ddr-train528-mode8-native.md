@@ -1,49 +1,19 @@
-# Independent native first-probe mode8 training
+# 独立原生首次探测 mode8 训练
 
-Implemented cold_train528_mode8 in boot/ddr_cold/train528_mode8.c.
-Scope is original v1.18 41b8 operation mask8, type8, 528 MHz,
-FSP0, rank index0, first probe. Not the full main training schedule.
-No physical MMIO backend, no new firmware, no board action.
+在 boot/ddr_cold/train528_mode8.c 实现 cold_train528_mode8。范围为原厂 v1.18 41b8 操作掩码 8、type8、528 MHz、FSP0、Rank 索引 0、首次探测；不是完整主训练调度。无实机 MMIO 后端、新固件或板卡操作。
 
-Reviewed 44f8..468c and 4dc0..5044 using actual AArch64 disassembly
-in local /tmp/train.o and /tmp/traintail.o. The tenth raw sample
-is PHY+254, not +25c or +264; previous nine use +1f0+12*j.
-The earlier interpreter mock supplied 01000080 only at those nine
-addresses; the tenth sample was zero. This is reflected in fixtures.
+使用本地 /tmp/train.o 和 /tmp/traintail.o 的实际 AArch64 反汇编复核 44f8..468c、4dc0..5044。第十个原始样本为 PHY+254，而非 +25c 或 +264；前九个使用 +1f0+12*j。此前解释器模拟仅在九个地址提供 01000080，第十个为零；夹具反映此事实。
 
-Native implementation includes preparation, pattern writes, bounded
-a24.bit1 wait, ten raw sample reads, measured period selection,
-coarse/fine field programming, three 16c0 pulses on success, cleanup,
-e8/ec status checks, controller restoration. Explicitly refuses
-period zero or coarse quotient >7 before writing delay banks.
-Only assigns diagnostic result on success; failures can leave
-partial state. No automatic retry or DRAM access. Existing MR14
-and training ordering must be verified in the integration layer.
+原生实现包含准备、模式写入、有界 a24.bit1 等待、十次原始样本读取、实测周期选择、粗细延时字段配置、成功时三个 16c0 脉冲、清理、e8/ec 状态检查及控制器恢复。写延时 Bank 前明确拒绝周期为零或粗延时商 >7。仅成功时赋诊断结果；失败可能留部分状态。无自动重试或 DRAM 访问。现有 MR14 及训练顺序需在集成层验证。
 
-## Actual host validation
+## 实际主机验证
 
-Native C tests compiled and ran in /tmp/rk-regression:
-800 successful vectors (four channels, 100 periods, both b0.bit0
-values), five injected failures (request timeout, e8, ec, zero
-period, coarse overflow), invalid channel argument.
-Two earlier original-instruction traces, second-match.txt and
-second-fail.txt, compared with native reads/writes. 240 success
-and 229 failure records match byte-for-byte after excluding only
-the known 16c0 pulse sequences (12 success, 8 failure accesses).
-The prior interpreter stubbed 16c0. This comparison is not an
-independent model of physical hardware state. Fixture script
-checks hashes and exact pulse sequence/count.
+原生 C 测试在 /tmp/rk-regression 编译运行：800 个成功向量（四通道、100 周期、两种 b0.bit0 值），五项故障注入（请求超时、e8、ec、零周期、粗延时溢出），无效通道参数。
+将早期原厂指令轨迹 second-match.txt、second-fail.txt 与原生读写比较。排除已知 16c0 脉冲序列（成功 12 次、失败 8 次访问）后，240 条成功和 229 条失败记录逐字节匹配。此前解释器对 16c0 使用替身。比较并非独立实机状态模型；夹具脚本检查哈希及准确脉冲顺序/数量。
 
 make -f boot/ddr-cold-host.mk clean test
-actually executed in the reconstructed local source tree.
-All nine native test executables and all saved-trace fixtures passed.
-No hardware success implied.
+在重建的本地源码树实际执行。九个原生测试程序及保存轨迹夹具全通过。并不意味着硬件成功。
 
-## Remaining integration
+## 剩余集成
 
-Complete first cold 89dc reset/clock/address-map sequence, all
-active channels and DFI ordering, MR14 and rank-probe state
-machine, second-pass geometry-dependent configuration, final
-training, mapping and actual DRAM validation. Both native training
-functions now exist but must not be executed on the board in
-isolation. Previous partial-prefix state unchanged.
+完成第一次冷启动 89dc 复位/时钟/地址映射序列、活动全通道和 DFI 顺序、MR14 与 Rank 探测状态机、第二轮几何相关配置、最终训练、映射和实际 DRAM 验证。两个原生训练函数已存在，但不可在板卡独立执行。此前部分前缀状态不变。

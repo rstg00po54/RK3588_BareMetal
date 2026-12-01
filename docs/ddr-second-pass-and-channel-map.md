@@ -1,109 +1,72 @@
-# RK3588 DDR v1.18: second pass, post-training GRF and four-channel mapping
+# RK3588 DDR v1.18：第二轮、训练后 GRF 与四通道映射
 
-Input: original rkbin DDR image SHA1 8d5e55ebf63d94618b448b79757b1f07733fd076.
-Offsets are binary offsets. All experiments this round are host-only.
+输入：原始 rkbin DDR 镜像 SHA1 8d5e55ebf63d94618b448b79757b1f07733fd076。偏移均为二进制偏移。本轮实验仅在主机进行。
 
-## Second initialization pass
+## 第二轮初始化
 
-a85c checks type9; LPDDR4X follows a864..a8c0:
-- a878 calls 2060(type); a87c loads first word of returned block.
-- a88c masks frequency to 12 bits. LPDDR4X block 11658 begins
-  38 07 21 00, so unpatched second-pass frequency is 1848.
-- a89c calls 6dc4(R,P,T,freq,type,1). The last argument is 1
-  rather than first-pass 0, preserving the probed geometry.
-- a8b8 calls 89dc(H,R,1). This is a second initialization pass,
-  not merely a PLL change. Failure returns into the retry path.
-The independent implementation is intentionally targeting fixed
-528 MHz; that is a design choice, not the unpatched vendor default.
+a85c 检查 type9；LPDDR4X 走 a864..a8c0：
+- a878 调用 2060(type)；a87c 加载返回块首字。
+- a88c 将频率掩码至 12 位。LPDDR4X 块 11658 起始为 38 07 21 00，因此未修改的第二轮频率为 1848。
+- a89c 调用 6dc4(R,P,T,freq,type,1)。末参数为 1 而非首轮 0，保留已探测几何。
+- a8b8 调用 89dc(H,R,1)。这是第二轮初始化，不仅是 PLL 切换。失败返回重试路径。
+独立实现有意针对固定 528 MHz；这是设计选择，不是未修改原厂默认值。
 
-Actual local experiment /tmp/emu_regen.py: continued the previous
-scripted first/second training run, injected hypothetical rank0 MR8
-0x10, no second rank, equal geometry in all four channels. This is
-NOT data obtained from the board. Called 6dc4 with 528,8,1.
-It returned zero after 570 additional interpreted steps (total 4258).
-R retained rank count 1, column 10, bank bits 3, row 16, width
-category 1, second row 0. For comparison called 5e38 mode0 alone,
-returned after another 497 steps (total 4755).
-This final call was deliberately NOT the real mode1 89dc path.
-P and T still gave TMG14=001600cd and RFSHSET1TMG1=000000c9.
-Thus this synthetic second parameter generation is insufficient to
-explain the remaining post-init differences (00160098 and 0000004a).
-Do not claim the second initialization is fully emulated.
+实际本地实验 /tmp/emu_regen.py：继续之前脚本化第一/第二训练，注入假设 Rank0 MR8 0x10、无第二 Rank、四通道等几何。这并非板卡数据。以 528,8,1 调用 6dc4，额外解释 570 步后返回零（共 4258）。R 保留 Rank 数 1、列 10、Bank 位数 3、行 16、位宽类别 1、第二行 0。为比较单独调用 5e38 mode0，再经 497 步返回（共 4755）。该最终调用特意不是实际 mode1 89dc 路径。
+P 和 T 仍给出 TMG14=001600cd、RFSHSET1TMG1=000000c9。因此此合成第二轮参数生成不足以解释剩余初始化后差异（00160098 和 0000004a）。不能宣称第二轮已完全模拟。
 
-## 0xccb4 / 0xcd78: training-related state save and restore
+## 0xccb4 / 0xcd78：训练相关状态保存和恢复
 
-For each channel:
-C=F7010000+ch*1000000, G=FD59C000 for ch<2 or FD59D000 otherwise,
-k=0x30*(ch&1), j=4*(0x4c+(ch&1)).
-At ccb4:
+每通道：
+C=F7010000+ch*1000000, G=FD59C000（ch<2）或 FD59D000，
+k=0x30*(ch&1), j=4*(0x4c+(ch&1))。
+ccb4：
 - R+238+ch*20 = C[180]; C[180] &= fffbfd00.
-- Poll C[14]&7 == 1. Vendor has no finite timeout.
-- Save G[k+18]&ffff, G[k+4]&1f, G[k+24]&2fff, G[j]&4000
-  into R+244,240,248,24c respectively, all with ch*20.
+- 轮询 C[14]&7 == 1。原厂无有限超时。
+- 保存 G[k+18]&ffff、G[k+4]&1f、G[k+24]&2fff、G[j]&4000 到 R+244,240,248,24c，各加 ch*20。
 - G[k+4]=001f0000; G[k+24]=2fff0fff; G[j]=40000000.
-At cd78:
-- call b98c(H,ch,R), store result in H+244+ch*20.
+cd78：
+- 调用 b98c(H,ch,R)，结果存 H+244+ch*20。
 - G[k+18]=ffff0000|result.
 - G[k+4]=001f0000|H[240+ch*20].
 - G[k+24]=2fff0000|H[248+ch*20].
 - G[j]=40000000|H[24c+ch*20].
 - C[180]=H[238+ch*20].
-Note the actual base register used in ccb4 is x2 (R argument),
-whereas cd78 computes H+channel*20. In main the pointer roles
-and copying of saved fields must be checked before combining these
-fragments. No physical save/restore implementation added this round.
+注意 ccb4 实际基址寄存器为 x2（R 参数），而 cd78 计算 H+channel*20。组合片段前须检查主流程指针角色及保存字段复制。本轮未添加实机保存/恢复实现。
 
-## 0xb98c LPDDR4/4X post-training calculation
+## 0xb98c LPDDR4/4X 训练后计算
 
-Uses active timing bank index from C[8]&3, bank stride 0x100000.
-Read TMG2 at B+8+bank offset and DFITMG0 at B+580+bank offset.
-Let a=TMG2[22:16], b=TMG2[30:24], c=DFITMG0[21:16].
-For tested valid range a>=7, b>=2:
+从 C[8]&3 获取活动时序 Bank，步长 0x100000。读取 B+8+Bank 偏移的 TMG2 与 B+580+Bank 偏移的 DFITMG0。
+令 a=TMG2[22:16], b=TMG2[30:24], c=DFITMG0[21:16]。
+已测有效范围 a>=7, b>=2：
   q = floor(b/2)
   v = floor(c/2)
   u = min(v,floor((b-2)/2))
   extra = max(0,3-q,3-u)
   result = max(0,extra+v-floor((a-7)/2)-4)
-This is derived from b98c..bad4, not inferred from a trained snapshot.
-Examples: TMG2=060a1817, DFITMG0=07190204 -> 8;
-same TMG2 and DFITMG0=07110204 -> 4.
-The latter is a prediction for the observed timing words, NOT an
-observed GRF value from this board.
+由 b98c..bad4 推导，非从训练后快照反推。
+例：TMG2=060a1817, DFITMG0=07190204 -> 8；相同 TMG2、DFITMG0=07110204 -> 4。后者是对观测时序字的预测，不是该板卡实际 GRF 值。
 
-Local /tmp/test_mapemu.py reused the restricted disassembly interpreter
-to execute actual b98c for 25*22*32=17600 input combinations
-(a=7..31,b=2..23,c=0..31). Compared every result with the new native
-C implementation, output byte-for-byte identical (cmp PASS).
-Files boot/ddr_cold/posttrain.c and test_posttrain.c.
-Build:
+本地 /tmp/test_mapemu.py 复用受限反汇编解释器执行实际 b98c，25*22*32=17600 组输入（a=7..31,b=2..23,c=0..31）。每项与新原生 C 实现比较，逐字节一致（cmp PASS）。文件 boot/ddr_cold/posttrain.c 和 test_posttrain.c。
+构建：
   cc -std=c11 -Wall -Wextra -Werror -O2 boot/ddr_cold/posttrain.c \
     boot/ddr_cold/test_posttrain.c -o /tmp/posttrain-test
   /tmp/posttrain-test > /tmp/posttrain-values.txt
-The test executable prints the 17600 values for differential comparison;
-the original-instruction comparison harness is local, not yet bundled.
-It also asserts the two examples and invalid argument handling.
+测试程序输出 17600 个值供差分比较；原厂指令比较框架在本地，尚未纳入仓库。还断言两个示例及无效参数处理。
 
-## 0xbb34: channel mapping
+## 0xbb34：通道映射
 
-Actual LPDDR4X caller b4f8 -> b6f8 -> b504..b51c:
-header at 115d0; selected block index byte+a=13 -> 11604.
-For type!=9, map-table index byte+22=0x3c -> 116c0.
-Selected block byte+a=2 -> w3=2.
-Table first seven u32 words:
-  0,0,800,1000,2000,0,400000 (hex).
-Call bb34(H,R,table,2). H[98]=FD586000, H[a0]=FD587000.
-bb60..bba0 checks active channels, compares G[18], G[1c], G[38]
-against channel0. G[38] is controller address map table index
-set by 89dc, not rank count. Mismatch forces fallback branch;
-that fallback is not yet covered.
+实际 LPDDR4X 调用者 b4f8 -> b6f8 -> b504..b51c：
+header 115d0；选中块索引 byte+a=13 -> 11604。
+type!=9 时 map-table 索引 byte+22=0x3c -> 116c0。
+选中块 byte+a=2 -> w3=2。
+表首七个 u32 字：
+  0,0,800,1000,2000,0,400000（十六进制）。
+调用 bb34(H,R,table,2)。H[98]=FD586000, H[a0]=FD587000。
+bb60..bba0 检查活动通道，将 G[18]、G[1c]、G[38] 与 CH0 比较。G[38] 是 89dc 设置的控制器地址映射表索引，而非 Rank 数。不匹配进入回退分支，尚未覆盖。
 
-Actual local interpretation of bb34 with four active channels,
-equal row0=16, row1=0, synthetic G[38]=0:
-184 steps; function returned zero. Second hypothetical case
-row0=row1=16 and G[38]=4: 192 steps; return zero.
-Both used exact original header table, not zero-filled map input.
+本地实际解释 bb34，四个活动通道、相同 row0=16、row1=0、合成 G[38]=0：184 步，返回零。第二假设场景 row0=row1=16、G[38]=4：192 步，返回零。均使用精确原厂 header 表，而非零填充映射输入。
 
-Predicted writes in these two cases:
+两种场景预测写入：
 FD586300   00002021 / 00002421
 FD586304   00000a00 / 00000a00
 FD586308   00001400 / 00001400
@@ -112,23 +75,13 @@ FD586310   00000000 / 00000000
 FD586314   00000020 / 00000020
 FD586318   00000040 / 00000040
 FD58631c   00000000 / 00401000
-Then mirrors into FD587240..25c and writes FD59E010=01f00000,
-FD59800C=001f0000. UART print helper stubbed.
-These are hypothetical equal-geometry paths, not the final board
-mapping. Need actual MR8 and actual resulting G[38], plus decode
-of fallback/asymmetric branch and capacity boundaries. Do not
-replay these values on hardware.
+再镜像至 FD587240..25c，写 FD59E010=01f00000、FD59800C=001f0000。UART 打印辅助函数用替身。这些是假设等几何路径，不是板卡最终映射。需实际 MR8、实际 G[38]，解码回退/不对称分支和容量边界。不要在硬件重放。
 
-Original instruction block checksums from repository:
+仓库原厂指令块校验：
 b98c..baec FNV d6f473b4; bb34..bcf0 FNV d0acea44;
 ccb4..ce24 FNV ee0b8c36.
-The local assembler files contain manually transferred code slices,
-and the full-blob interpreter remains integration-untested.
+本地汇编文件包含手工转移代码片段，完整二进制解释器仍未集成测试。
 
-## Remaining work
+## 剩余工作
 
-Second-pass 89dc mode1 (including post-probe P/T modifications and
-the remaining two timing differences), precise mapping index
-selection, additional training after the second pass, full first
-cold sequence integration in C, actual DFI/MR/PHY responses, memory
-test. No firmware update and no new physical board writes.
+第二轮 89dc mode1（含探测后 P/T 修改与剩余两个时序差异）、精确映射索引选择、第二轮后的额外训练、完整首次冷启动 C 集成、实际 DFI/MR/PHY 响应及内存测试。无固件更新或新板卡写入。

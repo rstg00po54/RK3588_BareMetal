@@ -1,47 +1,14 @@
-# Native first LPDDR4X 528 MHz training scan
+# 原生首次 LPDDR4X 528 MHz 训练扫描
 
-Implemented cold_train528_ca in boot/ddr_cold/train528.c, for the
-first 41b8 operation mask 0x10, type8, 528 MHz, FSP0, rank selector 1.
-See ddr-training-41b8-first-scan.md for original offsets.
-No board or Monitor changes; callbacks are mock IO only.
+在 boot/ddr_cold/train528.c 实现 cold_train528_ca，对应首次 41b8 操作掩码 0x10、type8、528 MHz、FSP0、Rank 选择器 1。原厂偏移见 ddr-training-41b8-first-scan.md。无板卡或 Monitor 修改；回调仅模拟 IO。
 
-The driver performs 3114 preparation, delay scan, controller
-commits, actual MRR primitive calls through injected IO, selection,
-final DFI timing programming and 3154 restoration. It also
-implements the 16c0 PHY+50 bit19 pulse, with 1 us delay.
-Intentional departures: bounded polling, reject selected gaps in
-passing mask, re-read MR12 at the chosen setting, return -3 for
-no passing samples and -4 for failed selection/recheck.
-Output result is assigned only after success. A failure can leave
-partial state, even for an invalid observed base value. Never retry
-or advance to memory accesses; require cold restart. Poll bounds
-cannot prevent a hung physical MMIO bus transaction.
+驱动执行 3114 准备、延时扫描、控制器提交、通过注入 IO 实际调用 MRR 原语、选择、最终 DFI 时序配置和 3154 恢复。还实现 16c0 PHY+50 bit19 脉冲及 1 us 延时。
+有意差异：有界轮询，拒绝选中通过掩码中的空隙，在选定设置重新读取 MR12，无通过样本返回 -3，选择/复检失败返回 -4。仅成功后赋输出结果。即使观测基值无效，失败也可能留部分状态。不要重试或进入内存访问；需要冷重启。轮询限制无法防止物理 MMIO 总线事务挂起。
 
-Native tests: four channel address strides, two initial base
-parities, all 512 masks each, 4096 total. 2112 successes and
-1984 correctly rejected windows. Five injected failures:
-commit ack, MR busy, command trigger, data valid, final recheck.
-All passed. The initial compile warning in the test (misleading
-indentation) was fixed; clean build with -Wall -Wextra -Werror.
+原生测试：四通道地址步长、两种初始基值奇偶性、各 512 掩码，共 4096。2112 成功，1984 正确拒绝窗口。五项故障注入：提交确认、MR busy、命令触发、数据有效、最终复检。全部通过。测试初次编译警告（误导性缩进）已修正，-Wall -Wextra -Werror 干净构建。
 
-Compared native CH0 access traces against saved actual restricted
-instruction runs (/tmp/train-{match,window,all,single,none}.txt).
-Four success cases have 188 comparable operations each; all-fail
-has 169. All 921 match byte-for-byte after excluding the intentional
-10 additional final MR12 verification accesses and four 16c0
-pulse accesses from each successful native trace. The original
-interpreter stubbed 16c0; pulse itself was separately decoded and
-is explicitly asserted by the fixture. The trace fixture script
-test_train528_vectors.py stores hashes of original traces, not
-a live re-execution of the vendor binary.
+原生 CH0 访问轨迹与保存的实际受限指令运行（/tmp/train-{match,window,all,single,none}.txt）比较。四个成功用例各 188 个可比较操作，全失败为 169。排除每个成功原生轨迹刻意新增的 10 次最终 MR12 验证访问及四次 16c0 脉冲访问后，全部 921 条逐字节匹配。原厂解释器对 16c0 使用替身；脉冲本身已独立解码并由夹具显式断言。test_train528_vectors.py 保存原厂轨迹哈希，不实时重跑原厂二进制。
 
-Rebuilt the local reconstructed source tree with
-make -f boot/ddr-cold-host.mk clean test; all eight native programs
-passed. Then added and executed the saved-trace fixture, which also
-passed. This is host regression, not a hardware training test.
+用 make -f boot/ddr-cold-host.mk clean test 重建本地源码树，八个原生程序全通过。随后新增并执行保存轨迹夹具，也通过。这是主机回归，不是硬件训练测试。
 
-Remaining: independent native operation-mask-8 training, complete
-clock/reset/address-map sequencing, geometry-driven second pass,
-physical MMIO integration, real DFI and training responses, and
-memory tests. The current board must not run these fragments in
-isolation. No user board action required.
+剩余：独立原生操作掩码 8 训练、完整时钟/复位/映射序列、几何驱动第二轮、实机 MMIO 集成、真实 DFI 和训练响应、内存测试。当前板卡不能独立运行片段。无需用户板卡操作。
