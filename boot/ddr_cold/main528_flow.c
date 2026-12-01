@@ -32,7 +32,9 @@ int main528_flow(const struct main528_platform *p,unsigned polls,struct main528_
     TRY(post528_50bc_reference(i,geo,polls));
     ST(MAIN528_WALK,4);TRY(post528_walk_reference(&p->memory,&r->walk));
     for(unsigned ch=0;ch<4;ch++){
-        ST(MAIN528_LATE,ch);TRY(post528_late_channel(i,ch,polls,&r->late));r->late_mask|=1U<<ch;
+        ST(MAIN528_LATE,ch);
+        TRY(p->retain_zero_scores?post528_late_channel_retain(i,ch,polls,&r->late):post528_late_channel(i,ch,polls,&r->late));
+        r->late_mask|=1U<<ch;
     }
     ST(MAIN528_FINAL,4);TRY(post528_finalize_reference(i,&r->probe,&r->second,r->late_mask,p->publish,p->ctx,p->tags,p->param,&r->final));
     r->stage=MAIN528_DONE;r->ch=4;r->rc=0;return 0;
