@@ -1,47 +1,44 @@
-# Second-pass hardware readback and post-second checkpoint
+# 第二阶段实机回读与后续检查点
 
-Board log 20261130-020302: second rc=0, stage=17, channel=4.
-All channels MSTR=01080002, STAT=1, MAP0=0000003f,
-MAP1C=1f1f0707, DFISTAT=1, PHY4=489606c0,
-PHY+0xb4=5dfc0200 / 5dfc01fd / 5dfc01fb / 5dfc01f8.
-Previous readback check required MAP0=3f3f3f3f, thus all
-four channels rejected. Corrected fixed-board expectation to the
-exact measured 0000003f; no change to MMIO write sequence.
-Upper bits not retained; field definition not independently verified.
-Readback alone does not establish usable DRAM.
+板卡日志 20261130-020302：second rc=0, stage=17, channel=4。
+所有通道 MSTR=01080002、STAT=1、MAP0=0000003f、
+MAP1C=1f1f0707、DFISTAT=1、PHY4=489606c0，
+PHY+0xb4=5dfc0200 / 5dfc01fd / 5dfc01fb / 5dfc01f8。
+此前回读检查要求 MAP0=3f3f3f3f，因此四通道均被拒绝。
+已将固定板卡的预期值修正为实际测得的 0000003f；
+未改变 MMIO 写入顺序。高位未保留，字段定义尚未独立验证。
+回读本身不足以证明 DRAM 可用。
 
-New diagnostic calls original first-probe CA and mode8 C helpers
-separately after second pass, on each channel. After CA and after
-mode8, verify MRR rank1: MR8=12, MR12=5c, MR14=5c.
-MR14 is the programmed value, not previously measured in this
-stage; MR5 logged but not gated. Failure stops without further work.
-Vendor a9d0..aa04 calls 41b8 with w6=18 (combined mask);
-this checkpoint is intentionally not an exact implementation of
-that combined path, nor of later training modes. No system map or
-DRAM address accesses.
+新诊断在第二阶段后，对每个通道分别调用首次探测使用的 CA 和 mode8 C 辅助函数。
+CA 后及 mode8 后验证 MRR rank1：MR8=12、MR12=5c、MR14=5c。
+MR14 为已编程值，此前未在此阶段测量；MR5 仅记录，不作为准入条件。
+失败时停止，不再执行后续工作。
+原厂 a9d0..aa04 以 w6=18（组合掩码）调用 41b8；
+此检查点有意不精确实现该组合路径，也不实现后续训练模式。
+不执行系统映射或 DRAM 地址访问。
 
-Default output now stage markers and summaries; optional
--DDDR528_COMPACT_TRACE restores per-transaction logs. Less UART
-output changes timing; full trace still available to diagnose a hang.
-Live code and makefile Git blob SHA:
+默认输出改为阶段标记和摘要；可选
+-DDDR528_COMPACT_TRACE 恢复逐次事务日志。
+减少 UART 输出会改变时序；仍可使用完整轨迹诊断挂起。
+实机代码和 makefile 的 Git blob SHA：
 bbecc0142d43e24254a2a797223c7ef017f96cc5
 019a840953ae11b1b74be29e9f8bd9d514024318
 
-Actual local tests using the reconstructed repository source:
-- second528 native: 776 writes, 482 reads; 40 injected stage/channel
-  failures + 4 input rejections PASS.
-- second528_plan: 1159 rejected inputs PASS.
-- extracted post-second orchestration host test: 4-channel mock
-  PASS, 64 injected failures stop PASS. Stub training and MRR;
-  not an original-instruction or silicon equivalence test.
-- AArch64 Clang/LLD locked 29668 bytes; signed summary 33076
-  bytes; signed full trace 33636 bytes. No relocations, zero BSS.
-  GNU toolchain unavailable locally. Signed main stack usage 1344
-  bytes static; not a complete dynamic stack proof.
+使用重建仓库源码进行的实际本地测试：
+- second528 原生测试：776 次写入、482 次读取；40 种注入的阶段/通道故障
+  及 4 种输入拒绝测试 PASS。
+- second528_plan：1159 种输入拒绝测试 PASS。
+- 提取的第二阶段后编排逻辑主机测试：四通道模拟 PASS，
+  64 种注入故障停止测试 PASS。训练和 MRR 使用桩函数；
+  不是原始指令或芯片等价性测试。
+- AArch64 Clang/LLD 锁定镜像 29668 字节；带特征值的摘要镜像
+  33076 字节；带特征值的完整轨迹镜像 33636 字节。
+  无重定位，BSS 为零。本地没有 GNU 工具链。
+  带特征值的 main 静态栈使用量为 1344 字节；
+  不是完整动态栈证明。
 
-Run board experiment only from a fresh cold boot via pure SRAM
-monitor, existing cold signature. See ddr528-second-live-test.md
-for commands. Expect second readback faults=0 then POST stages
-0x301 CA, 0x302 MRR, 0x303 mode8, 0x304 MRR. Final line
-POST SECOND CA/MODE8 DIAG PASS requires mask=15. This is the
-next physical evidence needed, not a full DDR initialization.
+板卡实验只能在全新冷启动后，通过纯 SRAM Monitor 和现有冷启动特征值执行。
+命令见 ddr528-second-live-test.md。预期第二阶段 readback faults=0，
+随后 POST 阶段 0x301 CA、0x302 MRR、0x303 mode8、0x304 MRR。
+最终 POST SECOND CA/MODE8 DIAG PASS 要求 mask=15。
+这是下一步需要的实机证据，而非完整 DDR 初始化。
