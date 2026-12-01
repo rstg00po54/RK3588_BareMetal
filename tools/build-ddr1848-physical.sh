@@ -4,7 +4,11 @@ set -eu
 cd "$(dirname "$0")/.."
 D=boot/ddr1848
 S="$D/core"
-O=out/ddr1848-physical
+case "${DDR_STAGE2:-v6}" in
+ v6) O=out/ddr1848-physical; STAGE2=stage2.c; extra="" ;;
+ usb) O=out/ddr1848-usb-probe; STAGE2=stage2_usb.c; extra="-DDDR_STAGE2_USB" ;;
+ *) echo "Unknown DDR_STAGE2" >&2; exit 1 ;;
+esac
 CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
 CC=${AARCH64_CC:-${CROSS_COMPILE}gcc}
 OBJCOPY=${AARCH64_OBJCOPY:-${CROSS_COMPILE}objcopy}
@@ -15,7 +19,7 @@ done
  echo "Missing tracked V36 sources in $S; check the repository checkout." >&2
  exit 1
 }
-echo "Using tracked V36 source: $S"
+echo "Using DDR core source: $S"
 grep -q "#ifndef VENDOR1848_PREFIX" "$S/probe.c"
 mkdir -p "$O"
 obj=$(mktemp -d "$O/objects.XXXXXX")
@@ -23,12 +27,12 @@ trap 'rm -rf "$obj"' EXIT
 flags='-Os -flto -std=c11 -ffreestanding -fno-pie -fno-pic -fno-builtin -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -mgeneral-regs-only -mstrict-align -ffunction-sections -fdata-sections -Wall -Wextra -Werror -DVENDOR1848_PREFIX'
 for f in "$S"/*.c "$D"/vendor1848_*.c "$D/physical/boot.c" "$D/physical/access.c"; do
  case "$f" in "$S"/vendor1848_*) continue;; esac
- "$CC" $flags -I"$S" -I"$D" -I"$D/physical" -c "$f" -o "$obj/$(basename "${f%.c}").o"
+ "$CC" $flags $extra -I"$S" -I"$D" -I"$D/physical" -c "$f" -o "$obj/$(basename "${f%.c}").o"
 done
 "$CC" -Os -std=c11 -ffreestanding -fno-builtin -fno-pie -fno-pic -mgeneral-regs-only -mstrict-align -c boot/sram_app/ddr_memops.c -o "$obj/memops.o"
 "$CC" -DDDR1848_COMPACT_VECTORS -c "$D/sram_probe/entry.S" -o "$obj/entry.o"
 # Independent fixed-address DDR payload, built with the same GNU cross compiler.
-"$CC" -Os -ffreestanding -fno-pic -fno-pie -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -mgeneral-regs-only -c "$D/physical/stage2.c" -o "$obj/stage2.o"
+"$CC" -Os -ffreestanding -fno-pic -fno-pie -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -mgeneral-regs-only -c "$D/physical/$STAGE2" -o "$obj/stage2.o"
 "$CC" -nostdlib -static -no-pie -Wl,--build-id=none,-T,"$D/physical/stage2.ld" "$obj/stage2.o" -o "$O/stage2.elf"
 "$OBJCOPY" -O binary "$O/stage2.elf" "$O/stage2.bin"
 python3 -c 'import pathlib,sys; p=pathlib.Path(sys.argv[1]); b=p.read_bytes(); b+=bytes((-len(b))%4); assert 0<len(b)<=512; p.write_bytes(b); print("STAGE2 raw bytes",len(b))' "$O/stage2.bin"
