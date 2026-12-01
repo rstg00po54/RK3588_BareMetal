@@ -1,72 +1,40 @@
-# Fixed-board physical 528 MHz candidate
+# 固定板卡 528 MHz 实机候选
 
-First integrated physical diagnostic, not a bootloader, not a validated DDR
-driver. No flash writes, security policy modifications, ATAG publication,
-or DDR code execution. Existing diagnostics remain unchanged.
+首个集成实机诊断，不是 Bootloader，不是已验证 DDR 驱动。无 Flash 写入、安全策略修改、ATAG 发布或 DDR 代码执行。现有诊断不变。
 
-Build without a reviewed cold signature is locked before the DDR MMIO
-write path. UART logging uses the existing SRAM-shell UART only, without
-configuration writes. Compile with the board's previously reviewed
-DDR528_COLD_SIGNATURE; never substitute a fabricated zero signature.
-Fresh full power cycle is still required, since register equality alone
-does not prove cold provenance. With a signature but without
-DDR528_ALLOW_TEMP_WALK, flow stops after 50bc before any temporary-window
-memory access, status 528f0002. With both enabled, first read all 64
-temporary-window words (0,8,16,24 GiB; 64 bytes/window), then run the
-original walking test and subsequent training. These are temporary
-mapping windows, not the final 4GiB physical range. Readability alone
-does not prove a safe or nonaliased mapping. Only use on isolated cold
-bare-metal test hardware, never a running OS or vendor-loaded DDR.
-No permission workaround: if the bus aborts or a register guard fails,
-stop, report, and cold reset. A stalled bus or asynchronous exception
-may prevent reporting. Synchronous probe loads/stores have dedicated
-EL3 recovery; other exceptions halt and record ESR/ELR/FAR in SRAM.
-The physical backend uses the actual CNTPCT at 24MHz, bounded polling,
-DSB after stores and the existing stage/direction/address policy.
+无已审查冷启动签名的构建在 DDR MMIO 写路径之前锁定。UART 日志仅使用现有 SRAM Shell UART，无配置写入。使用板卡此前审查过的 DDR528_COLD_SIGNATURE 编译，禁止替换伪造零签名。仍需全新完整断电，因为寄存器相等不能证明冷启动来源。有签名但无 DDR528_ALLOW_TEMP_WALK 时，流程在 50bc 后、任何临时窗口访问前停止，状态 528f0002。两者均启用时，先读取全部 64 个临时窗口字（0、8、16、24 GiB；每窗口 64 字节），再执行原厂 walking 测试及后续训练。它们是临时映射窗口，不是最终 4GiB 物理范围。可读性本身不能证明安全或无别名映射。仅在隔离冷启动裸机测试硬件使用，不得在运行 OS 或原厂已加载 DDR 上执行。
+不绕过权限：总线异常或寄存器保护失败时停止、报告、冷复位。总线挂起或异步异常可能阻止报告。同步探测加载/存储有专用 EL3 恢复；其他异常停止并在 SRAM 记录 ESR/ELR/FAR。实机后端使用实际 24MHz CNTPCT、有界轮询、写后 DSB 与现有阶段/方向/地址策略。
 
-Final map and CE24 use the verified modules. Handoff callbacks explicitly
-omit real publication; they do not write dummy data to DDR. After success,
-read-test access to the isolated 02000000..02000fff scratch and three
-write/read patterns. Destructive test; 4KiB only, not full capacity or
-proof of all-channel independence. A 4KiB pass is not full DDR validation.
+最终映射与 CE24 使用已验证模块。交接回调明确省略实际发布，不向 DDR 写虚拟数据。成功后读测独立 02000000..02000fff 暂存区，并执行三种读写模式。破坏性测试，仅 4KiB，不是全容量或全通道独立性证明。4KiB 通过并非完整 DDR 验证。
 
-Actual local builds with Clang/LLD 17:
-- default locked build linked.
-- full path including conditional walk and scratch code linked using a
-  compile-only dummy header (not a hardware signature, not uploaded).
-  Padded image 50532 bytes, 15004 bytes below the 65536 limit,
-  including 4096-byte stack. No undefined symbols or relocations.
-  .text 0x8c1c, .rodata 0x2314, .data 0x80, .bss 0x5b0.
-  Largest own stack frame 656 bytes; runtime stack high-water not measured.
-- Existing guarded host flow: both models 7692 writes, 14 gate faults,
-  address-policy negative tests PASS. Physical backend not executed
-  on target. Known 52 additional native writes remain, AFC/B4 branch
-  provenance remains open, whitelist may reject unseen real paths.
+使用 Clang/LLD 17 的实际本地构建：
+- 默认锁定版链接成功。
+- 含条件 walking 与暂存代码的完整路径，使用仅编译虚拟头文件（非硬件签名、未上传）链接。填充后镜像 50532 字节，距 65536 限制尚有 15004 字节，含 4096 字节栈。无未定义符号或重定位。
+  .text 0x8c1c, .rodata 0x2314, .data 0x80, .bss 0x5b0。
+  最大自身栈帧 656 字节；运行栈峰值未测。
+- 现有受保护主机流程：两个模型 7692 次写、14 门控故障、地址策略负面测试 PASS。实机后端未在目标运行。已知额外 52 次原生写入仍存在，AFC/B4 分支来源待查，白名单可能拒绝未知实际路径。
 
-Build on the test host with its real reviewed signature:
+在测试主机使用真实已审查签名构建：
     make -f boot/ddr528-physical.mk -j8 LIVE_CPPFLAGS='-DDDR528_COLD_SIGNATURE=\"/tmp/rk3588-ddr528-cold.h\" -DDDR528_ALLOW_TEMP_WALK'
-Use only the existing SRAM monitor RAM upload/run mechanism, never flash.
-Do not test with the dummy header used for offline linking.
+仅用现有 SRAM Monitor RAM 上传/运行机制，禁止 Flash。不得使用离线链接用虚拟头文件测试。
 
-Status codes:
-528f0000 flow and 4KiB scratch pass
-528f0002 intentional stop before temporary walk (not success)
-528f00f4 flow rejected/timeout, stage and substage printed
-528f00f5 signature mismatch
-528f00f6 no reviewed signature
-528f00f7 cold guard rejected
-528f00f8 unsafe CPU state
-528f00f9 scratch pattern mismatch
-528f00fa timer stalled
-528f00fb store abort
-528f00fc load abort
-528f00fd policy rejection
-528f00fe unexpected exception (SRAM status only)
-First hardware run should record UART from SRAM entry, last stage/address
-and return code, then power-cycle. Do not retry a partial initialization
-without a full cold reset.
+状态码：
+528f0000 流程及 4KiB 暂存通过
+528f0002 在临时 walking 前主动停止（非成功）
+528f00f4 流程拒绝/超时，打印阶段与子阶段
+528f00f5 签名不匹配
+528f00f6 无已审查签名
+528f00f7 冷启动保护拒绝
+528f00f8 不安全 CPU 状态
+528f00f9 暂存模式不匹配
+528f00fa 定时器停止
+528f00fb 写入异常
+528f00fc 读取异常
+528f00fd 策略拒绝
+528f00fe 意外异常（仅 SRAM 状态）
+首次硬件运行应记录 SRAM 入口起的 UART、最后阶段/地址及返回码，再断电。不得在未完全冷复位的情况下重试部分初始化。
 
-Git blob hashes checked against actual locally compiled source:
+Git Blob 哈希与实际本地编译源码核对：
  main528_physical.c 6c67e1425fbd915bebc8d0ea30353ceb147260bf
  main528_physical_entry.S 2f75c18d3b768eec0b6fced95e85c399c47701c4
  boot/ddr528-physical.mk 237d424010b25e99f91caa0edd0a5ca49bfe5600

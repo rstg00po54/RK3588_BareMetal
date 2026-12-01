@@ -1,32 +1,16 @@
-# PHYPOST regression: 2026-11-30 07:37 UART capture
+# PHYPOST 回归：2026-11-30 07:37 UART 采集
 
-Host-parsed 144 unique mode/pattern/address records; the pasted UART
-text contains one rotated segment, joined at the split REPEAT reads
-line. Results (reads / errors / stable wrong / variable groups):
+主机解析 144 个唯一 mode/pattern/address 记录；粘贴的 UART 文本含一段旋转片段，在 REPEAT reads 行分割处拼接。结果（读取/错误/稳定错误/可变组）：
 - baseline 5184 / 600 / 75 / 0
 - GRF=4 5184 / 368 / 46 / 0
 - GRF=4 + PHYPOST 5184 / 3192 / 399 / 0
-These are single cold boots per condition, not confidence intervals.
-All four AFC readbacks 1 -> 0x2ef, map and DSU restoration succeeded.
-At 0x020006a0 immediate expected -> first bad:
+各条件仅一次冷启动，不是置信区间。四个 AFC 回读均从 1 -> 0x2ef，映射及 DSU 恢复成功。
+0x020006a0 立即预期 -> 首次错误：
 a7c398d1 -> ffffa7c3; 583c672e -> 98d5583c;
 ffffffff -> 672affff; 00000000 -> ffff0000;
 55555555 -> 00005555; aaaaaaaa -> 5555aaaa.
-This is consistent with a 16-bit beat displacement/stale halfword,
-not proof of physical write versus read failure.
+这与 16 位传输节拍偏移/陈旧半字一致，但不能证明物理写或读故障。
 
-The original v1.18 instructions aa14..aa3c, aa78..aab0 were
-rechecked with LLVM disassembly. aa68 calls 3af4; aabc calls 6da4,
-which prepares channel/geometry arguments and tail-branches to
-10e4 (calls dac, 10070, 100b0, eb0; likely reporting, not proven
-entirely free of MMIO). Combined 41b8 mask 0x18 not reconstructed.
+使用 LLVM 反汇编重新核对原厂 v1.18 指令 aa14..aa3c、aa78..aab0。aa68 调用 3af4；aabc 调用 6da4，准备通道/几何参数并尾跳至 10e4（调用 dac、10070、100b0、eb0；可能为报告，未证明完全无 MMIO）。组合 41b8 mask 0x18 尚未重建。
 
-Do not enable full PHYPOST for normal use. The new PULSE_ONLY
-experiment retains GRF=4 and the initial PHY update pulse but makes
-no AFC or B4 writes; the write guard enforces this. Expect AFC=1
-unchanged. Compare with GRF-only and full PHYPOST observations.
-If pulse-only resembles GRF-only, AFC/latch pair is implicated;
-if it resembles regression, investigate the pulse/context first.
-No silicon conclusion from this experiment until measured.
-Fresh physical cold boot, existing signature, SRAM-only diagnostic,
-no storage writes. Full link and silicon test pending.
+正常使用不要启用完整 PHYPOST。新 PULSE_ONLY 实验保留 GRF=4 与初始 PHY 更新脉冲，不写 AFC 或 B4；写保护强制执行。预期 AFC=1 不变。与仅 GRF 及完整 PHYPOST 观测比较。若仅脉冲类似仅 GRF，则 AFC/锁存对受怀疑；若类似回归，则先调查脉冲/上下文。实测前不由实验推导芯片结论。全新物理冷启动、现有签名、仅 SRAM 诊断，无存储写入。完整链接与芯片测试待完成。
