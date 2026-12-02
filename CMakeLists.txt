@@ -32,7 +32,23 @@ separate_arguments(ddr_extra NATIVE_COMMAND "${DDR_EXTRA_FLAGS}")
 option(DDR_COLD_ONLY "Trim unused runtime DFS dispatcher cases from CODE471" OFF)
 option(DDR_COMPACT "Experimental DDR structural size reduction" OFF)
 option(DDR_RMW_COMPACT "Reuse out-of-line register read-modify-write helpers" OFF)
+option(DDR_TABLE_PARAMS "Generate fixed LPDDR4X 528/1848 MHz parameter tables" OFF)
 set(ddr_profile "")
+if(DDR_TABLE_PARAMS)
+    if(NOT DDR_RMW_COMPACT)
+        message(FATAL_ERROR "DDR_TABLE_PARAMS requires DDR_RMW_COMPACT=ON")
+    endif()
+    list(APPEND ddr_profile -DDDR_TABLE_PARAMS)
+    find_program(DDR_HOST_CC NAMES cc gcc REQUIRED)
+    set(ddr_fixed_header "${OBJ}/ddr_fixed_params.inc")
+    add_custom_command(OUTPUT "${ddr_fixed_header}"
+        COMMAND "${Python3_EXECUTABLE}" "${ROOT}/tools/gen-ddr-fixed-params.py"
+            --cc "${DDR_HOST_CC}" --source "${D}/core/timing.c" --output "${ddr_fixed_header}"
+        DEPENDS "${ROOT}/tools/gen-ddr-fixed-params.py" "${D}/core/timing.c"
+            "${D}/core/internal.h" "${D}/core/param_data.inc"
+        VERBATIM)
+    message(STATUS "DDR: generated fixed parameter tables with host regression test")
+endif()
 if(DDR_RMW_COMPACT)
     if(NOT DDR_COMPACT)
         message(FATAL_ERROR "DDR_RMW_COMPACT requires DDR_COMPACT=ON")
@@ -102,9 +118,16 @@ list(FILTER core EXCLUDE REGEX "/vendor1848_[^/]*\\.c$")
 file(GLOB vendor CONFIGURE_DEPENDS "${D}/vendor/vendor1848_*.c")
 set(ddr_objects "${blob_obj}" "${ddr_entry}" "${ddr_mem}")
 foreach(src IN LISTS core vendor)
+    set(params_flags "")
+    set(params_deps "")
+    if(DDR_TABLE_PARAMS AND src STREQUAL "${D}/core/timing.c")
+        list(APPEND params_flags "-I${OBJ}")
+        list(APPEND params_deps "${ddr_fixed_header}")
+    endif()
     compile_object(obj ddr "${src}" FLAGS ${FREESTANDING} ${ABS_FLAGS}
         -flto -ffunction-sections -fdata-sections -DVENDOR1848_PREFIX -DDDR_RETURN_ROM ${ddr_extra} ${ddr_profile}
-        "-I${D}/core" "-I${D}/vendor" "-I${D}" "-I${D}/physical")
+        "-I${D}/core" "-I${D}/vendor" "-I${D}" "-I${D}/physical" ${params_flags}
+        DEPENDS ${params_deps})
     list(APPEND ddr_objects "${obj}")
 endforeach()
 foreach(src boot access)
