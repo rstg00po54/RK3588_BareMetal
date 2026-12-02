@@ -1,0 +1,11 @@
+#ifndef EMMC_WRITE_PERF_H
+#define EMMC_WRITE_PERF_H
+#include <stdint.h>
+#ifndef EMMC_WL_FAST_VERIFY
+#define EMMC_WL_FAST_VERIFY 0
+#endif
+struct emmc_write_timing {
+    uint64_t prepare, program, ready, verify;
+};
+const struct emmc_write_timing *emmc_probe_write_timing(void);
+#endif

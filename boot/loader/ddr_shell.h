@@ -156,6 +156,9 @@ static void shell_command(void) {
                  "Ctrl-L: clear; Ctrl-C: cancel input\r\n"
 #if EMMC_ADMA_FAST
                  "perf | perf raw | perf clear\r\n"
+#if EMMC_WL_SECTORS
+                 "perf write\r\n"
+#endif
 #endif
                  );
     } else if (same(s,"clear") || same(s,"cls")) raw_text("\033[2J\033[H");
@@ -168,6 +171,9 @@ static void shell_command(void) {
 #if EMMC_ADMA_FAST
     else if (same(s,"perf")) perf_show();
     else if (same(s,"perf raw")) perf_raw();
+#if EMMC_WL_SECTORS
+    else if (same(s,"perf write")) perf_write_show();
+#endif
     else if (same(s,"perf clear")) perf_clear();
 #endif
     else if (same(s,"status") || same(s,"emmc")) {

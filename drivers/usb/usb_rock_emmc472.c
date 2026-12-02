@@ -20,6 +20,7 @@
 #include "loader_read_buffer.h"
 #include "emmc_write_window.h"
 #include "loader_log.h"
+#include "emmc_write_perf.h"
 int emmc_probe_identify(void);
 int emmc_probe_bus8(void);
 void emmc_log_summary(void);
@@ -36,6 +37,11 @@ static unsigned storage_ready;
 int emmc_probe_write_lba(uint32_t lba, unsigned count);
 static uint32_t wl_lba;
 static unsigned wl_count;
+static uint64_t wl_begin, wl_payload_done, wl_storage_done;
+static unsigned wl_perf_bytes, wl_perf_pending;
+static struct {
+    uint64_t requests, bytes, usb_out, prepare, program, ready, verify, storage, csw, total, first, last;
+} write_perf;
 #endif
 #if defined(RK3588_EMMC_WRITE_TEST) && RK3588_EMMC_WRITE_TEST
 int emmc_probe_write_test(uint32_t lba, unsigned count);
@@ -287,6 +293,11 @@ static void storage_summary(void) {
     msg("eMMC: rl / wl enabled (restricted range)\n");
     dec("Write start LBA: ", EMMC_WRITE_TEST_LBA, "");
     dec("Write sectors: ", EMMC_WL_SECTORS, "");
+#if EMMC_WL_FAST_VERIFY
+    msg("Write verification: batch ADMA2\n");
+#else
+    msg("Write verification: sector-by-sector PIO\n");
+#endif
 #elif defined(RK3588_EMMC_WRITE_TEST) && RK3588_EMMC_WRITE_TEST
     msg("eMMC: rl enabled; private 4-sector write test only\n");
     dec("Test start LBA: ", EMMC_WRITE_TEST_LBA, "");
@@ -368,9 +379,28 @@ static void perf_show(void) {
     ms("Request total: ", read_perf.total);
     ms("Device elapsed: ", read_perf.requests ? read_perf.last - read_perf.first : 0);
 }
+#if EMMC_WL_SECTORS
+static void perf_write_show(void) {
+    dec("Write requests: ", write_perf.requests, "");
+    dec("Write bytes: ", write_perf.bytes, " B");
+    ms("USB data OUT: ", write_perf.usb_out);
+    ms("Prepare: ", write_perf.prepare);
+    ms("eMMC program (DMA + busy): ", write_perf.program);
+    ms("Card ready check: ", write_perf.ready);
+    ms("Readback verification: ", write_perf.verify);
+    ms("Storage total: ", write_perf.storage);
+    ms("USB status (CSW): ", write_perf.csw);
+    ms("Request total: ", write_perf.total);
+    ms("Device elapsed: ", write_perf.requests ? write_perf.last - write_perf.first : 0);
+}
+#endif
 static void perf_clear(void) {
     read_perf = (__typeof__(read_perf)){0};
     perf_active = 0;
+#if EMMC_WL_SECTORS
+    write_perf = (__typeof__(write_perf)){0};
+    wl_perf_pending = 0;
+#endif
     msg("perf cleared\n");
 }
 #endif
@@ -601,6 +631,9 @@ static int rock_cbw(unsigned actual) {
         }
         wl_lba = lba;
         wl_count = count;
+        wl_begin = ticks();
+        wl_perf_bytes = count * 512u;
+        wl_perf_pending = 0;
         S.bulk_phase = 7;
         return wl_out(count * 512u);
     }
@@ -715,6 +748,7 @@ static int bulk_event(unsigned ep, unsigned type, unsigned st, uint32_t e) {
         if (remain || S.opcode != 0x15 || !hot_cpu_ok() ||
             S.residue != wl_count * 512u) return 0;
         /* USB OUT 已完成，eMMC 独占缓冲直至写入和读回完成。 */
+        wl_payload_done = ticks();
         unsigned count = wl_count;
         wl_count = 0;
         S.residue = 0;
@@ -725,6 +759,8 @@ static int bulk_event(unsigned ep, unsigned type, unsigned st, uint32_t e) {
             return rock_csw();
         }
         if (!read_guards()) return 0;
+        wl_storage_done = ticks();
+        wl_perf_pending = 1;
         S.csw_status = 0;
         return rock_csw();
     }
@@ -755,6 +791,25 @@ static int bulk_event(unsigned ep, unsigned type, unsigned st, uint32_t e) {
         }
         if (S.bulk_phase == 3) {
             ++S.rounds;
+#if EMMC_WL_SECTORS
+            if (wl_perf_pending && S.opcode == 0x15 && !S.csw_status) {
+                uint64_t end = ticks();
+                const struct emmc_write_timing *w = emmc_probe_write_timing();
+                if (!write_perf.requests) write_perf.first = wl_begin;
+                write_perf.last = end;
+                ++write_perf.requests;
+                write_perf.bytes += wl_perf_bytes;
+                write_perf.usb_out += wl_payload_done - wl_begin;
+                write_perf.prepare += w->prepare;
+                write_perf.program += w->program;
+                write_perf.ready += w->ready;
+                write_perf.verify += w->verify;
+                write_perf.storage += wl_storage_done - wl_payload_done;
+                write_perf.csw += end - wl_storage_done;
+                write_perf.total += end - wl_begin;
+                wl_perf_pending = 0;
+            }
+#endif
 #if EMMC_ADMA_FAST
             if (perf_active && S.opcode == 0x14 && !S.csw_status) {
                 uint64_t end = ticks();

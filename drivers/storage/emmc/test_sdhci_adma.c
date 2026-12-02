@@ -33,6 +33,10 @@ int main(void) {
     assert(d[0]==0x04000023 && d[1]==0x02130000 && !d[2] && !d[3]);
     assert(!rk3588_sdhci_adma_plan(d,0x02130000,128));
     assert(d[0]==0x80000021 && d[1]==0x02130000 && d[2]==0x80000023 && d[3]==0x02138000);
+    assert(!rk3588_sdhci_adma_plan(d,0x02150000,128));
+    assert(d[0]==0x80000021 && d[1]==0x02150000 && d[2]==0x80000023 && d[3]==0x02158000);
+    assert(!rk3588_sdhci_adma_plan(d,0x02150000,5));
+    assert(d[0]==0x0a000023 && d[1]==0x02150000 && !d[2] && !d[3]);
     assert(rk3588_sdhci_adma_plan(d,0x07fffe00,2)==-1);
     assert(rk3588_sdhci_adma_plan(d,0xfffffe00,2)==-1);
     assert(rk3588_sdhci_adma_plan(d,0x02130001,2)==-1);

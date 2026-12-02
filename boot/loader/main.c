@@ -5,6 +5,7 @@
 #include "loader_read_buffer.h"
 #include "emmc_write_window.h"
 #include "loader_log.h"
+#include "emmc_write_perf.h"
 
 #define UART 0xfeb50000u
 #define HOST RK3588_EMMC_BASE
@@ -517,6 +518,9 @@ static int speed_test(void) {
 
 /* V10：只切换易失 BUS_WIDTH[183]，保留 375 kHz SDR/PIO。
  * 此函数只在完整识别后调用；失败不继续数据访问。 */
+#if EMMC_WL_FAST_VERIFY
+static int write_verify_selftest(void);
+#endif
 void emmc_log_summary(void) {
     if (card.stage != RK_CARD_COMPLETE) { puts("Storage: unavailable\r\n"); return; }
     puts("Mode: ");
@@ -573,6 +577,10 @@ int emmc_probe_bus8(void) {
         puts("speed_test(): failed; storage disabled until cold restart\r\n");
         goto failed;
     }
+#endif
+#if EMMC_WL_FAST_VERIFY
+    rc = write_verify_selftest();
+    if (rc) goto failed;
 #endif
     emmc_log_summary();
     puts("Data self-test: PASS\r\n");
@@ -747,6 +755,67 @@ int emmc_probe_read_blocks(uint32_t lba, unsigned count, uint8_t *data) {
 #if defined(RK3588_EMMC_WRITE_TEST) && RK3588_EMMC_WRITE_TEST
 /* 私有测试入口，固定四扇区窗口；只接受独占共享缓冲。
  * 不在启动过程中调用，不开放分区配置、擦除或通用写入。 */
+#if EMMC_WL_SECTORS
+static struct emmc_write_timing write_timing;
+const struct emmc_write_timing *emmc_probe_write_timing(void) { return &write_timing; }
+#endif
+#if EMMC_WL_FAST_VERIFY
+/* 0x02150000 独立读回缓冲，保留 0x02130000 原始 USB 数据。
+ * 与 0x02120000 描述符、0x02130000 数据及哨兵互不重叠。 */
+#define VERIFY_DATA 0x02150000u
+static int verify_batch(uint32_t lba, unsigned count) {
+    const volatile uint64_t *src = (const volatile uint64_t *)(uintptr_t)ADMA_DATA;
+    volatile uint64_t *dst = (volatile uint64_t *)(uintptr_t)VERIFY_DATA;
+    volatile uint32_t *desc = (volatile uint32_t *)(uintptr_t)ADMA_TABLE;
+    if (count < 2 || count > 128 || adma_guard(ADMA_DATA, ADMA_BYTES, 0) ||
+        adma_guard(VERIFY_DATA, ADMA_BYTES, 0)) return -6;
+    unsigned words = count * 64u;
+    /* 预填逐字取反，避免残留或未完成 DMA 恰好等于源数据。
+     * 部分请求额外保护紧邻尾部的64B。 */
+    for (unsigned n = 0; n < words; ++n) dst[n] = ~src[n];
+    if (count < 128)
+        for (unsigned n = words; n < words + 8; ++n) dst[n] = 0xa5a5a5a5a5a5a5a5ull;
+    adma_guard(ADMA_TABLE, 16, 1);
+    if (rk3588_sdhci_adma_plan(desc, VERIFY_DATA, count)) return -1;
+    __asm__ volatile("dsb sy" ::: "memory");
+    int rc = rk3588_sdhci_adma_read(&host, lba, count, ADMA_TABLE, &card.status, POLLS);
+    __asm__ volatile("dsb sy" ::: "memory");
+    if (rc) return rc;
+    if (adma_guard(ADMA_TABLE, 16, 0) || adma_guard(ADMA_DATA, ADMA_BYTES, 0) ||
+        adma_guard(VERIFY_DATA, ADMA_BYTES, 0)) return -6;
+    if (count < 128)
+        for (unsigned n = words; n < words + 8; ++n)
+            if (dst[n] != 0xa5a5a5a5a5a5a5a5ull) return -6;
+    if (speed_status()) return -4;
+    for (unsigned n = 0; n < words; ++n)
+        if (dst[n] != src[n]) {
+            hex("verify mismatch lba ", lba + n / 64u);
+            hex("verify mismatch byte ", (n % 64u) * 8u);
+            return -6;
+        }
+    return 0;
+}
+static int write_verify_selftest(void) {
+    /* speed_test 最后一项为128块 LBA0 的 ADMA2/CMD17 对比，
+     * ADMA_DATA 仍持有已验证参考数据。只读取，不写 Flash。 */
+    adma_guard(VERIFY_DATA, ADMA_BYTES, 1);
+    int rc = verify_batch(0, 128);
+    if (!rc) {
+        puts("Write verification: batch ADMA2 self-test PASS\r\n");
+        return 0;
+    }
+    hex("verify buffer self-test failed rc ", (uint64_t)(int64_t)rc);
+    dump_host();
+    card.stage = RK_CARD_RESET;
+    if (rk3588_sdhci_reset(&host, 6, 100000) || (hr32(0, 0x24) & 7u)) {
+        puts("verify DMA stop failed; cold restart required\r\n");
+        for (;;) __asm__ volatile("wfe");
+    }
+    hw16(0, 0x0c, 0);
+    hw8(0, 0x28, hr8(0, 0x28) & (uint8_t)~0x18u);
+    return rc;
+}
+#endif
 static int emmc_write_verified(uint32_t lba, unsigned count) {
     uint64_t el, sctlr;
     __asm__ volatile("mrs %0, CurrentEL; mrs %1, sctlr_el3" : "=r"(el), "=r"(sctlr));
@@ -756,6 +825,10 @@ static int emmc_write_verified(uint32_t lba, unsigned count) {
         lba >= card.sectors || count > card.sectors - lba ||
         adma_guard(ADMA_DATA, ADMA_BYTES, 0))
         return -1;
+#if EMMC_WL_SECTORS
+    write_timing = (struct emmc_write_timing){0};
+    uint64_t mark = ticks();
+#endif
     uint8_t ext[512];
     int rc = rk3588_sdhci_ext_csd(&host, ext, &card.status, POLLS);
     if (rc || (ext[179] & 7u) || (ext[185] & 15u) != 2u || (ext[33] & 1u)) {
@@ -767,8 +840,16 @@ static int emmc_write_verified(uint32_t lba, unsigned count) {
     adma_guard(ADMA_TABLE, 16, 1);
     if (rk3588_sdhci_adma_plan(desc, ADMA_DATA, count)) return -1;
     __asm__ volatile("dsb sy" ::: "memory");
+#if EMMC_WL_SECTORS
+    write_timing.prepare = ticks() - mark;
+    mark = ticks();
+#endif
     rc = rk3588_sdhci_adma_write(&host, lba, count, ADMA_TABLE, &card.status, POLLS);
     __asm__ volatile("dsb sy" ::: "memory");
+#if EMMC_WL_SECTORS
+    write_timing.program = ticks() - mark;
+    mark = ticks();
+#endif
     if (!rc && (adma_guard(ADMA_TABLE, 16, 0) || adma_guard(ADMA_DATA, ADMA_BYTES, 0))) rc = -6;
     if (!rc) {
         unsigned n;
@@ -784,11 +865,22 @@ static int emmc_write_verified(uint32_t lba, unsigned count) {
         }
         if (n == 2000) rc = -2;
     }
+#if EMMC_WL_SECTORS
+    write_timing.ready = ticks() - mark;
+    mark = ticks();
+#endif
+#if EMMC_WL_FAST_VERIFY
+    if (!rc && count > 1) rc = verify_batch(lba, count);
+    else
+#endif
     for (unsigned n = 0; !rc && n < count; ++n) {
         rc = rk3588_sdhci_read_lba(&host, lba + n, ext, &card.status, POLLS);
         for (unsigned j = 0; !rc && j < 512; ++j)
             if (ext[j] != src[n * 512u + j]) rc = -6;
     }
+#if EMMC_WL_SECTORS
+    write_timing.verify = ticks() - mark;
+#endif
     if (rc) {
         hex("write failed lba ", lba);
         hex("write failed blocks ", count);
