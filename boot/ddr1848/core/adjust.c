@@ -50,7 +50,15 @@ int adjust_apply(const adjust_io *io, unsigned n, unsigned phase, const uint32_t
 /* adjust_full */
 #define RD(o) io->phy.read(ctx, (o))
 #define WR(o, v) io->phy.write(ctx, (o), (v))
+#ifdef DDR_RMW_COMPACT
+static __attribute__((noinline, noclone)) void adjust_rmw(const adjust_full_io *io, uint32_t off, uint32_t mask, uint32_t bits) {
+    uint32_t old = io->phy.read(io->phy.ctx, off);
+    io->phy.write(io->phy.ctx, off, (old & mask) | bits);
+}
+#define RM(o, k, v) adjust_rmw(io, (o), (k), (v))
+#else
 #define RM(o, k, v) WR(o, (RD(o) & (uint32_t)(k)) | (uint32_t)(v))
+#endif
 #define DELAY() io->delay(ctx, 1)
 #define PULSE() io->pulse(ctx)
 int adjust_3af4(const adjust_full_io *io, unsigned type, unsigned freq, unsigned n, uint32_t t44,
