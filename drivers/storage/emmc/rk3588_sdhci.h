@@ -56,4 +56,9 @@ int rk3588_sdhci_adma_read(const struct rk3588_sdhci_io *, uint32_t lba,
                          unsigned polls);
 /* CMD21 硬件调谐，仅 8-bit HS200。失败不自动回退。 */
 int rk3588_sdhci_tune_hs200(const struct rk3588_sdhci_io *, unsigned polls, unsigned *loops);
+#if defined(RK3588_EMMC_WRITE_TEST) && RK3588_EMMC_WRITE_TEST
+int rk3588_sdhci_adma_write(const struct rk3588_sdhci_io *, uint32_t lba,
+                          unsigned count, uint32_t table, uint32_t *status,
+                          unsigned polls);
+#endif
 #endif

@@ -691,3 +691,69 @@ int emmc_probe_read_blocks(uint32_t lba, unsigned count, uint8_t *data) {
 #endif
 }
 #endif
+
+#if defined(RK3588_EMMC_WRITE_TEST) && RK3588_EMMC_WRITE_TEST
+/* 私有测试入口，固定四扇区窗口；只接受独占共享缓冲。
+ * 不在启动过程中调用，不开放分区配置、擦除或通用写入。 */
+int emmc_probe_write_test(uint32_t lba, unsigned count) {
+    uint64_t el, sctlr;
+    __asm__ volatile("mrs %0, CurrentEL; mrs %1, sctlr_el3" : "=r"(el), "=r"(sctlr));
+    if (el != 12 || (sctlr & 5u) || card.stage != RK_CARD_COMPLETE ||
+        !(card.ocr & 0x40000000u) || (card.ext_csd[179] & 7u) ||
+        (card.csd[3] & 0x3000u) || lba != EMMC_WRITE_TEST_LBA ||
+        (count != 1 && count != 4) || lba >= card.sectors ||
+        4u > card.sectors - lba || adma_guard(ADMA_DATA, ADMA_BYTES, 0))
+        return -1;
+    uint8_t ext[512];
+    int rc = rk3588_sdhci_ext_csd(&host, ext, &card.status, POLLS);
+    if (rc || (ext[179] & 7u) || (ext[185] & 15u) != 2u || (ext[33] & 1u)) {
+        puts("write test refused: EXT_CSD / cache / timing\r\n");
+        return -1;
+    }
+    volatile uint32_t *desc = (volatile uint32_t *)(uintptr_t)ADMA_TABLE;
+    const volatile uint8_t *src = (const volatile uint8_t *)(uintptr_t)ADMA_DATA;
+    adma_guard(ADMA_TABLE, 16, 1);
+    if (rk3588_sdhci_adma_plan(desc, ADMA_DATA, count)) return -1;
+    __asm__ volatile("dsb sy" ::: "memory");
+    hex("write test lba ", lba);
+    hex("write test blocks ", count);
+    rc = rk3588_sdhci_adma_write(&host, lba, count, ADMA_TABLE, &card.status, POLLS);
+    __asm__ volatile("dsb sy" ::: "memory");
+    if (!rc && (adma_guard(ADMA_TABLE, 16, 0) || adma_guard(ADMA_DATA, ADMA_BYTES, 0))) rc = -6;
+    if (!rc) {
+        unsigned n;
+        for (n = 0; n < 2000; ++n) {
+            struct rk3588_mmc_cmd cmd = {
+                .index = 13, .argument = (uint32_t)card.rca << 16,
+                .response_type = RK_MMC_R1
+            };
+            rc = rk3588_sdhci_command(&host, &cmd, POLLS);
+            if (rc || (cmd.response[0] & 0xfdf94080u)) { rc = rc ? rc : -4; break; }
+            if ((cmd.response[0] & 0x1f00u) == 0x900u) break;
+            delay(0, 1000);
+        }
+        if (n == 2000) rc = -2;
+    }
+    for (unsigned n = 0; !rc && n < count; ++n) {
+        rc = rk3588_sdhci_read_lba(&host, lba + n, ext, &card.status, POLLS);
+        for (unsigned j = 0; !rc && j < 512; ++j)
+            if (ext[j] != src[n * 512u + j]) rc = -6;
+    }
+    if (rc) {
+        hex("write test failed rc ", (uint64_t)(int64_t)rc);
+        hex("adma error ", hr8(0, 0x54));
+        dump_host();
+        card.stage = RK_CARD_RESET;
+        if (rk3588_sdhci_reset(&host, 6, 100000) || (hr32(0, 0x24) & 7u)) {
+            puts("write DMA stop failed; cold restart required\r\n");
+            for (;;) __asm__ volatile("wfe");
+        }
+        hw16(0, 0x0c, 0);
+        hw8(0, 0x28, hr8(0, 0x28) & (uint8_t)~0x18u);
+        puts("write state uncertain; restore from host backup after cold restart\r\n");
+        return rc;
+    }
+    puts("write test readback pass\r\n");
+    return 0;
+}
+#endif

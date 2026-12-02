@@ -36,14 +36,14 @@ class Transport:
         self.dev = dev
         self.tag = 0
 
-    def command(self, op, args=b"", payload=b"", read=0):
-        if len(args) > 15 or (payload and read):
+    def command(self, op, args=b"", payload=b"", read=0, cdb_len=16):
+        if not 1 <= cdb_len <= 16 or len(args) >= cdb_len or (payload and read):
             raise ValueError("invalid arguments")
         self.tag += 1
         cdb = (bytes([op]) + args).ljust(16, b"\0")
         cbw = struct.pack("<IIIBBB16s", 0x43425355, self.tag,
                           read or len(payload), 0x80 if read else 0,
-                          0, 16, cdb)
+                          0, cdb_len, cdb)
         if self.dev.write(1, cbw, timeout=5000) != 31:
             raise RuntimeError("short CBW")
         if payload and self.dev.write(1, payload, timeout=5000) != len(payload):

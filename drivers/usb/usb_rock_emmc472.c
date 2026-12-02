@@ -29,6 +29,10 @@ int emmc_probe_read_lba(uint32_t lba, uint8_t data[512]);
 int emmc_probe_read_blocks(uint32_t lba, unsigned count, uint8_t *data);
 #endif
 static unsigned storage_ready;
+#if defined(RK3588_EMMC_WRITE_TEST) && RK3588_EMMC_WRITE_TEST
+int emmc_probe_write_test(uint32_t lba, unsigned count);
+static unsigned write_staged, write_offset;
+#endif
 /* 独立 64 KiB DDR 读缓冲；与低地址事件环、0x03001000 主体和栈不重叠。 */
 #define READ_MAX_SECTORS LOADER_READ_MAX_SECTORS
 #define READ_BUF_ADDR LOADER_READ_BUF_ADDR
@@ -417,6 +421,57 @@ static int hot_command(const volatile unsigned char *p, unsigned op) {
     return rock_csw();
 }
 
+#if defined(RK3588_EMMC_WRITE_TEST) && RK3588_EMMC_WRITE_TEST
+/* 私有测试协议 d9=512B 分段上传，da=显式 CRC32 写入，db=窗口/CID。
+ * 不支持 rkdeveloptool wl，也不允许改动窗口以外的 LBA。 */
+static int write_test_command(const volatile unsigned char *p, unsigned op) {
+    const struct rk3588_mmc_card *card = emmc_probe_card();
+    if (!storage_ready || !card || !hot_cpu_ok() || !read_guards() ||
+        p[14] != 16 || EMMC_WRITE_TEST_LBA >= card->sectors ||
+        4u > card->sectors - EMMC_WRITE_TEST_LBA) return 0;
+    if (op == 0xdb && p[12] == 0x80 && S.residue == 28) {
+        volatile unsigned char *out = rock_in();
+        put_le(out, 0x31545745u);
+        put_le(out + 4, EMMC_WRITE_TEST_LBA);
+        put_le(out + 8, 4);
+        for (unsigned i = 0; i < 4; ++i) put_le(out + 12 + 4*i, card->cid[i]);
+        return rock_data(28);
+    }
+    if (op == 0xd9 && p[12] == 0 && S.residue == 512) {
+        unsigned n = get_le(p + 16);
+        if (!n) write_staged = 0;
+        if (n >= 4 || n != write_staged) return 0;
+        write_offset = n;
+        S.bulk_phase = 6;
+        return bulk_xfer(2, 512);
+    }
+    if (op == 0xda && p[12] == 0 && !S.residue) {
+        uint32_t lba = get_le(p + 16), count = get_le(p + 20);
+        uint32_t expected = get_le(p + 24);
+        unsigned staged = write_staged;
+        write_staged = 0; /* 一次性提交 */
+        if (lba != EMMC_WRITE_TEST_LBA || (count != 1 && count != 4) ||
+            count != staged) return rock_csw();
+        uint32_t crc = 0xffffffffu;
+        const volatile uint8_t *src = (const volatile uint8_t *)READ_BUF_ADDR;
+        for (unsigned n = 0; n < count * 512u; ++n) {
+            crc ^= src[n];
+            for (unsigned b = 0; b < 8; ++b)
+                crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u)));
+        }
+        if ((crc ^ 0xffffffffu) != expected) return rock_csw();
+        barrier();
+        if (emmc_probe_write_test(lba, count)) {
+            storage_ready = 0;
+            return rock_csw(); /* 失败状态，不自动重写 */
+        }
+        S.csw_status = 0;
+        return rock_csw();
+    }
+    return 0;
+}
+#endif
+
 static int rock_cbw(unsigned actual) {
     volatile const unsigned char *p = (volatile const unsigned char *)BULK_OUT;
     if (actual != 31 || get_le(p) != 0x43425355u || p[13] ||
@@ -442,6 +497,10 @@ static int rock_cbw(unsigned actual) {
         val("rockusb tag ", S.tag);
         val("rockusb length ", S.residue);
     }
+#if defined(RK3588_EMMC_WRITE_TEST) && RK3588_EMMC_WRITE_TEST
+    if (op >= 0xd9 && op <= 0xdb) return write_test_command(p, op);
+    write_staged = 0; /* 其他命令使之前暂存失效 */
+#endif
     if (op >= 0xd0 && op <= 0xd8) return hot_command(p, op);
     if (op == 0 && S.residue == 0 && p[14] == 6 && p[12] == 0x80) {
         S.csw_status = 0;
@@ -547,6 +606,20 @@ static int bulk_event(unsigned ep, unsigned type, unsigned st, uint32_t e) {
         val("rockusb trb ctrl ", trb[3]);
         return 0;
     }
+#if defined(RK3588_EMMC_WRITE_TEST) && RK3588_EMMC_WRITE_TEST
+    if (ep == 2 && S.bulk_phase == 6) {
+        if (remain || !hot_cpu_ok() || write_offset != write_staged || write_offset >= 4) return 0;
+        volatile uint8_t *dst = (volatile uint8_t *)READ_BUF_ADDR + 512u * write_offset;
+        const volatile uint8_t *src = (const volatile uint8_t *)BULK_OUT;
+        for (unsigned n = 0; n < 512; ++n) dst[n] = src[n];
+        barrier();
+        if (!read_guards()) return 0;
+        ++write_staged;
+        S.residue = 0;
+        S.csw_status = 0;
+        return rock_csw();
+    }
+#endif
     if (ep == 2 && S.bulk_phase == 4) {
         if (remain || hot_state != 1 || hot_done > hot_size ||
             HOT_CHUNK > hot_size - hot_done || !hot_cpu_ok()) return 0;

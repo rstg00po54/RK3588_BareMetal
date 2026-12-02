@@ -300,7 +300,7 @@ int rk3588_sdhci_read_blocks(const struct rk3588_sdhci_io *io, uint32_t lba,
 /* ADMA2 32-bit legacy descriptor: VALID + TRAN, END only on final entry.
  * 分成 <=32KiB 描述符，避免零长度编码及跨 128MiB 边界。 */
 int rk3588_sdhci_adma_plan(volatile uint32_t desc[4], uint32_t addr, unsigned count) {
-    if (!desc || (addr & 511u) || count < 2 || count > 128 ||
+    if (!desc || (addr & 511u) || count < 1 || count > 128 ||
         addr > UINT32_MAX - (count * 512u - 1u) ||
         (addr >> 27) != ((addr + count * 512u - 1u) >> 27))
         return -1;
@@ -434,3 +434,72 @@ out:
     io->write16(io->ctx, TRANSFER_MODE, 0);
     return rc;
 }
+
+#if defined(RK3588_EMMC_WRITE_TEST) && RK3588_EMMC_WRITE_TEST
+/* 仅实验构建：CMD24 / CMD23+CMD25，DMA 从 DDR 读出数据。
+ * 调用方检查卡状态、独占缓冲、写入窗口、缓存、读回；错误不重试。 */
+int rk3588_sdhci_adma_write(const struct rk3588_sdhci_io *io, uint32_t lba,
+                          unsigned count, uint32_t table, uint32_t *status,
+                          unsigned polls) {
+    if (!valid(io) || !status || !polls || count < 1 || count > 4 ||
+        lba > UINT32_MAX - (count - 1) || !table || (table & 63u) ||
+        !(io->read32(io->ctx, CAPS) & 0x00080000u) ||
+        (io->read16(io->ctx, 0x3e) & 0x3ccfu) != 0x8bu)
+        return -1;
+    *status = 0;
+    unsigned i;
+    for (i = 0; i < polls; ++i) {
+        if (!(io->read32(io->ctx, PRESENT) & 7u)) break;
+        io->delay_us(io->ctx, 1);
+    }
+    if (i == polls) return -2;
+    uint8_t control = io->read8(io->ctx, 0x28) & (uint8_t)~0x18u;
+    io->write16(io->ctx, TRANSFER_MODE, 0);
+    if (count > 1) {
+        struct rk3588_mmc_cmd set_count = {
+            .index = 23, .argument = count, .response_type = RK_MMC_R1
+        };
+        int rc = rk3588_sdhci_command(io, &set_count, polls);
+        *status = set_count.response[0];
+        if (rc) return rc;
+        if ((*status & 0xfdf94080u) || (*status & 0x1f00u) != 0x900u) return -4;
+        if (io->read32(io->ctx, PRESENT) & 7u) return -3;
+    }
+    io->write8(io->ctx, 0x28, control | 0x10u);
+    if ((io->read8(io->ctx, 0x28) & 0x18u) != 0x10u) return -3;
+    io->write32(io->ctx, IRQ_STATUS, 0xffffffffu);
+    io->write8(io->ctx, TIMEOUT_CONTROL, 0x0e);
+    io->write16(io->ctx, BLOCK_SIZE, 512);
+    io->write16(io->ctx, BLOCK_COUNT, (uint16_t)count);
+    io->write32(io->ctx, 0x58, table);
+    /* DMA + 块计数；方向位清零，单块 CMD24 / 多块 CMD25。 */
+    io->write16(io->ctx, TRANSFER_MODE, count == 1 ? 0x03u : 0x23u);
+    io->write32(io->ctx, ARGUMENT, lba);
+    io->write16(io->ctx, COMMAND, count == 1 ? 0x183au : 0x193au);
+    unsigned completed = 0;
+    for (i = 0; i < polls; ++i) {
+        uint32_t irq = io->read32(io->ctx, IRQ_STATUS);
+        if (irq & 0xffff8000u) return -3;
+        if (irq & 1u) {
+            *status = io->read32(io->ctx, RESPONSE);
+            if (*status & 0xfdf94080u) return -4;
+            io->write32(io->ctx, IRQ_STATUS, 1);
+            completed |= 1u;
+        }
+        if (irq & 2u) {
+            io->write32(io->ctx, IRQ_STATUS, 2);
+            completed |= 2u;
+        }
+        if (completed == 3u && !(io->read32(io->ctx, PRESENT) & 7u)) {
+            if (io->read16(io->ctx, BLOCK_COUNT) ||
+                (io->read32(io->ctx, IRQ_STATUS) & 0xffff8000u) ||
+                io->read8(io->ctx, 0x54) || io->read16(io->ctx, 0x3c)) return -3;
+            io->write16(io->ctx, TRANSFER_MODE, 0);
+            io->write8(io->ctx, 0x28, control);
+            return (io->read8(io->ctx, 0x28) & 0x18u) ? -3 : 0;
+        }
+        io->delay_us(io->ctx, 1);
+    }
+    return -2;
+}
+#endif

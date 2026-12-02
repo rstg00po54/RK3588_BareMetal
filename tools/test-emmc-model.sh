@@ -16,3 +16,5 @@ flags='-std=c11 -O2 -Wall -Wextra -Werror'
 "$O/multi"
 "$CC" $flags -I"$E" "$E/rk3588_sdhci.c" "$E/test_sdhci_adma.c" -o "$O/adma"
 "$O/adma"
+"$CC" $flags -DRK3588_EMMC_WRITE_TEST=1 -I"$E" "$E/rk3588_sdhci.c" "$E/test_sdhci_write.c" -o "$O/write"
+"$O/write"
