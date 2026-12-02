@@ -98,7 +98,7 @@ static void msg(const char *s) {
         if (log_line_start) {
             const char *prefix = (s[0] == 'h' && s[1] == 'o' &&
                                   s[2] == 't' && s[3] == ' ') ?
-                                  "[hotload] " : "[loader v11] ";
+                                  "[hotload] " : "[loader v11.1] ";
             while (*prefix) put(*prefix++);
             log_line_start = 0;
         }
@@ -286,7 +286,7 @@ static int rock_data(unsigned len) {
 }
 #include "ddr_shell.h"
 
-/* 私有 CBW 命令 d0..d6，非原厂 rkdeveloptool 扩展。
+/* 私有 CBW 命令 d0..d8，非原厂 rkdeveloptool 扩展。
  * d0: size/crc32 (CDB+1/+5 LE); d1: offset LE + 512B OUT;
  * d2: verify; d3: run after CSW; d4: 20B status IN.
  * 状态 0 idle, 1 receiving, 2 verified, 3 invalid. */
@@ -301,6 +301,30 @@ static int hot_command(const volatile unsigned char *p, unsigned op) {
         put_le(out + 16, (uint32_t)HOT_BASE);
         return rock_data(20);
     }
+    /* 固定大小状态快照：不改变 UART 输入缓冲，不执行任意内存命令。 */
+    if (op == 0xd7 && p[12] == 0x80 && S.residue == 128) {
+        volatile unsigned char *out = rock_in();
+        const struct rk3588_mmc_card *card = storage_ready ? emmc_probe_card() : 0;
+        for (unsigned i = 0; i < 128; ++i) out[i] = 0;
+        put_le(out, 0x31534852u); /* RHS1 */
+        put_le(out + 4, config4);
+        put_le(out + 8, storage_ready);
+        put_le(out + 12, card ? card->sectors : 0);
+        put_le(out + 16, hot_state);
+        put_le(out + 20, app_mipi_used);
+        put_le(out + 24, rd(DCTL));
+        put_le(out + 28, rd(DSTS));
+        put_le(out + 32, rd(CNT));
+        put_le(out + 36, 0x1101);
+        for (unsigned id = 0; id < DDR_APP_COUNT; ++id) {
+            unsigned off = 40 + 16 * id;
+            put_le(out + off, apps[id].size);
+            put_le(out + off + 4, apps[id].crc);
+            put_le(out + off + 8, apps[id].runs);
+            put_le(out + off + 12, apps[id].result);
+        }
+        return rock_data(128);
+    }
     if (p[12] != 0) return 0;
     if (op == 0xd1 && S.residue == HOT_CHUNK) {
         unsigned offset = get_le(p + 16);
@@ -311,7 +335,11 @@ static int hot_command(const volatile unsigned char *p, unsigned op) {
         return bulk_xfer(2, HOT_CHUNK);
     }
     if (S.residue) return 0;
-    if (op == 0xd5) {
+    if (op == 0xd8) {
+        raw_text("\033[2J\033[H");
+        shell_prompt();
+        S.csw_status = 0;
+    } else if (op == 0xd5) {
         if (app_install(get_le(p + 16))) S.csw_status = 0;
     } else if (op == 0xd6) {
         unsigned id = get_le(p + 16);
@@ -370,7 +398,7 @@ static int rock_cbw(unsigned actual) {
         val("rockusb tag ", S.tag);
         val("rockusb length ", S.residue);
     }
-    if (op >= 0xd0 && op <= 0xd6) return hot_command(p, op);
+    if (op >= 0xd0 && op <= 0xd8) return hot_command(p, op);
     if (op == 0 && S.residue == 0 && p[14] == 6 && p[12] == 0x80) {
         S.csw_status = 0;
         return rock_csw();
@@ -500,7 +528,7 @@ static int reject4(void) {
     return cmd4(0, 4, 0, 0, 0) && arm4();
 }
 
-static const unsigned char dev4[] = {18, 1, 1, 2, 0, 0, 0, 64, 0x07, 0x22, 0x0b, 0x35, 0, 0x11, 0, 0, 0, 1};
+static const unsigned char dev4[] = {18, 1, 1, 2, 0, 0, 0, 64, 0x07, 0x22, 0x0b, 0x35, 1, 0x11, 0, 0, 0, 1};
 static const unsigned char cfg4[] = {
     9, 2, 32, 0, 1, 1, 0, 0x80, 50,
     9, 4, 0, 0, 2, 0xff, 6, 5, 0,
@@ -673,7 +701,7 @@ void usb_main(void) {
     uint64_t hz, pc;
     __asm__ volatile("mrs %0,cntfrq_el0" : "=r"(hz));
     __asm__ volatile("adr %0,_start" : "=r"(pc));
-    msg("\n========== code472 start: resident loader v11 ==========\n");
+    msg("\n========== code472 start: resident loader v11.1 ==========\n");
     val("code472 base ", pc);
     val("cntfrq before ", hz);
     val("gsnpsid ", rd(0xc120));
