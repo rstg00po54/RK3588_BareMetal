@@ -1,0 +1,7 @@
+# Stage 09 - VP2 Esmart0 and framebuffer
+Reference: Rockchip U-Boot next-dev rockchip_vop2.c blob b9aee1eaec6595417d79b2dcc234fb80f3d8e34a; rockchip_display.h format enum.
+- rk3568_setup_overlay (6904ff): VP2 only, one attached layer, layer selector 2 (Esmart0), win port select shift 16+4*2=24, port mux nibbles VP0=8 VP1=8 VP2=0 VP3=7. Hence mask 0x0300ffff/value 0x02007088. Global changes require exclusive display ownership.
+- vop2_setup_dly_for_vp: VP2 pre-scan maximum 52, mixer delay (7-0)*2=14, BG delay 38, pre-scan 38+ceil(width/2)-1, sync minimum 8. Esmart0 delay default 23. No overscan, post-scale disabled.
+- vop2_axi_config and vop2_set_smart_win: AXI port 0, YRGB ID 0xa, UV ID 0xb, stride in 32-bit words, ARGB8888 format 0, width/height minus one, top-left 0, scaling mode none.
+- CPU ARGB8888 word 0xAARRGGBB, little-endian memory B,G,R,A. Opaque vertical color bars, 32-bit DMA address and allocation bounds checked. No cache or DMA mapping performed; caller must reserve suitable DDR, use matching CPU and DMA address and clean cache before scanout.
+- The register plan is deliberately partial, leaves region0 disabled. Other windows and VPs must be disabled and confirmed in standby before applying overlay changes. Alpha mixer, DSI video-mode activation, final CFG_DONE, GRF/pin/polarity, cache/barriers, VOP MMU and full clock/PMU setup still need integration. Not a flashable firmware. Unit test added but not run at commit time.

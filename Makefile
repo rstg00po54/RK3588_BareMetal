@@ -23,3 +23,16 @@ $(LOADER): $(PAYLOAD) $(RKBIN)/RKBOOT/RK3588MINIALL.ini $(RKBIN)/$(DDR)
 	@echo 'RAM ONLY: use rkdeveloptool db; NEVER use this image with ul or flash commands.'
 clean:
 	rm -rf $(OUT)
+
+# MIPI 独立模块：保持原有 DDR / USB 构建目标不变。
+MIPI_DIR := drivers/display/mipi
+.PHONY: mipi-build mipi-test mipi-c-draw mipi-clean
+mipi-build:
+	$(MAKE) -C $(MIPI_DIR) all CROSS_COMPILE=$(CROSS_COMPILE)
+mipi-test:
+	$(MAKE) -C $(MIPI_DIR) test
+mipi-c-draw:
+	$(MAKE) -C $(MIPI_DIR)/diag code472-c-draw CROSS_COMPILE=$(CROSS_COMPILE)
+mipi-clean:
+	$(MAKE) -C $(MIPI_DIR) clean
+	$(MAKE) -C $(MIPI_DIR)/diag clean

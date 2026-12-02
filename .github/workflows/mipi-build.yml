@@ -1,0 +1,29 @@
+name: MIPI 编译与主机测试
+on:
+  push:
+    paths:
+      - 'drivers/display/mipi/**'
+      - 'Makefile'
+      - '.github/workflows/mipi-build.yml'
+  pull_request:
+    paths:
+      - 'drivers/display/mipi/**'
+      - 'Makefile'
+      - '.github/workflows/mipi-build.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装 GCC 交叉编译工具链
+        run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
+      - name: 主机单元测试
+        run: make mipi-test
+      - name: ARM64 C 驱动编译
+        run: make mipi-build
+      - name: 第45阶段 CODE472 编译
+        run: make mipi-c-draw

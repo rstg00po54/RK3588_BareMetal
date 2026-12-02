@@ -1,0 +1,3 @@
+# 第31阶段：VP2 硬件彩条与 DSI 视频模式
+
+第30阶段实机返回 DCS 长读响应 0x0000011c，payload 0x9d，接收 FIFO 清空且 IRQ 状态为0，确认屏幕双向通信。第31阶段在已验证的屏幕初始化和 DCS 读回之后配置 VP2；要求冷态、接口未启用、cluster/esmart 电源域关闭，不配置任何显存地址、不启动窗口 DMA、不打开背光。保留 GPLL 594MHz，DCLK /9 为66MHz，VP2 core/out /2 为33MHz，对应四像素每周期的132MHz等效像素率和60.285Hz（较设备树131.376MHz高约0.475%）；暂不重调共享 PLL。原厂分辨率和 porch 不变，DSI IPI ratio 119156，HSA/HBP/HACT/HLINE Q16 分别为297891/595782/32172218/33363782。RGB888、burst、连续时钟，使用 VP2 COLOR_BAR_CTRL bit0/bit1 的硬件彩条，读取两次 line flag，检查 DSI IRQ 状态后 standby、断开接口、恢复命令模式，发送退出序列并关闭屏幕电源。此实验不产生可见画面（背光关闭），也不验证显存 DMA。参考野火内核 rockchip_vop2_reg.c（rk3588_vop_vp2_regs）和原厂 U-Boot rockchip_vop2.c、dw_mipi_dsi2.c。新代码未交叉编译或实机验证。DDR 工程不改动。

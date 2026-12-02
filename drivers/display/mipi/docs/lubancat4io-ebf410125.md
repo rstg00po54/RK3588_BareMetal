@@ -1,0 +1,7 @@
+# LubanCat-4IO + EBF410125 (DSI0)
+
+Verified public sources: [panel DTSI](https://github.com/LubanCat/kernel/blob/lbc-develop-6.1/arch/arm64/boot/dts/rockchip/rk3588s-lubancat-4io-dsi0-vp2-1080x1920-5.5inch-ebf410125.dtsi) (blob 2eb2dd16b21b3f5b6bc1d6b700b6129723074d9a); [board DTS](https://github.com/LubanCat/kernel/blob/lbc-develop-6.1/arch/arm64/boot/dts/rockchip/rk3588s-lubancat-4io.dts) (blob d121b57a6bef3bb8686a0edaaf8e6e8a5770c111).
+
+Panel: VP2 -> DSI0 -> DCPHY0, 1080x1920, 131376000Hz pixel clock, HFP/HSA/HBP=10/10/20, VFP/VSA/VBP=10/5/20, totals 1120x1955, 60Hz. RGB888, 4 data lanes, VC0, video burst, low-power commands, no EoTP, all timing polarity flags 0. Uncompressed average timing budget 788256000 bit/s/lane, actual required PHY rate depends on overhead and burst scheduling. 960Mbps candidate already PLL/lane-ready tested, not explicitly specified in DTS.
+
+GPIO1_C0 active-high 5V supply switch; GPIO0_B7 active-low reset. prepare 6ms, reset 10ms, init 50ms, enable 35ms, disable 20ms, unprepare 0ms. PWM0 M2, 25000ns period, normal polarity. Do not operate touchscreen GPIO0_C0 (unrelated). Panel init sequence 19 packets, 351 bytes, total record delays 420ms, exit 2 packets. All packet record lengths checked against source. Data copied into include/boards/lubancat4io_ebf410125.h; no board GPIO/PWM/DSI changes yet. No GCC build or hardware test of new profile. Before panel output audit GPIO mux/power sequencing, PWM, exact pixel PLL and DSI escape divider, and actual connector. Original DDR repo unchanged.

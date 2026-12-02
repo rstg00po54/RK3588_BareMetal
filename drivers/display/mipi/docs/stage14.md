@@ -1,0 +1,10 @@
+# Stage 14: VOP power-domain cold startup
+
+Primary PMU reference: Linux drivers/pmdomain/rockchip/pm-domains.c blob 6eca21e0bb1262ff6311a8af8b1aa33feb2fd69a. Vendor U-Boot remains the primary reference for display blocks; the checked U-Boot tree did not expose an equivalent PMU driver.
+- RK3588 domain table: pwr offset +4 bit1, memory bit25, repair bit16, idle request/ack/status bits13 and14.
+- Global offsets: PWR 0x14c, MEM_PWR 0x1a0, CHAIN 0x1f0, MEM_STATUS 0x1f8, REPAIR 0x290, REQ 0x10c, ACK 0x118, IDLE 0x120. PMU base 0xfd8d8000.
+- High-word masked power-on request 0x00020000 to 0xfd8d8150. If memory was on before the power request, wait for chain bit25, delay 20us, request MEM_PWR off (0x00020002), wait for memory status bit25=1, request on (0x00020000), wait for bit25=0. Then wait repair bit16=1 and memory on. Release both idle requests with 0x60000000 to 0xfd8d810c; poll both ACK bits and both idle bits clear.
+- Linux DTS PD_VOP requires PCLK_VOP_ROOT, HCLK_VOP_ROOT, ACLK_VOP; Linux clk-rk3588.c CLKGATE_CON(52) bits0,2,3,9 checked for the root and ACLK gate. Gate bits alone do not prove that PLLs are locked or rates valid.
+- Already-on path performs read-only consistency checks. Cold path additionally requires fully idle bus and asserted power gate; partially transitioned state is refused. This is stricter than Linux and might reject a real reset state. Do not weaken until actual snapshots justify it.
+- Each poll has a 10ms software delay budget (MMIO execution latency additional). Timeout never forces power off or continues to DSI. Result provides stage/address/value and write attempts. Caller must keep clocks enabled and diagnose partial state.
+- No direct MMIO, QoS restoration, clock-parent setup, firmware suspend coordination, or power-off implementation. VOP clock/PLL, reset and QoS ownership are external preconditions. This is for independent bare-metal ownership only, not an OS-managed active display. Do not invoke from the read-only CODE472 diagnostic. No real hardware validation. Mock tests cover ordinary cold start, retained memory, already-on, gated clock, mixed idle state, repair/chain/ACK timeout.
