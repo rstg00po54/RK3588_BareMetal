@@ -6,7 +6,7 @@
 /* 20 位字偏移 + 4 位跨度 + 8 位读写通道掩码。每项 4 字节。 */
 typedef uint32_t span_t;
 #define OTHER_BASE 0xfd580000u
-#define SPAN(lo, hi, mask) ((uint32_t)(((lo) >> 2) << 12) | (((hi) - (lo)) >> 2) << 8 | (mask) | \
+#define SPAN(lo, hi, mask) (((uint32_t)(lo) >> 2) << 12 | (((hi) - (lo)) >> 2) << 8 | (mask) | \
     (0u * sizeof(char[((lo) % 4 == 0 && (hi) % 4 == 0 && (hi) >= (lo) && \
                       ((lo) >> 2) <= 0xfffff && ((hi) - (lo)) <= 60 && (mask) <= 255) ? 1 : -1])))
 #define OTHER(lo, hi, mask) SPAN((lo) - OTHER_BASE, (hi) - OTHER_BASE, mask)
