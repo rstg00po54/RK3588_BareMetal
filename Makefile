@@ -36,3 +36,14 @@ mipi-c-draw:
 mipi-clean:
 	$(MAKE) -C $(MIPI_DIR) clean
 	$(MAKE) -C $(MIPI_DIR)/diag clean
+
+# 自研 DDR1848 的统一构建入口（RAM-only）。
+.PHONY: ddr1848 ddr1848-handoff ddr1848-usbplug ddr1848-sram-probe
+ddr1848:
+	CROSS_COMPILE=$(CROSS_COMPILE) sh tools/build-ddr1848-physical.sh
+ddr1848-handoff:
+	CROSS_COMPILE=$(CROSS_COMPILE) sh tools/build-ddr1848-handoff.sh
+ddr1848-usbplug:
+	CROSS_COMPILE=$(CROSS_COMPILE) sh tools/build-ddr1848-vendor-usbplug.sh
+ddr1848-sram-probe:
+	CROSS_COMPILE=$(CROSS_COMPILE) sh tools/build-ddr1848-sram-probe.sh

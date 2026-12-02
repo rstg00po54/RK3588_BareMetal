@@ -1,2 +1,0 @@
-rk3588-lubancat-pwm13-m1-overlay.o: \
- arch/arm64/boot/dts/rockchip/overlay/rk3588-lubancat-pwm13-m1-overlay.dts

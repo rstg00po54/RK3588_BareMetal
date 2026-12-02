@@ -3,6 +3,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 D=boot/ddr1848
+N="$D/vendor"
 V=out/ddr1848-model
 S=$V/unified/src
 O=out/ddr1848-native-audit
@@ -15,15 +16,15 @@ for f in "$S"/*.c; do
  case "$f" in */vendor1848_*) continue;; esac
  set -- "$@" "$f"
 done
-set -- "$@" "$D"/vendor1848_*.c
-cc -std=c11 -O2 -Wall -Wextra -Werror -DVENDOR1848_PREFIX -shared -fPIC -I"$D" -I"$S" "$@" "$D/audit/model_report.c" -o "$O/combined.so"
+set -- "$@" "$N"/vendor1848_*.c
+cc -std=c11 -O2 -Wall -Wextra -Werror -DVENDOR1848_PREFIX -shared -fPIC -I"$N" -I"$D" -I"$S" "$@" "$D/audit/model_report.c" -o "$O/combined.so"
 python3 "$D/audit/combined.py" "$(realpath "$V")" "$(realpath "$O/combined.so")"
 flags='-target aarch64-none-elf -std=c11 -Oz -flto -ffreestanding -fno-builtin -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -mgeneral-regs-only -ffunction-sections -fdata-sections -Wall -Wextra -Werror -DVENDOR1848_PREFIX'
 # Use isolated object directory; never link stale or unrelated objects.
 obj=$(mktemp -d "$O/objects.XXXXXX")
 trap 'rm -rf "$obj"' EXIT
 for f in "$@" "$D/audit/link.c"; do
- clang $flags -I"$D" -I"$S" -c "$f" -o "$obj/$(basename "${f%.c}").o"
+ clang $flags -I"$N" -I"$D" -I"$S" -c "$f" -o "$obj/$(basename "${f%.c}").o"
 done
 clang -target aarch64-none-elf -Oz -ffreestanding -fno-builtin -Wall -Wextra -Werror -ffunction-sections -c "$D/audit/runtime.c" -o "$obj/runtime.o"
 ld.lld --gc-sections -T "$D/audit/split.ld" -Map="$O/split.map" "$obj"/*.o -o "$O/split.elf"

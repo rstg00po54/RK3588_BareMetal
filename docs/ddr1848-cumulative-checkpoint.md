@@ -17,17 +17,17 @@
 S=out/ddr1848-model/unified/src
 D=boot/ddr1848
 CFLAGS="-std=c11 -O2 -Wall -Wextra -Werror -ffunction-sections -fdata-sections"
-cc $CFLAGS -I"$S" "$D/test_vendor1848_group.c" "$D/vendor1848_group.c" -o /tmp/group
+cc $CFLAGS -I"$D/vendor" -I"$S" "$D/tests/test_vendor1848_group.c" "$D/vendor/vendor1848_group.c" -o /tmp/group
 /tmp/group
-cc $CFLAGS -I"$S" "$D/test_vendor1848_group_native.c" "$D/vendor1848_group.c" "$S/training_high_dispatch.c" "$S/high_train.c" "$S/training_math.c" -Wl,--gc-sections -o /tmp/group-native
+cc $CFLAGS -I"$D/vendor" -I"$S" "$D/tests/test_vendor1848_group_native.c" "$D/vendor/vendor1848_group.c" "$S/training_high_dispatch.c" "$S/high_train.c" "$S/training_math.c" -Wl,--gc-sections -o /tmp/group-native
 /tmp/group-native
-cc $CFLAGS -I"$S" "$D/test_vendor1848_late_entry.c" "$D/vendor1848_late_entry.c" "$D/vendor1848_group.c" "$S/dfs_post.c" "$S/training_high_dispatch.c" "$S/high_train.c" "$S/training_math.c" -Wl,--gc-sections -o /tmp/late-entry
+cc $CFLAGS -I"$D/vendor" -I"$S" "$D/tests/test_vendor1848_late_entry.c" "$D/vendor/vendor1848_late_entry.c" "$D/vendor/vendor1848_group.c" "$S/dfs_post.c" "$S/training_high_dispatch.c" "$S/high_train.c" "$S/training_math.c" -Wl,--gc-sections -o /tmp/late-entry
 /tmp/late-entry
-cc $CFLAGS -I"$S" -I"$D" "$D/test_vendor1848_late_channel.c" "$D/vendor1848_late_channel.c" "$S/dfs_post.c" -Wl,--gc-sections -o /tmp/late-channel
+cc $CFLAGS -I"$D/vendor" -I"$S" -I"$D" "$D/tests/test_vendor1848_late_channel.c" "$D/vendor/vendor1848_late_channel.c" "$S/dfs_post.c" -Wl,--gc-sections -o /tmp/late-channel
 /tmp/late-channel
-cc $CFLAGS -I"$S" -I"$D" "$D/test_vendor1848_bridge.c" "$D/vendor1848_bridge.c" -o /tmp/bridge
+cc $CFLAGS -I"$D/vendor" -I"$S" -I"$D" "$D/tests/test_vendor1848_bridge.c" "$D/vendor/vendor1848_bridge.c" -o /tmp/bridge
 /tmp/bridge
-python "$D/test_vendor1848_tempmap.py"
+python "$D/tests/test_vendor1848_tempmap.py"
 ```
 
 下一步：实现 B98C 和 CB78，组合原厂 50BC MMIO 序列，在允许实机访问之前验证连续原厂/原生轨迹。

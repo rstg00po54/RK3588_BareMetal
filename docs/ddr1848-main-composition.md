@@ -14,12 +14,12 @@
 使用已解压（或导入）的 V36 源码目录 S 复现：
 ```sh
 D=boot/ddr1848
-cc -std=c11 -O2 -Wall -Wextra -Werror -I"$D" -I"$S" \
- "$D/test_vendor1848_main.c" "$D/vendor1848_main.c" \
- "$D/vendor1848_bridge.c" -o /tmp/vendor1848-main-test
+cc -std=c11 -O2 -Wall -Wextra -Werror -I"$D" -I"$D/vendor" -I"$S" \
+ "$D/tests/test_vendor1848_main.c" "$D/vendor/vendor1848_main.c" \
+ "$D/vendor/vendor1848_bridge.c" -o /tmp/vendor1848-main-test
 /tmp/vendor1848-main-test
 clang -target aarch64-none-elf -ffreestanding -std=c11 -O2 \
- -Wall -Wextra -Werror -I"$D" -I"$S" -c "$D/vendor1848_main.c" \
+ -Wall -Wextra -Werror -I"$D" -I"$D/vendor" -I"$S" -c "$D/vendor/vendor1848_main.c" \
  -o /tmp/vendor1848-main.o
 ```
 

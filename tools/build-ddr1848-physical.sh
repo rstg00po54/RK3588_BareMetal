@@ -4,6 +4,7 @@ set -eu
 cd "$(dirname "$0")/.."
 D=boot/ddr1848
 S="$D/core"
+V="$D/vendor"
 case "${DDR_STAGE2:-v6}" in
  v6) O=out/ddr1848-physical; STAGE2=stage2.c; extra="" ;;
  usb) O=out/ddr1848-usb-probe; STAGE2=stage2_usb.c; extra="-DDDR_STAGE2_USB" ;;
@@ -27,9 +28,9 @@ mkdir -p "$O"
 obj=$(mktemp -d "$O/objects.XXXXXX")
 trap 'rm -rf "$obj"' EXIT
 flags='-Os -flto -std=c11 -ffreestanding -fno-pie -fno-pic -fno-builtin -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -mgeneral-regs-only -mstrict-align -ffunction-sections -fdata-sections -Wall -Wextra -Werror -DVENDOR1848_PREFIX'
-for f in "$S"/*.c "$D"/vendor1848_*.c "$D/physical/boot.c" "$D/physical/access.c"; do
+for f in "$S"/*.c "$V"/vendor1848_*.c "$D/physical/boot.c" "$D/physical/access.c"; do
  case "$f" in "$S"/vendor1848_*) continue;; esac
- "$CC" $flags $extra -I"$S" -I"$D" -I"$D/physical" -c "$f" -o "$obj/$(basename "${f%.c}").o"
+ "$CC" $flags $extra -I"$S" -I"$V" -I"$D" -I"$D/physical" -c "$f" -o "$obj/$(basename "${f%.c}").o"
 done
 "$CC" -Os -std=c11 -ffreestanding -fno-builtin -fno-pie -fno-pic -mgeneral-regs-only -mstrict-align -c boot/sram_app/ddr_memops.c -o "$obj/memops.o"
 "$CC" $extra -DDDR1848_COMPACT_VECTORS -c "$D/sram_probe/entry.S" -o "$obj/entry.o"

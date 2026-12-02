@@ -21,7 +21,14 @@ sh tools/build-ddr1848-handoff.sh
 sh tools/build-ddr1848-vendor-usbplug.sh
 ```
 
-核心 C 源码已纳入 `core/` 目录，不再依赖外部 V36 压缩包。
+正式初始化源码分为 `core/`（核心）和 `vendor/`（原厂逻辑的独立 C 重建），不依赖外部 V36 压缩包。
+
+- `physical/`：实机入口、访问接口和链接脚本。
+- `sram_probe/`：SRAM 诊断及共用启动汇编。
+- `tests/`：独立测试，`tests/fixtures/` 保存原始反汇编与机器码夹具。
+- `audit/`：离线模型与链接审计。
+
+正式构建仍按原来的核心源码、原厂逻辑重建源码顺序编译；仅调整目录与 include 路径。
 
 ## 测试说明
 

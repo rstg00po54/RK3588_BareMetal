@@ -1,6 +1,6 @@
 # 原厂默认冷启动前缀（V36 集成，2026-12-01）
 
-保留已实机证明的固定 528 MHz direct-db 基线。新增 boot/ddr1848/vendor1848_prefix 仅使用回调。tools/import-v36-high.py 检查准确的源码压缩包 SHA256；只复制源码和参考夹具到 out/ddr1848-model，无 USB/Flash，不修改可用实机构建。
+保留已实机证明的固定 528 MHz direct-db 基线。新增 boot/ddr1848/vendor/vendor1848_prefix 仅使用回调。tools/import-v36-high.py 检查准确的源码压缩包 SHA256；只复制源码和参考夹具到 out/ddr1848-model，无 USB/Flash，不修改可用实机构建。
 
 未修改的原厂 v1.18 解释器在 9e24、a8b8、aa04 的快照：H+e8..100 = 0,13,1,1,0,0,0。V36 重定位工作区的 H+ec/f0/f4 原先为零。R+1b0 从 528 变为 1848。默认 header 字 +48=5100，+88=210738，不使用固定 528 补丁。为限定板卡配置设置上述已观测 H 字段；不宣称能普遍推导全部 header 标志。首次 STAT&7 必须为零，跳过 CED0，清零主/镜像映射字，执行第一阶段，验证四通道单 Rank LP4X 几何配置，运行包含 41b8 高频分发和 3af4 的 V36 原生第二阶段。在 aad0 后停止（50bc 及后期训练前）。不发布映射。省略原厂仅诊断用途的几何报告。仅在 VENDOR1848_PREFIX 下修改 V36 probe 脉冲，保留其他构建。无实机后端。
 

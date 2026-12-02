@@ -32,3 +32,22 @@
 当前为仓库级整合；MIPI 原有打包脚本仍使用原厂 DDR，不代表自研 DDR + MIPI 联合启动已验证。后续须验证 CODE471/CODE472 交接、显存和栈地址、板级电源与时钟配置。诊断镜像仅限 RAM 执行，不得用于 Flash 写入。
 
 详见 [整合说明](docs/ddr-mipi-integration.md)。
+
+## 工程目录与常用命令
+
+- `boot/ddr1848/`：当前自研 DDR 驱动，正式代码在 `core/`、`vendor/`、`physical/`。
+- `boot/ddr1848/tests/`：DDR 单元测试和原始对照夹具。
+- `boot/ddr_cold/`、`boot/sram/`、`boot/sram_app/`、`boot/v02` 至 `v09`：历史实验和可复用的 SRAM/USB 开发代码，暂不删除。
+- `drivers/display/mipi/`：MIPI 显示模块。
+- `reference/rkbin/`：必要的原厂固件及打包工具。
+- `docs/`：技术记录。
+
+```sh
+make ddr1848       # 自研 DDR RAM-only 构建
+make ddr1848-handoff
+make ddr1848-usbplug
+make mipi-build
+make mipi-test
+```
+
+原始完整工作树（包括 U-Boot/Linux 参考源码）保存在 [归档分支](https://github.com/rstg00po54/RK3588_BareMetal/tree/archive/pre-cleanup-20261202)。详见 [工程整理说明](docs/repository-layout.md)。

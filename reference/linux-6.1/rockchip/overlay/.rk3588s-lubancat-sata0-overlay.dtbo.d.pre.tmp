@@ -1,2 +1,0 @@
-rk3588s-lubancat-sata0-overlay.o: \
- arch/arm64/boot/dts/rockchip/overlay/rk3588s-lubancat-sata0-overlay.dts

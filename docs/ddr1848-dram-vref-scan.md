@@ -15,10 +15,10 @@
 ~~~sh
 S=out/ddr1848-model/unified/src
 D=boot/ddr1848
-cc -std=c11 -O2 -Wall -Wextra -Werror -I"$S" -I"$D" \
- "$D/test_vendor1848_scan.c" "$D/vendor1848_scan.c" \
- "$D/vendor1848_set.c" "$D/vendor1848_voltage.c" \
- "$D/vendor1848_vref.c" "$S"/*.c -o /tmp/vendor1848-scan-test
+cc -std=c11 -O2 -Wall -Wextra -Werror -I"$D/vendor" -I"$S" -I"$D" \
+ "$D/tests/test_vendor1848_scan.c" "$D/vendor/vendor1848_scan.c" \
+ "$D/vendor/vendor1848_set.c" "$D/vendor/vendor1848_voltage.c" \
+ "$D/vendor/vendor1848_vref.c" "$S"/*.c -o /tmp/vendor1848-scan-test
 /tmp/vendor1848-scan-test
 ~~~
 下一步：恢复前置 PHY VREF 阶段与最终 Rank 电压应用/MR 影子逻辑，接入原厂高频后期训练，并与连续解释器对比。
