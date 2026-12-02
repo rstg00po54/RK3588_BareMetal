@@ -29,6 +29,13 @@ set(ABS_FLAGS -fno-pie -fno-pic)
 # 默认保持已实测 -Os；只对 CODE471 核心及 LTO 链接追加体积实验参数。
 set(DDR_EXTRA_FLAGS "" CACHE STRING "Optional CODE471 size optimization flags; experimental")
 separate_arguments(ddr_extra NATIVE_COMMAND "${DDR_EXTRA_FLAGS}")
+option(DDR_COLD_ONLY "Trim unused runtime DFS dispatcher cases from CODE471" OFF)
+set(ddr_profile "")
+if(DDR_COLD_ONLY)
+    list(APPEND ddr_profile -DDDR_COLD_ONLY)
+    message(STATUS "DDR: experimental cold-only build")
+endif()
+
 
 
 # 每个源文件单独生成对象；头文件依赖由 GCC depfile 提供。
@@ -80,13 +87,13 @@ file(GLOB vendor CONFIGURE_DEPENDS "${D}/vendor/vendor1848_*.c")
 set(ddr_objects "${blob_obj}" "${ddr_entry}" "${ddr_mem}")
 foreach(src IN LISTS core vendor)
     compile_object(obj ddr "${src}" FLAGS ${FREESTANDING} ${ABS_FLAGS}
-        -flto -ffunction-sections -fdata-sections -DVENDOR1848_PREFIX -DDDR_RETURN_ROM ${ddr_extra}
+        -flto -ffunction-sections -fdata-sections -DVENDOR1848_PREFIX -DDDR_RETURN_ROM ${ddr_extra} ${ddr_profile}
         "-I${D}/core" "-I${D}/vendor" "-I${D}" "-I${D}/physical")
     list(APPEND ddr_objects "${obj}")
 endforeach()
 foreach(src boot access)
     compile_object(obj ddr "${D}/physical/${src}.c" FLAGS ${FREESTANDING} ${ABS_FLAGS}
-        -flto -ffunction-sections -fdata-sections -DVENDOR1848_PREFIX -DDDR_RETURN_ROM ${ddr_extra}
+        -flto -ffunction-sections -fdata-sections -DVENDOR1848_PREFIX -DDDR_RETURN_ROM ${ddr_extra} ${ddr_profile}
         "-I${D}/core" "-I${D}/vendor" "-I${D}" "-I${D}/physical")
     list(APPEND ddr_objects "${obj}")
 endforeach()
