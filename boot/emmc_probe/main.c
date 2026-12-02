@@ -62,9 +62,17 @@ static void putc(char c) {
         }
     }
 }
+static unsigned log_line_start = 1;
 static void puts(const char *s) {
-    while (*s)
+    while (*s) {
+        if (log_line_start && *s != '\r' && *s != '\n') {
+            const char *p = "[emmc] ";
+            while (*p) putc(*p++);
+            log_line_start = 0;
+        }
+        if (*s == '\n') log_line_start = 1;
         putc(*s++);
+    }
 }
 static void hex(const char *s, uint64_t n) {
     static const char digits[] = "0123456789abcdef";
@@ -154,7 +162,7 @@ static int host_init(void) {
 }
 
 int emmc_probe_identify(void) {
-    puts("\r\nself code472 emmc probe v2 ram only\r\n");
+    puts("\r\nidentify: ram-only driver\r\n");
     uint64_t f;
     __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f));
     hex("cntfrq before ", f);
