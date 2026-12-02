@@ -33,4 +33,4 @@ grep -qx 'Path1=../../out/self-usbplug-emmc/code472.bin' "$O/probe.ini"
 rm -f "$O/rk3588-self-usbplug-emmc.bin"
 (cd "$R" && ./tools/boot_merger ../../"$O"/probe.ini)
 test -s "$O/rk3588-self-usbplug-emmc.bin"
-echo 'RAM ONLY: db, ld, td, rcb, rfi, rl (one sector only). No write or erase.'
+echo 'RAM ONLY: db, ld, td, rcb, rfi, rl (128 sectors per CBW). No write or erase.'
