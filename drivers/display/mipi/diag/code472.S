@@ -3,6 +3,20 @@
 .section .text.boot,"ax",%progbits
 .global _start
 _start:
+#ifdef MIPI_DDR_APP
+    /* DAP1 ABI: 独立 MIPI 应用，保留调用者寄存器及返回地址。 */
+    .long 0x31504144, 1, 16, 1
+    sub sp, sp, #112
+    stp x18, x19, [sp, #0]
+    stp x20, x21, [sp, #16]
+    stp x22, x23, [sp, #32]
+    stp x24, x25, [sp, #48]
+    stp x26, x27, [sp, #64]
+    stp x28, x29, [sp, #80]
+    str x30, [sp, #96]
+    mov w0, #1
+    str w0, [sp, #104] /* default failure until complete display */
+#endif
     msr daifset, #0xf
 #ifdef MIPI_PANEL_INIT_TEST
     mov w18, #0 /* panel cleanup required flag */
@@ -53,8 +67,21 @@ dump_range:
 #endif
     adr x0, done
     bl puts
+#ifdef MIPI_DDR_APP
+    ldr w0, [sp, #104]
+    ldp x18, x19, [sp, #0]
+    ldp x20, x21, [sp, #16]
+    ldp x22, x23, [sp, #32]
+    ldp x24, x25, [sp, #48]
+    ldp x26, x27, [sp, #64]
+    ldp x28, x29, [sp, #80]
+    ldr x30, [sp, #96]
+    add sp, sp, #112
+    ret
+#else
 3:  wfe
     b 3b
+#endif
 /* UART THRE bounded polling; x0 is character. Clobbers x1,x2 only. */
 putc:
     mov w2, #0x8000
@@ -244,6 +271,10 @@ pmu_refuse:
     bl puts
     b pmu_after
 pmu_timeout:
+#ifdef MIPI_DDR_APP
+    mov w0, #1
+    str w0, [sp, #104]
+#endif
     mov w23, w1
     adr x0, pmu_fail
     bl puts
@@ -560,6 +591,10 @@ pg_cleanup:
     bl puts
     b pmu_after
 pg_off_fail:
+#ifdef MIPI_DDR_APP
+    mov w0, #1
+    str w0, [sp, #104]
+#endif
     adr x0, pg_off_bad
     bl puts
     b pmu_after
@@ -783,6 +818,10 @@ lane_timing_loop:
     b pll_disable
 #endif
 pll_lock_fail:
+#ifdef MIPI_DDR_APP
+    mov w0, #1
+    str w0, [sp, #104]
+#endif
     adr x0, pll_bad
     bl puts
 pll_disable:
@@ -923,6 +962,10 @@ lane_verify_off:
     bl puts
     b pll_disable
 lane_cleanup_fail:
+#ifdef MIPI_DDR_APP
+    mov w0, #1
+    str w0, [sp, #104]
+#endif
     adr x0, lane_cleanup_bad
     bl puts
     b pll_disable
@@ -1034,6 +1077,10 @@ host_power_off:
     bl puts
     b lane_cleanup
 host_off_fail:
+#ifdef MIPI_DDR_APP
+    mov w0, #1
+    str w0, [sp, #104]
+#endif
     adr x0, host_off_bad
     bl puts
     b lane_cleanup
@@ -1272,6 +1319,10 @@ panel_exit_done:
     bl puts
     b host_stop
 panel_fail:
+#ifdef MIPI_DDR_APP
+    mov w0, #1
+    str w0, [sp, #104]
+#endif
     mov w16, w1
     adr x0, panel_bad
     bl puts
@@ -2043,6 +2094,9 @@ fb_irq:
     b.ne fb_hold
     adr x0, fb_done
     bl puts
+#ifdef MIPI_DDR_APP
+    str wzr, [sp, #104] /* framebuffer duration and checks passed */
+#endif
 #ifdef MIPI_FB_ROUTE_TEST
     adr x0, fb_final
     bl puts
@@ -2109,6 +2163,10 @@ fb_disable:
 #endif
     b vid_stop
 fb_disable_bad:
+#ifdef MIPI_DDR_APP
+    mov w0, #1
+    str w0, [sp, #104]
+#endif
     adr x0, fb_off_bad
     bl puts
 #ifdef MIPI_FB_WINDOW_TEST
@@ -2123,6 +2181,10 @@ fb_window_failed:
     bl puts
     b fb_disable
 fb_window_restore_failed:
+#ifdef MIPI_DDR_APP
+    mov w0, #1
+    str w0, [sp, #104]
+#endif
     adr x0, fb_window_restore_bad
     bl puts
     b vid_stop
@@ -2601,6 +2663,10 @@ vid_stop:
     mov w22, #19
     b panel_read_resume
 vid_stop_timeout:
+#ifdef MIPI_DDR_APP
+    mov w0, #1
+    str w0, [sp, #104]
+#endif
     mov w16, w1
     adr x0, vid_stop_bad
     bl puts
@@ -3325,7 +3391,11 @@ elmsg: .asciz " EL="
 newline: .asciz "\r\n"
 equals: .asciz " = "
 #ifdef MIPI_PMU_TEST
+#ifdef MIPI_DDR_APP
+done: .asciz "[mipi] diagnostic end; returning to resident loader; cold display preflight required for next run\r\n"
+#else
 done: .asciz "[PMU-TEST] END; power cycle to recover\r\n"
+#endif
 #else
 done: .asciz "[MIPI-CODE472] END; no display writes\r\n"
 #endif
