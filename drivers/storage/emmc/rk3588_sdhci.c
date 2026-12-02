@@ -1,5 +1,9 @@
 #include "rk3588_sdhci.h"
 
+#define BLOCK_SIZE 0x04u
+#define BLOCK_COUNT 0x06u
+#define TRANSFER_MODE 0x0cu
+#define DATA_PORT 0x20u
 #define ARGUMENT 0x08u
 #define COMMAND 0x0eu
 #define RESPONSE 0x10u
@@ -128,4 +132,64 @@ int rk3588_sdhci_command(const struct rk3588_sdhci_io *io, struct rk3588_mmc_cmd
         return -2;
     }
     return 0;
+}
+
+/* 原厂 d0b4..d10c 构造 CMD8/512 字节请求，ec10..ec88 为 PIO 数据路径。
+ * 使用标准 SDHCI 单块 PIO，不依赖 DMA、DDR 对齐或原厂私有对象。 */
+int rk3588_sdhci_ext_csd(const struct rk3588_sdhci_io *io, uint8_t data[512],
+                        uint32_t *status, unsigned polls) {
+    if (!valid(io) || !data || !status || !polls)
+        return -1;
+    *status = 0;
+    unsigned i;
+    for (i = 0; i < polls; ++i) {
+        if (!(io->read32(io->ctx, PRESENT) & 3u))
+            break;
+        io->delay_us(io->ctx, 1);
+    }
+    if (i == polls)
+        return -2;
+
+    io->write32(io->ctx, IRQ_STATUS, 0xffffffffu);
+    io->write8(io->ctx, TIMEOUT_CONTROL, 0x0e);
+    io->write16(io->ctx, BLOCK_SIZE, 512);
+    io->write16(io->ctx, BLOCK_COUNT, 1);
+    io->write16(io->ctx, TRANSFER_MODE, 0x10u); /* 单块、读、PIO */
+    io->write32(io->ctx, ARGUMENT, 0);
+    io->write16(io->ctx, COMMAND, 0x083au); /* CMD8、R1、DATA_PRESENT */
+
+    unsigned words = 0;
+    int cmd_done = 0, data_done = 0;
+    for (i = 0; i < polls; ++i) {
+        uint32_t irq = io->read32(io->ctx, IRQ_STATUS);
+        if (irq & 0xffff8000u) {
+            io->write32(io->ctx, IRQ_STATUS, irq);
+            return -3;
+        }
+        if (irq & 1u) {
+            *status = io->read32(io->ctx, RESPONSE);
+            io->write32(io->ctx, IRQ_STATUS, 1);
+            cmd_done = 1;
+            if (*status & 0xfdf94080u)
+                return -4;
+        }
+        if (irq & 0x20u) {
+            if (words)
+                return -3;
+            io->write32(io->ctx, IRQ_STATUS, 0x20);
+            for (; words < 128; ++words) {
+                uint32_t v = io->read32(io->ctx, DATA_PORT);
+                for (unsigned j = 0; j < 4; ++j)
+                    data[4 * words + j] = (uint8_t)(v >> (8 * j));
+            }
+        }
+        if (irq & 2u) {
+            io->write32(io->ctx, IRQ_STATUS, 2);
+            data_done = 1;
+        }
+        if (cmd_done && data_done)
+            return words == 128 ? 0 : -3;
+        io->delay_us(io->ctx, 1);
+    }
+    return -2;
 }

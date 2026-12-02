@@ -36,4 +36,7 @@ int rk3588_sdhci_reset(const struct rk3588_sdhci_io *, uint8_t mask, unsigned po
 int rk3588_sdhci_caps(const struct rk3588_sdhci_io *, struct rk3588_sdhci_caps *);
 int rk3588_sdhci_command(const struct rk3588_sdhci_io *, struct rk3588_mmc_cmd *,
                          unsigned polls);
+/* CMD8 读取 EXT_CSD；-4 表示卡 R1 错误。失败时缓冲内容不可用。 */
+int rk3588_sdhci_ext_csd(const struct rk3588_sdhci_io *, uint8_t data[512],
+                        uint32_t *status, unsigned polls);
 #endif

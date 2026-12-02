@@ -20,3 +20,17 @@ cc -std=c11 -O2 -Wall -Wextra -Werror -Idrivers/storage/emmc \
 ```
 
 另修正 0x8340 的 CSINC 指令解码：24MHz 至不足 50MHz 的 divider 为 1，CRU 写值 0xff008000。原 375kHz 与 200MHz 分支不变。
+
+## CMD8 与卡识别（追加）
+
+0xd34c 主初始化内 0xd418..0xd42c 构造 CMD0，0xd4a4/0xd4e0/0xd51c 调用 0xd200（CMD1 相关），0xd56c..0xd580 构造 CMD2，0xd5c8..0xd5d8 构造 CMD3，0xd668..0xd678 构造 CMD9。0xd0b4 构造 CMD8 和 512 字节数据请求，0xd988 和 0xda68 调用该函数；0xec48 的读数据指令访问 SDHCI +0x20。0xd990 读 EXT_CSD[192]。
+
+新增 rk3588_sdhci_ext_csd 采用标准 SDHCI PIO 单块读取（不启用 ADMA），rk3588_mmc_identify 按 eMMC 卡识别顺序调度。EXT_CSD 解析 192/196/212..215/226；只支持扇区寻址高容量卡。与原厂不同：固定 OCR 请求、RCA=1，保留 1 bit 低速模式，不发 CMD6、不改 EXT_CSD、不读写用户区。调用者须先配置控制器时钟、电源和中断状态使能；当前未接入启动入口。返回失败不得继续使用卡。
+
+模型测试：
+```sh
+cc -std=c11 -O2 -Wall -Wextra -Werror -Idrivers/storage/emmc \
+    drivers/storage/emmc/rk3588_sdhci.c drivers/storage/emmc/rk3588_mmc_card.c \
+    drivers/storage/emmc/test_mmc_card_model.c -o /tmp/rk3588-card-model
+/tmp/rk3588-card-model
+```
