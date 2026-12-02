@@ -96,7 +96,7 @@ _start:
  str x27,[x0,#64]
 #endif
  bl boot_main
-#ifdef DDR_RETURN_ROM
+#if defined(DDR_RETURN_ROM) && !defined(DDR_NO_RETURN)
  /* boot_main only returns after DDR and reference-policy checks pass. */
  mov sp,x19
  ldr x9,[sp,#104]
