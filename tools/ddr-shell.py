@@ -41,7 +41,14 @@ def execute(words):
         t = hotload.Transport(dev)
         if cmd.startswith("run ") or cmd == "mipi":
             name = words[1] if len(words) == 2 else "mipi"
-            t.command(0xd6, struct.pack("<I", NAMES.index(name)))
+            kind = NAMES.index(name)
+            if dev.bcdDevice >= 0x1101:
+                s = snapshot(t)
+                if not s[10+4*kind]:
+                    raise RuntimeError(f"{name}: not loaded; upload the app first")
+                if kind == 1 and s[5]:
+                    raise RuntimeError("mipi already attempted; display cold-state recovery required")
+            t.command(0xd6, struct.pack("<I", kind))
             print(f"{name}: run acknowledged; execution result on UART", flush=True)
             print("Wait for app end before sending another USB command.")
             return
