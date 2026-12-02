@@ -303,13 +303,13 @@ static int reject4(void) {
 static const unsigned char dev4[] = {18, 1, 1, 2, 0, 0, 0, 64, 0x07, 0x22, 0x0b, 0x35, 0, 5, 0, 0, 0, 1};
 static const unsigned char cfg4[] = {
     9, 2, 32, 0, 1, 1, 0, 0x80, 50,
-    9, 4, 0, 0, 2, 0xff, 0, 0, 0,
+    9, 4, 0, 0, 2, 0xff, 6, 5, 0,
     7, 5, 0x01, 2, 0, 2, 0,
     7, 5, 0x81, 2, 0, 2, 0
 };
 static const unsigned char cfgfs[] = {
     9, 2, 32, 0, 1, 1, 0, 0x80, 50,
-    9, 4, 0, 0, 2, 0xff, 0, 0, 0,
+    9, 4, 0, 0, 2, 0xff, 6, 5, 0,
     7, 5, 0x01, 2, 64, 0, 0,
     7, 5, 0x81, 2, 64, 0, 0
 };
