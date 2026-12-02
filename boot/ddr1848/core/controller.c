@@ -99,6 +99,9 @@ int dfs_post_timing(const dfs_prepare_io *io, uint64_t h, unsigned ch, uint64_t 
     if (!valid(io, h, ch, r) || !value)
         return -2;
     unsigned type = R(r + 0x1b4);
+#ifdef DDR_COLD_ONLY
+    if (type != 8) return -2;
+#endif
     uint64_t b = Q(h + 32 * ch), bank = (uint64_t)(R(b + 0x10008) & 3) << 20;
     uint32_t a = (R(b + bank + 8) >> 16) & 127u, t = (R(b + bank + 8) >> 24) & 127u;
     unsigned divshift = 1;
