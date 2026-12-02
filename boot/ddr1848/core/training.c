@@ -5,7 +5,15 @@
 #define PH 1u
 #define RD(s, o) io->read(io->ctx, (s), (o))
 #define WR(s, o, v) io->write(io->ctx, (s), (o), (v))
+#ifdef DDR_RMW_COMPACT
+static __attribute__((noinline, noclone)) void cold_rmw(const struct cold_io *io, unsigned space, uint32_t off, uint32_t mask, uint32_t bits) {
+    uint32_t old = io->read(io->ctx, space, off);
+    io->write(io->ctx, space, off, (old & mask) | bits);
+}
+#define RM(s, o, k, v) cold_rmw(io, (s), (o), (k), (v))
+#else
 #define RM(s, o, k, v) WR(s, o, (RD(s, o) & (uint32_t)(k)) | (uint32_t)(v))
+#endif
 #define C(o) (0x10000u + (o))
 static unsigned prepare(const struct cold_io *io) {
     unsigned changed = !(RD(CT, C(0x280)) & 0x80000000u);
@@ -131,7 +139,15 @@ int cold_mode8(const struct cold_io *io, unsigned rank, unsigned polls) {
 /* training_mode8 */
 #define RD(o) io->read(io->ctx, (o))
 #define WR(o, v) io->write(io->ctx, (o), (v))
+#ifdef DDR_RMW_COMPACT
+static __attribute__((noinline, noclone)) void training_rmw(const struct training_io *io, uint32_t off, uint32_t mask, uint32_t bits) {
+    uint32_t old = io->read(io->ctx, off);
+    io->write(io->ctx, off, (old & mask) | bits);
+}
+#define RM(o, m, v) training_rmw(io, (o), (m), (v))
+#else
 #define RM(o, m, v) WR(o, (RD(o) & (uint32_t)(m)) | (uint32_t)(v))
+#endif
 static void pulse(const struct training_io *io, void (*delay)(void *, uint32_t)) {
     RM(0x50, ~0u, 0x01000000u);
     delay(io->ctx, 1);
@@ -206,7 +222,11 @@ int training_mode8_inner(const struct training_io *io, void (*delay)(void *, uin
 #define PH 1u
 #define RD(s, o) io->read(io->ctx, (s), (o))
 #define WR(s, o, v) io->write(io->ctx, (s), (o), (v))
+#ifdef DDR_RMW_COMPACT
+#define RM(s, o, k, v) cold_rmw(io, (s), (o), (k), (v))
+#else
 #define RM(s, o, k, v) WR(s, o, (RD(s, o) & (uint32_t)(k)) | (uint32_t)(v))
+#endif
 #define C(o) (0x10000u + (o))
 static uint32_t high_rdphy(void *x, uint32_t o) {
     const struct cold_io *io = x;
