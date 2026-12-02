@@ -61,6 +61,8 @@ static _Noreturn void stop(const char *why, int rc) {
     msg("\n");
     val("rc ", (uint32_t)rc);
     val("stage ", result.stage);
+    val("last ch ", channel);
+    val("last sub ", sub);
     val("prefix ", result.prefix.stage);
     val("first ", result.prefix.cold.first.stage);
     val("second ", result.prefix.cold.second.stage);
@@ -114,9 +116,11 @@ static void progress(void) {
         stage = s;
         channel = c;
         sub = p;
+#if !defined(DDR_RETURN_ROM) || defined(DDR_VERBOSE)
         val("STAGE ", s);
         val("CH ", c);
         val("SUB ", p);
+#endif
     }
 }
 static int in_ws(uint64_t a) {
@@ -226,8 +230,11 @@ static int approve(void *x, uint64_t h, uint64_t r, const struct vendor1848_50bc
     }
     for (unsigned i = 0; i < 4; i++) {
         uint32_t got = raw_read(0xfd58a208ull + 4 * i);
+#if !defined(DDR_RETURN_ROM) || defined(DDR_VERBOSE)
         val("TEMP MAP ", got);
+#endif
         if (got != p[i / 2][i % 2]) {
+            val("actual map ", got);
             val("EXPECTED ", p[i / 2][i % 2]);
             return -2;
         }
