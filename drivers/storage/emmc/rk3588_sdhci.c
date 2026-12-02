@@ -441,7 +441,7 @@ out:
 int rk3588_sdhci_adma_write(const struct rk3588_sdhci_io *io, uint32_t lba,
                           unsigned count, uint32_t table, uint32_t *status,
                           unsigned polls) {
-    if (!valid(io) || !status || !polls || count < 1 || count > 4 ||
+    if (!valid(io) || !status || !polls || count < 1 || count > 128 ||
         lba > UINT32_MAX - (count - 1) || !table || (table & 63u) ||
         !(io->read32(io->ctx, CAPS) & 0x00080000u) ||
         (io->read16(io->ctx, 0x3e) & 0x3ccfu) != 0x8bu)

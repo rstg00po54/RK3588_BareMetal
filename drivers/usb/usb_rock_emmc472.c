@@ -18,6 +18,7 @@
 /* 组合版沿用已验证的 eMMC probe 重定位入口，主体在 0x03001000。 */
 #include "rk3588_mmc_card.h"
 #include "loader_read_buffer.h"
+#include "emmc_write_window.h"
 int emmc_probe_identify(void);
 int emmc_probe_bus8(void);
 const struct rk3588_mmc_card *emmc_probe_card(void);
@@ -29,6 +30,11 @@ int emmc_probe_read_lba(uint32_t lba, uint8_t data[512]);
 int emmc_probe_read_blocks(uint32_t lba, unsigned count, uint8_t *data);
 #endif
 static unsigned storage_ready;
+#if EMMC_WL_SECTORS
+int emmc_probe_write_lba(uint32_t lba, unsigned count);
+static uint32_t wl_lba;
+static unsigned wl_count;
+#endif
 #if defined(RK3588_EMMC_WRITE_TEST) && RK3588_EMMC_WRITE_TEST
 int emmc_probe_write_test(uint32_t lba, unsigned count);
 static unsigned write_staged, write_offset;
@@ -248,6 +254,20 @@ static int bulk_xfer(unsigned ep, unsigned len) {
     barrier();
     return cmd4(ep, 6, (uint32_t)(t >> 32), (uint32_t)t, 0);
 }
+#if EMMC_WL_SECTORS
+/* 仅 phase 7 的完整 WRITE_LBA payload 使用共享缓冲，包含单扇区。 */
+static int wl_out(unsigned len) {
+    if (S.bulk_phase != 7 || !len || len > READ_MAX_SECTORS * 512u ||
+        len != wl_count * 512u || !read_guards()) return 0;
+    OUT_TRB[0] = (uint32_t)READ_BUF_ADDR;
+    OUT_TRB[1] = 0;
+    OUT_TRB[2] = len;
+    OUT_TRB[3] = (1u << 4) | (1u << 11) | (1u << 10) | 3u;
+    barrier();
+    uintptr_t t = (uintptr_t)OUT_TRB;
+    return cmd4(2, 6, (uint32_t)(t >> 32), (uint32_t)t, 0);
+}
+#endif
 static int bulk_start(void) {
     unsigned mps = S.speed == 0 ? 512 : 64;
     uint32_t fifo = rd(0xc304);
@@ -268,6 +288,10 @@ static int bulk_start(void) {
     S.bulk_phase = 1;
     if (!bulk_xfer(2, BULK_LEN)) return 0;
     msg("rockusb cbw ready\n");
+#if EMMC_WL_SECTORS
+    val("wl window start ", EMMC_WRITE_TEST_LBA);
+    val("wl window sectors ", EMMC_WL_SECTORS);
+#endif
     return 1;
 }
 /* USB BOT 的 CBW=31 字节、CSW=13 字节，均为小端字段。
@@ -491,6 +515,9 @@ static int rock_cbw(unsigned actual) {
     if (op != 0xd1
 #if EMMC_ADMA_FAST
         && op != 0x14
+#if EMMC_WL_SECTORS
+        && op != 0x15
+#endif
 #endif
     ) {
         val("rockusb op ", op);
@@ -515,6 +542,27 @@ static int rock_cbw(unsigned actual) {
         S.in_len = 8;
         return bulk_xfer(3, 8);
     }
+#if EMMC_WL_SECTORS
+    if (op == 0x15) {
+        const struct rk3588_mmc_card *card = emmc_probe_card();
+        uint32_t lba = ((uint32_t)p[17] << 24) | ((uint32_t)p[18] << 16) |
+                       ((uint32_t)p[19] << 8) | p[20];
+        unsigned count = ((unsigned)p[22] << 8) | p[23];
+        if (!storage_ready || !card || !hot_cpu_ok() || !read_guards() ||
+            p[12] != 0 || p[14] != 10 || p[16] != 0 || p[21] || p[24] ||
+            S.residue != count * 512u ||
+            !emmc_write_window_ok(EMMC_WRITE_TEST_LBA, EMMC_WL_SECTORS,
+                                  card->sectors, lba, count)) {
+            val("wl refused lba ", lba);
+            val("wl refused count ", count);
+            return 0;
+        }
+        wl_lba = lba;
+        wl_count = count;
+        S.bulk_phase = 7;
+        return wl_out(count * 512u);
+    }
+#endif
     if (storage_ready && p[12] == 0x80) {
         const struct rk3588_mmc_card *card = emmc_probe_card();
         if (!card) return 0;
@@ -620,6 +668,25 @@ static int bulk_event(unsigned ep, unsigned type, unsigned st, uint32_t e) {
         return rock_csw();
     }
 #endif
+#if EMMC_WL_SECTORS
+    if (ep == 2 && S.bulk_phase == 7) {
+        if (remain || S.opcode != 0x15 || !hot_cpu_ok() ||
+            S.residue != wl_count * 512u) return 0;
+        /* USB OUT 已完成，eMMC 独占缓冲直至写入和读回完成。 */
+        unsigned count = wl_count;
+        wl_count = 0;
+        S.residue = 0;
+        if (emmc_probe_write_lba(wl_lba, count)) {
+            storage_ready = 0;
+            val("wl failed lba ", wl_lba);
+            val("wl failed count ", count);
+            return rock_csw();
+        }
+        if (!read_guards()) return 0;
+        S.csw_status = 0;
+        return rock_csw();
+    }
+#endif
     if (ep == 2 && S.bulk_phase == 4) {
         if (remain || hot_state != 1 || hot_done > hot_size ||
             HOT_CHUNK > hot_size - hot_done || !hot_cpu_ok()) return 0;
@@ -662,7 +729,11 @@ static int bulk_event(unsigned ep, unsigned type, unsigned st, uint32_t e) {
                 perf_active = 0;
             } else
 #endif
-            if (S.opcode != 0xd1 || S.csw_status)
+            if ((S.opcode != 0xd1
+#if EMMC_WL_SECTORS
+                && S.opcode != 0x15
+#endif
+                ) || S.csw_status)
                 val("rockusb csw complete ", S.rounds);
             if (hot_jump) {
                 hot_jump = 2; /* host has received CSW; no new OUT DMA */

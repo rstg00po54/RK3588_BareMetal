@@ -1,4 +1,5 @@
 #include "rk3588_sdhci.h"
+#include "emmc_write_window.h"
 #include <assert.h>
 #include <stdio.h>
 struct model { uint8_t r[256]; unsigned commands, count, mode; };
@@ -15,7 +16,7 @@ static void w16(void *p,uint32_t a,uint16_t v) {
     if(a!=0xe)return;
     ++m->commands;
     if(v==0x171a) {
-        assert(m->count==4 && r32(p,8)==4 && !r16(p,0xc));
+        assert(m->count>1 && r32(p,8)==m->count && !r16(p,0xc));
         put(m,0x10,m->mode==5?0x80000900u:0x900u,4);
         put(m,0x30,1,4);
         return;
@@ -36,7 +37,7 @@ int main(void) {
     assert(d[0]==0x02000023 && d[1]==0x02130000 && !d[2] && !d[3]);
     struct model m={0};
     struct rk3588_sdhci_io io={&m,r8,r16,r32,w8,w16,w32,delay};
-    for(unsigned count=1;count<=4;count+=3) {
+    for(unsigned count=1;count<=128;++count) {
         for(unsigned mode=0;mode<=(count==1?4u:5u);++mode) {
             m=(struct model){.count=count,.mode=mode};
             put(&m,0x40,0x00080000,4);put(&m,0x28,0x24,1);put(&m,0x3e,0x8b,2);
@@ -48,6 +49,13 @@ int main(void) {
     }
     m=(struct model){0};
     assert(rk3588_sdhci_adma_write(&io,65536,4,0x02120000,&status,10)==-1 && !m.commands);
+    assert(emmc_write_window_ok(65536,2048,100000,65536,128));
+    assert(emmc_write_window_ok(65536,2048,100000,67456,128));
+    assert(!emmc_write_window_ok(65536,2048,100000,67457,128));
+    assert(!emmc_write_window_ok(65536,2048,100000,65535,1));
+    assert(!emmc_write_window_ok(65536,2048,100000,65536,129));
+    assert(!emmc_write_window_ok(65536,2048,66000,65536,1));
+    assert(!emmc_write_window_ok(0xfffffff0u,32,0xffffffffu,0xfffffff0u,1));
     puts("RK3588 SDHCI CMD24/CMD25 WRITE MODEL PASS");
     return 0;
 }

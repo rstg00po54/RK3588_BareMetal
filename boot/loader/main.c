@@ -3,6 +3,7 @@
 #include "rk3588_sdhci.h"
 #include "rk3588_mmc_card.h"
 #include "loader_read_buffer.h"
+#include "emmc_write_window.h"
 
 #define UART 0xfeb50000u
 #define HOST RK3588_EMMC_BASE
@@ -695,14 +696,14 @@ int emmc_probe_read_blocks(uint32_t lba, unsigned count, uint8_t *data) {
 #if defined(RK3588_EMMC_WRITE_TEST) && RK3588_EMMC_WRITE_TEST
 /* 私有测试入口，固定四扇区窗口；只接受独占共享缓冲。
  * 不在启动过程中调用，不开放分区配置、擦除或通用写入。 */
-int emmc_probe_write_test(uint32_t lba, unsigned count) {
+static int emmc_write_verified(uint32_t lba, unsigned count) {
     uint64_t el, sctlr;
     __asm__ volatile("mrs %0, CurrentEL; mrs %1, sctlr_el3" : "=r"(el), "=r"(sctlr));
     if (el != 12 || (sctlr & 5u) || card.stage != RK_CARD_COMPLETE ||
         !(card.ocr & 0x40000000u) || (card.ext_csd[179] & 7u) ||
-        (card.csd[3] & 0x3000u) || lba != EMMC_WRITE_TEST_LBA ||
-        (count != 1 && count != 4) || lba >= card.sectors ||
-        4u > card.sectors - lba || adma_guard(ADMA_DATA, ADMA_BYTES, 0))
+        (card.csd[3] & 0x3000u) || !count || count > 128 ||
+        lba >= card.sectors || count > card.sectors - lba ||
+        adma_guard(ADMA_DATA, ADMA_BYTES, 0))
         return -1;
     uint8_t ext[512];
     int rc = rk3588_sdhci_ext_csd(&host, ext, &card.status, POLLS);
@@ -715,8 +716,6 @@ int emmc_probe_write_test(uint32_t lba, unsigned count) {
     adma_guard(ADMA_TABLE, 16, 1);
     if (rk3588_sdhci_adma_plan(desc, ADMA_DATA, count)) return -1;
     __asm__ volatile("dsb sy" ::: "memory");
-    hex("write test lba ", lba);
-    hex("write test blocks ", count);
     rc = rk3588_sdhci_adma_write(&host, lba, count, ADMA_TABLE, &card.status, POLLS);
     __asm__ volatile("dsb sy" ::: "memory");
     if (!rc && (adma_guard(ADMA_TABLE, 16, 0) || adma_guard(ADMA_DATA, ADMA_BYTES, 0))) rc = -6;
@@ -740,6 +739,8 @@ int emmc_probe_write_test(uint32_t lba, unsigned count) {
             if (ext[j] != src[n * 512u + j]) rc = -6;
     }
     if (rc) {
+        hex("write failed lba ", lba);
+        hex("write failed blocks ", count);
         hex("write test failed rc ", (uint64_t)(int64_t)rc);
         hex("adma error ", hr8(0, 0x54));
         dump_host();
@@ -753,7 +754,22 @@ int emmc_probe_write_test(uint32_t lba, unsigned count) {
         puts("write state uncertain; restore from host backup after cold restart\r\n");
         return rc;
     }
-    puts("write test readback pass\r\n");
     return 0;
 }
+int emmc_probe_write_test(uint32_t lba, unsigned count) {
+    if (lba != EMMC_WRITE_TEST_LBA || (count != 1 && count != 4) ||
+        lba >= card.sectors || 4u > card.sectors - lba) return -1;
+    hex("write test lba ", lba);
+    hex("write test blocks ", count);
+    int rc = emmc_write_verified(lba, count);
+    if (!rc) puts("write test readback pass\r\n");
+    return rc;
+}
+#if EMMC_WL_SECTORS
+int emmc_probe_write_lba(uint32_t lba, unsigned count) {
+    if (!emmc_write_window_ok(EMMC_WRITE_TEST_LBA, EMMC_WL_SECTORS,
+                              card.sectors, lba, count)) return -1;
+    return emmc_write_verified(lba, count);
+}
+#endif
 #endif
