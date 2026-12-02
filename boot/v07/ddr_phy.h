@@ -11,7 +11,8 @@ static const struct ddr_reg ddr_phy_regs[] = {
     {0x0580, "PHY_RD_DQS_R0_RAW"},
 };
 
-static void ddr_phy(unsigned ch) {
+static void ddr_phy(unsigned ch)
+{
     if (ch >= 4)
         return;
 
@@ -20,8 +21,7 @@ static void ddr_phy(unsigned ch) {
     val("[DDRPHY] channel", ch, 1);
     val("DDRPHY", base, 8);
 
-    if (!ddr_regs(base, ddr_phy_regs,
-                  sizeof(ddr_phy_regs) / sizeof(ddr_phy_regs[0])))
+    if (!ddr_regs(base, ddr_phy_regs, sizeof(ddr_phy_regs) / sizeof(ddr_phy_regs[0])))
         return;
 
     puts0("[DDRPHY] snapshot complete; raw values only\n");

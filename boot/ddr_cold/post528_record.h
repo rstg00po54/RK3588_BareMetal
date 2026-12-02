@@ -7,5 +7,6 @@
  * Pure serializer, no physical reads/writes. map0/map1 are caller-provided
  * readbacks of primary and mirror. flag is original BF80 header flag.
  * This describes the map, NOT measured capacity or memory permission. */
-int post528_ddr_payload(uint8_t *out,size_t cap,const struct lp4x_geo geo[4],unsigned mask,uint32_t map0,uint32_t map1,unsigned flag);
+int post528_ddr_payload(uint8_t *out, size_t cap, const struct lp4x_geo geo[4], unsigned mask,
+                        uint32_t map0, uint32_t map1, unsigned flag);
 #endif

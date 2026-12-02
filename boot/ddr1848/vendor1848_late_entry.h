@@ -6,9 +6,11 @@
  * bank zero. Original a2b8..a540 and acb4..ace0. Stops before VREF.
  * State remains saved/paused on success; any failure after stage 0
  * requires cold restart. No physical backend. */
-struct vendor1848_late_entry_result {
- unsigned stage, ranks_trained;
- struct vendor1848_group_result group;
+struct vendor1848_late_entry_result
+{
+    unsigned stage, ranks_trained;
+    struct vendor1848_group_result group;
 };
-int vendor1848_late_entry(dfs_native *,uint64_t h,uint64_t r,unsigned ch,struct vendor1848_late_entry_result *);
+int vendor1848_late_entry(dfs_native *, uint64_t h, uint64_t r, unsigned ch,
+                          struct vendor1848_late_entry_result *);
 #endif

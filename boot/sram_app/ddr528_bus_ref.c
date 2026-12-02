@@ -1,7 +1,12 @@
 /* Original DDR CODE471 -> custom read-only CODE472, never flash. */
 #include <stdint.h>
 
-#define SYS(reg) ({ uint64_t x; __asm__ volatile("mrs %0, " #reg : "=r"(x)); x; })
+#define SYS(reg)                                                                                   \
+    ({                                                                                             \
+        uint64_t x;                                                                                \
+        __asm__ volatile("mrs %0, " #reg : "=r"(x));                                               \
+        x;                                                                                         \
+    })
 #define UART 0xfeb50000UL
 
 static uint32_t raw(uintptr_t a)

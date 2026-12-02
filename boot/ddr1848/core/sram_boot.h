@@ -8,8 +8,9 @@
 #define SRAM_R_OFF 0x3550u
 #define SRAM_P_OFF 0x38b0u
 #define SRAM_T_OFF 0x3950u
-int sram_workspace_prepare(dfs_native*,uint64_t workspace,unsigned size);
-int sram_workspace_preflight(dfs_native*,uint64_t workspace,unsigned type);
+int sram_workspace_prepare(dfs_native *, uint64_t workspace, unsigned size);
+int sram_workspace_preflight(dfs_native *, uint64_t workspace, unsigned type);
 /* ONLY for model/test backends until the original main's omitted steps are resolved. */
-int sram_model_cold(dfs_native*,uint64_t workspace,unsigned size,unsigned type,main_mapped_result*);
+int sram_model_cold(dfs_native *, uint64_t workspace, unsigned size, unsigned type,
+                    main_mapped_result *);
 #endif
