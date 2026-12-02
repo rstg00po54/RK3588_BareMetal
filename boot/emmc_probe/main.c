@@ -213,3 +213,16 @@ void emmc_probe_main(void) {
     if (!emmc_probe_identify())
         puts("no storage data write; no usb service\r\n");
 }
+
+int emmc_probe_read_lba(uint32_t lba, uint8_t data[512]) {
+    if (card.stage != RK_CARD_COMPLETE || !(card.ocr & 0x40000000u) ||
+        (card.ext_csd[179] & 7u) || lba >= card.sectors)
+        return -1;
+    int rc = rk3588_sdhci_read_lba(&host, lba, data, &card.status, POLLS);
+    if (rc) {
+        hex("read lba fail ", lba);
+        hex("fail rc ", (uint64_t)(int64_t)rc);
+        dump_host();
+    }
+    return rc;
+}
