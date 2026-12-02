@@ -39,4 +39,7 @@ int rk3588_sdhci_command(const struct rk3588_sdhci_io *, struct rk3588_mmc_cmd *
 /* CMD8 读取 EXT_CSD；-4 表示卡 R1 错误。失败时缓冲内容不可用。 */
 int rk3588_sdhci_ext_csd(const struct rk3588_sdhci_io *, uint8_t data[512],
                         uint32_t *status, unsigned polls);
+/* CMD17：仅供已识别的高容量 eMMC 用户区单扇区读取。 */
+int rk3588_sdhci_read_lba(const struct rk3588_sdhci_io *, uint32_t lba,
+                         uint8_t data[512], uint32_t *status, unsigned polls);
 #endif
