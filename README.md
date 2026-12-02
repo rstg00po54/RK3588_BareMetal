@@ -64,6 +64,6 @@ sudo rkdeveloptool db build/rom-return/bin/rk3588-loader.bin
 - `reference/rkbin/`：原厂对照固件及打包工具。
 - `docs/`：技术文档。
 
-MIPI 联合启动和重复初始化仍需单独验证。后续重点为 eMMC 提速、多块读写安全验证和从存储自主启动，而非继续压缩 DDR。
+MIPI 保留原汇编基线 `mipi.bin`，新增原生 C 移植候选 `mipi-c.bin`（仅冷启动后测试，一次运行）。C 版复用公共 DAP1 入口，按实测板级时序而不是通用时钟规划移植。MIPI C 版和重复初始化仍需单独实机验证。早期 SRAM Shell、SAP1 应用及无 USB 功能的旧 CODE472 测试已删除，历史记录可按 Git 提交查阅。后续重点为 eMMC 提速、多块读写安全验证和从存储自主启动，而非继续压缩 DDR。
 
 详见 [DDR 实机记录](drivers/ddr/README.md)、[维护边界](docs/repository-layout.md)、[MIPI 整合说明](docs/ddr-mipi-integration.md)。

@@ -1,5 +1,7 @@
 # 独立 SRAM Shell v0.1 与 UART 热更新
 
+> 历史记录：该独立 SRAM Monitor / Shell 及其配套构建与主机工具已从当前主分支删除。需要复现实验时使用旧基线 `0a1f212`；当前系统采用 DDR 常驻 Loader / DAP1 应用。
+
 早期独立 CODE471 探测在目标板 FF001000、EL3 通过，scratch PASS。该早期实验已移除。本 Shell 不初始化 DDR。
 
 使用板卡 UART2 M0、1500000 8N1。入口代码采用已验证 UART 设置、私有栈、BSS 清零、EL3 异常向量表、有界接收和 CRC32。

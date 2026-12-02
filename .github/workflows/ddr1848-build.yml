@@ -7,6 +7,7 @@ on:
       - 'archive/build/**'
       - 'boot/loader/**'
       - 'drivers/usb/**'
+      - 'drivers/display/mipi/**'
       - 'archive/usb/**'
       - 'apps/ddr/**'
       - 'include/**'
@@ -17,9 +18,6 @@ on:
       - 'drivers/storage/emmc/**'
       - 'tools/test-emmc-model.sh'
       - 'tools/pack-code471.py'
-      - 'boot/sram/**'
-      - 'boot/sram_app/**'
-      - 'boot/sram*.mk'
       - 'Makefile'
       - 'reference/rkbin/**'
       - '.github/workflows/ddr1848-build.yml'
@@ -30,6 +28,7 @@ on:
       - 'archive/build/**'
       - 'boot/loader/**'
       - 'drivers/usb/**'
+      - 'drivers/display/mipi/**'
       - 'archive/usb/**'
       - 'apps/ddr/**'
       - 'include/**'
@@ -40,9 +39,6 @@ on:
       - 'drivers/storage/emmc/**'
       - 'tools/test-emmc-model.sh'
       - 'tools/pack-code471.py'
-      - 'boot/sram/**'
-      - 'boot/sram_app/**'
-      - 'boot/sram*.mk'
       - 'Makefile'
       - '.github/workflows/ddr1848-build.yml'
   workflow_dispatch:
@@ -77,5 +73,3 @@ jobs:
         run: make emmc-model ddr1848-emmc
       - name: SRAM 探测与 DDR 交接构建
         run: make ddr1848-sram-probe ddr1848-handoff
-      - name: SRAM USB Monitor 与应用构建
-        run: make sram sram-app sram-probes

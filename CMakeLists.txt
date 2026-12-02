@@ -226,6 +226,18 @@ add_custom_command(OUTPUT "${mipi_elf}"
     VERBATIM)
 raw_binary(mipi "${mipi_elf}" 65536 1 -j .text)
 
+# C 语言移植候选：复用 DAP1 入口，尚未上板验证。
+compile_object(mipi_c_entry mipi-c "${A}/entry.S" FLAGS -DAPP_KIND=1)
+compile_object(mipi_c_main mipi-c "${A}/mipi.c" FLAGS ${FREESTANDING} -fpie
+    -ffixed-x18 -fno-tree-loop-distribute-patterns "-I${M}/include" "-I${ROOT}/include")
+set(mipi_c_elf "${OBJ}/mipi-c.elf")
+add_custom_command(OUTPUT "${mipi_c_elf}"
+    COMMAND "${AARCH64_LD}" -T "${A}/link.ld"
+        "${mipi_c_entry}" "${mipi_c_main}" "${mipi_draw}" "${mipi_mem}" -o "${mipi_c_elf}"
+    DEPENDS "${mipi_c_entry}" "${mipi_c_main}" "${mipi_draw}" "${mipi_mem}" "${A}/link.ld"
+    VERBATIM)
+raw_binary(mipi-c "${mipi_c_elf}" 65536 1)
+
 # 自动打包冷启动镜像；直连实验只生成原始镜像，禁止误用 db。
 set(packed_loader "")
 if(NOT DDR_NO_RETURN)
@@ -241,6 +253,6 @@ endif()
 
 add_custom_target(firmware ALL DEPENDS
     ${packed_loader} "${OUT}/code471.bin" "${OUT}/code472.bin"
-    "${OUT}/hello.bin" "${OUT}/emmc.bin" "${OUT}/mipi.bin")
+    "${OUT}/hello.bin" "${OUT}/emmc.bin" "${OUT}/mipi.bin" "${OUT}/mipi-c.bin")
 message(STATUS "GNU cross compiler: ${AARCH64_CC}")
 message(STATUS "All firmware output: ${OUT}")

@@ -21,7 +21,7 @@ struct check { uintptr_t a; uint32_t mask, want; };
 struct maskreg { uint32_t off, mask, value; };
 struct state {
     const struct ddr_app_api *api;
-    unsigned panel, host, phy, video, region, window, irq;
+    unsigned panel, host, phy, video, region, window, irq, panel_ready;
 };
 static void barrier(void) {
     __asm__ volatile("dsb sy" ::: "memory");
@@ -236,7 +236,9 @@ static int panel_read(struct state *s) {
     else if ((h&255)==0x1c && ((h>>8)&0xffff)==1) v=rd(DSI+0x2cc)&255;
     else return -1;
     logval(s,"[mipi-c] panel power mode ",v);
-    return irq_ok(s)||wait(s,DSI+0x20,0x70000,0,10000);
+    if (irq_ok(s)||wait(s,DSI+0x20,0x70000,0,10000)) return -1;
+    s->panel_ready=1;
+    return 0;
 }
 static int commit(struct state *s) {
     wr(VOP,0x48004);
@@ -372,12 +374,14 @@ static int cleanup(struct state *s) {
         else if(!bad)s->region=0;
     } else if(s->host)cmd=(rd(DSI+0x1c)&7)==2;
     /* Never close the DMA aperture while region disable is unconfirmed. */
-    if(s->window&&!s->region) {
+    if(s->window&&!s->region &&
+       !wait(s,VOP+0x7e04,0x1f,0x18,10000) &&
+       !wait(s,VOP+0x7f04,0x1f,0x18,10000)) {
         wr(FW,0xffff0000);
         if(rd(FW)!=0xffff0000)bad=1;
         else {wr(FW+4,0);if(rd(FW+4))bad=1;}
     } else if(s->window)bad=1;
-    if(s->host&&cmd&&s->panel) {
+    if(s->host&&cmd&&s->panel_ready) {
         wr(DSI+0x20c,0x100000);upd(DSI+0x104,1,1);
         if(packets(s,ebf410125_exit_sequence,sizeof(ebf410125_exit_sequence)))bad=1;
     }
