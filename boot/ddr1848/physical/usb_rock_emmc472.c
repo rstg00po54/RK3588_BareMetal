@@ -1,6 +1,6 @@
 /* 自研 DDR 后的 CODE472：DWC3 DDR DMA 事件环验证。
  * 组合已实测 eMMC 低速识别与 USB 驱动。
- * V9：保留 V8 只读存储，新增开发用固定 DDR 槽热加载。
+ * V10：保留 V9 热加载，测试 8-bit SDR eMMC。
  */
 #include <stdint.h>
 #define USB 0xfc000000UL
@@ -18,6 +18,7 @@
 /* 组合版沿用已验证的 eMMC probe 重定位入口，主体在 0x03001000。 */
 #include "rk3588_mmc_card.h"
 int emmc_probe_identify(void);
+int emmc_probe_bus8(void);
 const struct rk3588_mmc_card *emmc_probe_card(void);
 int emmc_probe_read_lba(uint32_t lba, uint8_t data[512]);
 static unsigned storage_ready;
@@ -465,7 +466,7 @@ static int reject4(void) {
     return cmd4(0, 4, 0, 0, 0) && arm4();
 }
 
-static const unsigned char dev4[] = {18, 1, 1, 2, 0, 0, 0, 64, 0x07, 0x22, 0x0b, 0x35, 0, 9, 0, 0, 0, 1};
+static const unsigned char dev4[] = {18, 1, 1, 2, 0, 0, 0, 64, 0x07, 0x22, 0x0b, 0x35, 0, 10, 0, 0, 0, 1};
 static const unsigned char cfg4[] = {
     9, 2, 32, 0, 1, 1, 0, 0x80, 50,
     9, 4, 0, 0, 2, 0xff, 6, 5, 0,
@@ -504,7 +505,7 @@ static int handle4(void) {
              idx = setup4[4] | (setup4[5] << 8), len = setup4[6] | (setup4[7] << 8);
     ++setups4;
     if (bm == 0xc0 && req == 0x51 && !v && !idx && len && config4) {
-        static const unsigned char pong[] = {'D','D','R','U','S','B','V','9'};
+        static const unsigned char pong[] = {'D','D','R','U','S','B','V','A'};
         return reply4(pong, sizeof(pong), len, 0);
     }
     if (setups4 <= 16)
@@ -638,7 +639,7 @@ void usb_main(void) {
     uint64_t hz, pc;
     __asm__ volatile("mrs %0,cntfrq_el0" : "=r"(hz));
     __asm__ volatile("adr %0,_start" : "=r"(pc));
-    msg("\nself usbplug rockusb emmc v9\n");
+    msg("\nself usbplug rockusb emmc v10\n");
     val("code472 base ", pc);
     val("cntfrq before ", hz);
     val("gsnpsid ", rd(0xc120));
@@ -687,7 +688,8 @@ void usb_main(void) {
     }
     msg("reset halt pass\n");
     storage_ready = emmc_probe_identify() == 0;
-    if (!storage_ready) { msg("emmc init failed; no storage access\n"); return; }
+    if (storage_ready) storage_ready = emmc_probe_bus8() == 0;
+    if (!storage_ready) msg("emmc init or bus width failed; usb hotload only\n");
     delay(300);
     wr(0xc110, (rd(0xc110) & ~((3u << 12) | (1u << 11))) | (2u << 12));
     wr(0xc200, rd(0xc200) & ~((1u << 6) | (1u << 31)));
