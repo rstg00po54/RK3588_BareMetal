@@ -394,3 +394,39 @@ failed:
     card.stage = RK_CARD_RESET;
     return rc ? rc : -4;
 }
+
+#ifndef EMMC_MULTI_READ
+#define EMMC_MULTI_READ 0
+#endif
+#if EMMC_MULTI_READ
+int emmc_probe_read_blocks(uint32_t lba, unsigned count, uint8_t *data) {
+    if (card.stage != RK_CARD_COMPLETE || !(card.ocr & 0x40000000u) ||
+        (card.ext_csd[179] & 7u) || !data || count < 2 || count > 128 ||
+        lba >= card.sectors || count > card.sectors - lba)
+        return -1;
+    uint64_t start = ticks();
+    int rc = rk3588_sdhci_read_blocks(&host, lba, count, data, &card.status, POLLS);
+    uint64_t elapsed = ticks() - start;
+    if (!rc) {
+        struct rk3588_mmc_cmd cmd = {
+            .index = 13, .argument = (uint32_t)card.rca << 16,
+            .response_type = RK_MMC_R1
+        };
+        rc = rk3588_sdhci_command(&host, &cmd, POLLS);
+        if (!rc && ((cmd.response[0] & 0xfdf94080u) ||
+                    (cmd.response[0] & 0x1f00u) != 0x900u))
+            rc = -4;
+    }
+    if (rc) {
+        hex("cmd18 failed lba ", lba);
+        hex("cmd18 failed rc ", (uint64_t)(int64_t)rc);
+        hex("auto cmd error ", hr16(0, 0x3c));
+        hex("block count remaining ", hr16(0, 6));
+        dump_host();
+        card.stage = RK_CARD_RESET;
+        return rc;
+    }
+    hex("cmd18 read ticks ", elapsed);
+    return 0;
+}
+#endif

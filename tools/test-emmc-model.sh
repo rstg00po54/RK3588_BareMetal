@@ -12,3 +12,5 @@ flags='-std=c11 -O2 -Wall -Wextra -Werror'
 "$O/sdhci"
 "$CC" $flags -I"$E" "$E/rk3588_sdhci.c" "$E/rk3588_mmc_card.c" "$E/test_mmc_card_model.c" -o "$O/card"
 "$O/card"
+"$CC" $flags -I"$E" "$E/rk3588_sdhci.c" "$E/test_sdhci_multiblock.c" -o "$O/multi"
+"$O/multi"

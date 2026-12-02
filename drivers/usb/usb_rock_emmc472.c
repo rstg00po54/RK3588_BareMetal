@@ -21,6 +21,12 @@ int emmc_probe_identify(void);
 int emmc_probe_bus8(void);
 const struct rk3588_mmc_card *emmc_probe_card(void);
 int emmc_probe_read_lba(uint32_t lba, uint8_t data[512]);
+#ifndef EMMC_MULTI_READ
+#define EMMC_MULTI_READ 0
+#endif
+#if EMMC_MULTI_READ
+int emmc_probe_read_blocks(uint32_t lba, unsigned count, uint8_t *data);
+#endif
 static unsigned storage_ready;
 /* 独立 64 KiB DDR 读缓冲；与低地址事件环、0x03001000 主体和栈不重叠。 */
 #define READ_MAX_SECTORS 128u
@@ -442,14 +448,24 @@ static int rock_cbw(unsigned actual) {
             }
             val("read lba ", lba);
             val("read sectors ", count);
-            /* 先完成整个请求的 CMD17 PIO，再一次提交 USB IN TRB。
-             * 不在连续 IN 过程中覆盖 DMA 所有的缓冲区。 */
-            for (unsigned n = 0; n < count; ++n) {
-                uint8_t *dst = count == 1 ? sector_data : READ_BUF + n * 512u;
-                if (emmc_probe_read_lba(lba + n, dst)) {
+            /* 先完成整个读请求，再一次提交 USB IN；失败不发送部分数据。 */
+#if EMMC_MULTI_READ
+            if (count > 1) {
+                if (emmc_probe_read_blocks(lba, count, READ_BUF)) {
                     storage_ready = 0;
-                    msg("emmc read failed; power cycle\n");
+                    msg("emmc cmd18 failed; power cycle\n");
                     return 0;
+                }
+            } else
+#endif
+            {
+                for (unsigned n = 0; n < count; ++n) {
+                    uint8_t *dst = count == 1 ? sector_data : READ_BUF + n * 512u;
+                    if (emmc_probe_read_lba(lba + n, dst)) {
+                        storage_ready = 0;
+                        msg("emmc read failed; power cycle\n");
+                        return 0;
+                    }
                 }
             }
             if (count == 1)

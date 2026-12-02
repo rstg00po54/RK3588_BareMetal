@@ -172,6 +172,7 @@ add_custom_command(OUTPUT "${ddr_elf}"
 raw_binary(code471 "${ddr_elf}" 65536 raw)
 
 # 常驻 Loader CODE472。
+option(EMMC_MULTI_READ "Experimental CMD18 PIO multi-block read" OFF)
 set(EMMC_SPEED_TEST "0" CACHE STRING "0: verified 375kHz; 1: 24MHz legacy; 2: 24MHz then HS SDR approx 50MHz")
 set_property(CACHE EMMC_SPEED_TEST PROPERTY STRINGS 0 1 2)
 if(NOT EMMC_SPEED_TEST MATCHES "^[012]$")
@@ -182,7 +183,7 @@ compile_object(loader_entry loader "${P}/entry.S" FLAGS -Demmc_probe_main=usb_ma
 set(loader_objects "${loader_entry}")
 foreach(src "${ROOT}/drivers/usb/usb_rock_emmc472.c" "${P}/main.c"
     "${E}/rk3588_emmc.c" "${E}/rk3588_sdhci.c" "${E}/rk3588_mmc_card.c" "${MEMOPS}")
-    compile_object(obj loader "${src}" FLAGS ${FREESTANDING} ${ABS_FLAGS} "-DEMMC_SPEED_TEST=${EMMC_SPEED_TEST}" "-I${E}" "-I${P}" "-I${ROOT}/include")
+    compile_object(obj loader "${src}" FLAGS ${FREESTANDING} ${ABS_FLAGS} "-DEMMC_SPEED_TEST=${EMMC_SPEED_TEST}" "-DEMMC_MULTI_READ=$<BOOL:${EMMC_MULTI_READ}>" "-I${E}" "-I${P}" "-I${ROOT}/include")
     list(APPEND loader_objects "${obj}")
 endforeach()
 list(SORT loader_objects)

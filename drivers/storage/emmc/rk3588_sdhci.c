@@ -204,3 +204,79 @@ int rk3588_sdhci_read_lba(const struct rk3588_sdhci_io *io, uint32_t lba,
                          uint8_t data[512], uint32_t *status, unsigned polls) {
     return read_single(io, data, status, polls, 17, lba);
 }
+
+/* CMD18 + Auto CMD12：有界块计数、PIO、不启用 DMA。
+ * 失败后不重试；调用者必须停止存储访问并恢复硬件。 */
+int rk3588_sdhci_read_blocks(const struct rk3588_sdhci_io *io, uint32_t lba,
+                            unsigned count, uint8_t *data, uint32_t *status,
+                            unsigned polls) {
+    if (!valid(io) || !data || !status || !polls || count < 2 || count > 128 ||
+        lba > UINT32_MAX - (count - 1))
+        return -1;
+    *status = 0;
+    unsigned i;
+    for (i = 0; i < polls; ++i) {
+        if (!(io->read32(io->ctx, PRESENT) & 3u))
+            break;
+        io->delay_us(io->ctx, 1);
+    }
+    if (i == polls)
+        return -2;
+    io->write32(io->ctx, IRQ_STATUS, 0xffffffffu);
+    io->write8(io->ctx, TIMEOUT_CONTROL, 0x0e);
+    io->write16(io->ctx, BLOCK_SIZE, 512);
+    io->write16(io->ctx, BLOCK_COUNT, (uint16_t)count);
+    io->write16(io->ctx, TRANSFER_MODE, 0x36u);
+    io->write32(io->ctx, ARGUMENT, lba);
+    io->write16(io->ctx, COMMAND, 0x123au);
+
+    unsigned blocks = 0;
+    int cmd_done = 0;
+    for (i = 0; i < polls; ++i) {
+        uint32_t irq = io->read32(io->ctx, IRQ_STATUS);
+        if (irq & 0xffff8000u)
+            return -3;
+        if (irq & 1u) {
+            *status = io->read32(io->ctx, RESPONSE);
+            io->write32(io->ctx, IRQ_STATUS, 1);
+            if (*status & 0xfdf94080u)
+                return -4;
+            cmd_done = 1;
+        }
+        if (irq & 0x20u) {
+            if (!cmd_done || blocks >= count)
+                return -3;
+            /* 在读取 FIFO 前清除本块事件，避免丢失下一块的事件。 */
+            io->write32(io->ctx, IRQ_STATUS, 0x20u);
+            uint8_t *dst = data + blocks * 512u;
+            for (unsigned w = 0; w < 128; ++w) {
+                uint32_t v = io->read32(io->ctx, DATA_PORT);
+                dst[4*w] = (uint8_t)v;
+                dst[4*w+1] = (uint8_t)(v >> 8);
+                dst[4*w+2] = (uint8_t)(v >> 16);
+                dst[4*w+3] = (uint8_t)(v >> 24);
+            }
+            ++blocks;
+        }
+        if (irq & 2u) {
+            /* Transfer Complete 也必须包含 Auto CMD12 完成。
+             * Auto CMD Error 位及状态均不得非零。 */
+            if (!cmd_done || blocks != count ||
+                (io->read32(io->ctx, IRQ_STATUS) & 0xffff8000u) ||
+                io->read16(io->ctx, 0x3c))
+                return -3;
+            io->write32(io->ctx, IRQ_STATUS, 2u);
+            for (unsigned j = 0; j < polls; ++j) {
+                if (io->read32(io->ctx, IRQ_STATUS) & 0xffff8000u)
+                    return -3;
+                if (!(io->read32(io->ctx, PRESENT) & 3u))
+                    return io->read16(io->ctx, 0x3c) ? -3 : 0;
+                io->delay_us(io->ctx, 1);
+            }
+            return -2;
+        }
+        if (!(irq & 0x20u))
+            io->delay_us(io->ctx, 1);
+    }
+    return -2;
+}
