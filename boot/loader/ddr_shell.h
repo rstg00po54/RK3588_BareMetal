@@ -152,24 +152,32 @@ static void shell_command(void) {
     if (same(s,"help")) {
         raw_text("help | clear | cls | version | status | apps | usb | emmc\r\n"
                  "run app | run emmc | run mipi | mipi | echo <text>\r\n"
+                 "log info | log debug | log status\r\n"
                  "Ctrl-L: clear; Ctrl-C: cancel input\r\n"
 #if EMMC_ADMA_FAST
-                 "perf | perf clear (read timing, hex ticks)\r\n"
+                 "perf | perf raw | perf clear\r\n"
 #endif
                  );
     } else if (same(s,"clear") || same(s,"cls")) raw_text("\033[2J\033[H");
     else if (same(s,"version")) raw_text("rk3588 resident loader v11.1; app abi 1\r\n");
     else if (same(s,"apps")) shell_apps();
     else if (same(s,"usb")) snapshot();
+    else if (same(s,"log info")) { loader_log_verbose = 0; raw_text("Log: info\r\n"); }
+    else if (same(s,"log debug")) { loader_log_verbose = 1; raw_text("Log: debug\r\n"); }
+    else if (same(s,"log status")) raw_text(loader_log_verbose ? "Log: debug\r\n" : "Log: info\r\n");
 #if EMMC_ADMA_FAST
     else if (same(s,"perf")) perf_show();
+    else if (same(s,"perf raw")) perf_raw();
     else if (same(s,"perf clear")) perf_clear();
 #endif
     else if (same(s,"status") || same(s,"emmc")) {
-        val("usb configured ", config4);
-        val("emmc ready ", storage_ready);
+        msg(config4 ? "USB: configured\n" : "USB: not configured\n");
+        storage_summary();
         const struct rk3588_mmc_card *card = emmc_probe_card();
-        if (storage_ready && card) val("emmc sectors ", card->sectors);
+        if (storage_ready && card) {
+            dec("Capacity: ", card->capacity_bytes / 1048576u, " MiB");
+            emmc_log_summary();
+        }
     } else if (same(s,"run app") || same(s,"run emmc") ||
                same(s,"run mipi") || same(s,"mipi")) {
         if (S.bulk_phase != 1 || (rd(CNT) & 0xfffcu)) {

@@ -4,6 +4,7 @@
 #include "rk3588_mmc_card.h"
 #include "loader_read_buffer.h"
 #include "emmc_write_window.h"
+#include "loader_log.h"
 
 #define UART 0xfeb50000u
 #define HOST RK3588_EMMC_BASE
@@ -64,6 +65,9 @@ static void putc(char c) {
         }
     }
 }
+unsigned loader_log_verbose = LOADER_VERBOSE_LOG;
+static uint32_t log_clock_hz;
+static unsigned log_timing, log_tuning_loops;
 static unsigned log_line_start = 1;
 static void puts(const char *s) {
     while (*s) {
@@ -83,6 +87,18 @@ static void hex(const char *s, uint64_t n) {
         putc(digits[(n >> i) & 15]);
     puts("\r\n");
 }
+/* 十进制状态输出；原始寄存器仍使用 hex。 */
+static void number(uint64_t n) {
+    char digits[20];
+    unsigned i = 0;
+    do { digits[i++] = '0' + n % 10u; n /= 10u; } while (n);
+    while (i) putc(digits[--i]);
+}
+static void dec(const char *s, uint64_t n, const char *suffix) {
+    puts(s); number(n); puts(suffix); puts("\r\n");
+}
+#define debug_hex(...) do { if (loader_log_verbose) hex(__VA_ARGS__); } while (0)
+#define debug_puts(s) do { if (loader_log_verbose) puts(s); } while (0)
 static const struct rk3588_emmc_io soc = {0, r32, w32, delay};
 static const struct rk3588_sdhci_io host = {
     0, hr8, hr16, hr32, hw8, hw16, hw32, delay
@@ -99,27 +115,27 @@ static void dump_host(void) {
     hex("response ", hr32(0, 0x10));
 }
 static int host_init(void) {
-    puts("io start\r\n");
+    debug_puts("io start\r\n");
     int rc = rk3588_emmc_iomux(&soc);
     if (rc)
         return rc;
-    puts("io pass\r\n");
+    debug_puts("io pass\r\n");
     rc = rk3588_emmc_clock_set(&soc, 375000);
     if (rc)
         return rc;
-    hex("cru clk ", r32(0, 0xfd7c0434u));
-    puts("host reset start\r\n");
+    debug_hex("cru clk ", r32(0, 0xfd7c0434u));
+    debug_puts("host reset start\r\n");
     rc = rk3588_sdhci_reset(&host, 1, 100000);
     if (rc)
         return rc;
-    puts("host reset pass\r\n");
+    debug_puts("host reset pass\r\n");
     struct rk3588_sdhci_caps caps;
     rc = rk3588_sdhci_caps(&host, &caps);
     if (rc)
         return rc;
-    hex("host version ", caps.version);
-    hex("host caps ", caps.caps);
-    hex("host caps1 ", caps.caps1);
+    debug_hex("host version ", caps.version);
+    debug_hex("host caps ", caps.caps);
+    debug_hex("host caps1 ", caps.caps1);
     if (caps.version == 0xffffu || caps.caps == 0xffffffffu || !caps.caps)
         return -10;
 
@@ -159,21 +175,22 @@ static int host_init(void) {
         return rc;
     hw16(0, 0x2c, hr16(0, 0x2c) | 4u);
     delay(0, 1000);
-    puts("host clock pass\r\n");
+    debug_puts("host clock pass\r\n");
     return 0;
 }
 
 int emmc_probe_identify(void) {
-    puts("\r\nidentify: ram-only driver\r\n");
+    puts("Detecting eMMC...\r\n");
+    log_clock_hz = 0; log_timing = 0; log_tuning_loops = 0;
     uint64_t f;
     __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f));
-    hex("cntfrq before ", f);
+    debug_hex("cntfrq before ", f);
     /* V5.1/V6 已实测：BootROM 交接时 CNTFRQ 为零，物理计数器仍在运行。
      * 只恢复频率寄存器，不重置计数器或写 CRU。 */
     f = 24000000u;
     __asm__ volatile("msr cntfrq_el0, %0; isb" :: "r"(f) : "memory");
     __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f));
-    hex("cntfrq after ", f);
+    debug_hex("cntfrq after ", f);
     if (f != 24000000u) {
         puts("timer frequency fail\r\n");
         return -1;
@@ -188,14 +205,16 @@ int emmc_probe_identify(void) {
         puts("timer stopped; no emmc access\r\n");
         return -1;
     }
-    puts("timer pass\r\n");
+    debug_puts("timer pass\r\n");
     int rc = host_init();
     if (!rc) {
-        puts("card identify start\r\n");
+        debug_puts("card identify start\r\n");
         rc = rk3588_mmc_identify(&host, &card, POLLS, 10000);
-        hex("card stage ", card.stage);
-        hex("ocr ", card.ocr);
-        hex("r1 ", card.status);
+        if (rc || loader_log_verbose) {
+            hex("card stage ", card.stage);
+            hex("ocr ", card.ocr);
+            hex("r1 ", card.status);
+        }
     }
     if (rc) {
         hex("fail rc ", (uint64_t)(int64_t)rc);
@@ -203,15 +222,16 @@ int emmc_probe_identify(void) {
         return rc;
     }
     for (unsigned i = 0; i < 4; ++i)
-        hex("cid ", card.cid[i]);
+        debug_hex("cid ", card.cid[i]);
     for (unsigned i = 0; i < 4; ++i)
-        hex("csd ", card.csd[i]);
-    hex("ext csd rev ", card.ext_csd_rev);
-    hex("card type ", card.card_type);
-    hex("sectors ", card.sectors);
-    hex("capacity bytes ", card.capacity_bytes);
-    hex("boot part bytes ", card.boot_partition_bytes);
-    puts("emmc identify pass\r\n");
+        debug_hex("csd ", card.csd[i]);
+    debug_hex("ext csd rev ", card.ext_csd_rev);
+    debug_hex("card type ", card.card_type);
+    debug_hex("sectors ", card.sectors);
+    debug_hex("capacity bytes ", card.capacity_bytes);
+    debug_hex("boot part bytes ", card.boot_partition_bytes);
+    dec("Capacity: ", card.capacity_bytes / 1048576u, " MiB");
+    log_clock_hz = 375000u;
     return 0;
 }
 
@@ -270,7 +290,7 @@ static int multi_selftest(void) {
     if (card.sectors < 128) return -1;
     for (unsigned k = 0; k < sizeof sizes / sizeof sizes[0]; ++k) {
         unsigned count = sizes[k];
-        hex("cmd18 segmented selftest blocks ", count);
+        debug_hex("cmd18 segmented selftest blocks ", count);
         int rc = emmc_probe_read_blocks(0, count, buf);
         if (rc) return rc;
         for (unsigned n = 0; n < count; ++n) {
@@ -284,9 +304,9 @@ static int multi_selftest(void) {
                 }
         }
 #if EMMC_ADMA_FAST
-        hex("adma selftest dma ticks ", emmc_probe_dma_ticks());
+        debug_hex("adma selftest dma ticks ", emmc_probe_dma_ticks());
 #endif
-        puts("cmd18 selftest compare pass\r\n");
+        debug_puts("cmd18 selftest compare pass\r\n");
     }
     return 0;
 }
@@ -302,7 +322,7 @@ static int speed_clock(uint32_t hz, unsigned timing) {
     if (rk3588_emmc_clock_set(&soc, hz))
         return -2;
     uint32_t cru = r32(0, 0xfd7c0434u);
-    hex("speed cru ", cru);
+    debug_hex("speed cru ", cru);
     if ((cru & 0xff00u) != (plan.cru_value & 0xff00u))
         return -3;
     hw16(0, 0x2c, 1);
@@ -316,7 +336,7 @@ static int speed_clock(uint32_t hz, unsigned timing) {
         return -4;
     hw16(0, 0x2c, hr16(0, 0x2c) | 4u);
     delay(0, 1000);
-    hex("speed host clock ", hr16(0, 0x2c));
+    debug_hex("speed host clock ", hr16(0, 0x2c));
     return (hr16(0, 0x2c) & 7u) == 7u ? 0 : -5;
 }
 
@@ -326,7 +346,8 @@ static int speed_status(void) {
         .response_type = RK_MMC_R1
     };
     int rc = rk3588_sdhci_command(&host, &cmd, POLLS);
-    hex("speed cmd13 r1 ", cmd.response[0]);
+    if (loader_log_verbose || rc || (cmd.response[0] & 0xfdf94080u) ||
+        (cmd.response[0] & 0x1f00u) != 0x900u) hex("speed cmd13 r1 ", cmd.response[0]);
     return rc || (cmd.response[0] & 0xfdf94080u) ||
         (cmd.response[0] & 0x1f00u) != 0x900u ? -1 : 0;
 }
@@ -335,7 +356,7 @@ static int speed_verify(const uint8_t *reference, unsigned hs) {
     uint8_t buf[512];
     if (speed_status() || rk3588_sdhci_ext_csd(&host, buf, &card.status, POLLS))
         return -1;
-    hex("hs_timing ", buf[185]);
+    if (loader_log_verbose || (buf[185] & 15u) != hs) hex("hs_timing ", buf[185]);
     if ((buf[185] & 15u) != hs || (buf[179] & 7u) ||
         buf[192] != card.ext_csd[192] || buf[196] != card.ext_csd[196] ||
         buf[226] != card.ext_csd[226])
@@ -362,7 +383,7 @@ static int hs200_test(const uint8_t *reference, uint32_t m) {
     if (!(card.card_type & 0x10u) || !(hr32(0, 0x44) & 2u) ||
         !(hr8(0, 0x28) & 0x20u) || (hr32(0, 0x24) & 7u))
         return -1;
-    puts("hs200: fixed 1.8v io; no regulator changes\r\n");
+    debug_puts("hs200: fixed 1.8v io; no regulator changes\r\n");
     uint16_t ctrl = hr16(0, 0x3e);
     if (ctrl & 0x3c00u) return -1;
     /* 信号电压选择位，仅控制器内部；板端固定 1.8V。
@@ -373,7 +394,7 @@ static int hs200_test(const uint8_t *reference, uint32_t m) {
         .index = 6, .argument = 0x03b90200u, .response_type = RK_MMC_R1B
     };
     int rc = rk3588_sdhci_command(&host, &cmd, POLLS);
-    hex("hs200 cmd6 r1 ", cmd.response[0]);
+    if (loader_log_verbose || rc || (cmd.response[0] & 0xfdf94080u)) hex("hs200 cmd6 r1 ", cmd.response[0]);
     if (rc || (cmd.response[0] & 0xfdf94080u)) return -3;
     hw16(0, 0x2c, 0);
     hw16(0, 0x3e, (hr16(0, 0x3e) & (uint16_t)~0xc7u) | 0x0bu);
@@ -391,7 +412,7 @@ static int hs200_test(const uint8_t *reference, uint32_t m) {
     if (i == 20000) return -5;
     hw16(0, 0x2c, 0);
     rc = rk3588_emmc_hs200_phy(&soc, 20000);
-    hex("hs200 dll status ", hr32(0, 0x840));
+    if (rc || loader_log_verbose) hex("hs200 dll status ", hr32(0, 0x840));
     if (rc) return -6;
     hw16(0, 0x2c, 1);
     for (i = 0; i < 20000; ++i) {
@@ -401,20 +422,25 @@ static int hs200_test(const uint8_t *reference, uint32_t m) {
     if (i == 20000) return -5;
     hw16(0, 0x2c, 7);
     delay(0, 1000);
-    hex("hs200 estimated clock hz ", m * 1000000u);
-    hex("hs200 host control2 ", hr16(0, 0x3e));
+    debug_hex("hs200 estimated clock hz ", m * 1000000u);
+    debug_hex("hs200 host control2 ", hr16(0, 0x3e));
     unsigned loops = 0;
-    puts("hs200 cmd21 tuning start\r\n");
+    debug_puts("hs200 cmd21 tuning start\r\n");
     rc = rk3588_sdhci_tune_hs200(&host, 50000, &loops);
-    hex("hs200 tuning loops ", loops);
-    hex("hs200 tuning control2 ", hr16(0, 0x3e));
+    if (rc || loader_log_verbose) {
+        hex("hs200 tuning loops ", loops);
+        hex("hs200 tuning control2 ", hr16(0, 0x3e));
+    }
     if (rc) {
         hex("hs200 tuning rc ", (uint64_t)(int64_t)rc);
         return -7;
     }
-    puts("hs200 cmd21 tuning pass\r\n");
+    debug_puts("hs200 cmd21 tuning pass\r\n");
     if (speed_verify(reference, 2)) return -8;
-    puts("hs200 reference compare pass\r\n");
+    debug_puts("hs200 reference compare pass\r\n");
+    log_clock_hz = m * 1000000u;
+    log_timing = 2;
+    log_tuning_loops = loops;
     return 0;
 }
 #endif
@@ -426,12 +452,13 @@ static int speed_test(void) {
     for (unsigned n = 0; n < 8; ++n)
         if (rk3588_sdhci_read_lba(&host, n, reference + n * 512u, &card.status, POLLS))
             return -2;
-    puts("speed_test(): 375 khz reference pass\r\n");
+    debug_puts("speed_test(): 375 khz reference pass\r\n");
     if (speed_clock(24000000u, 0) || speed_verify(reference, 0))
         return -3;
-    puts("speed_test(): 24 mhz legacy sdr readback pass\r\n");
+    debug_puts("speed_test(): 24 mhz legacy sdr readback pass\r\n");
+    log_clock_hz = 24000000u;
 #if EMMC_MULTI_READ && !EMMC_ADMA2
-    puts("cmd18 selftest: 24 mhz\r\n");
+    debug_puts("cmd18 selftest: 24 mhz\r\n");
     if (multi_selftest()) return -7;
 #endif
 #if EMMC_SPEED_TEST == 2
@@ -448,9 +475,9 @@ static int speed_test(void) {
     struct rk3588_mmc_cmd cmd = {
         .index = 6, .argument = 0x03b90100u, .response_type = RK_MMC_R1B
     };
-    puts("speed_test(): cmd6 hs_timing 1\r\n");
+    debug_puts("speed_test(): cmd6 hs_timing 1\r\n");
     int rc = rk3588_sdhci_command(&host, &cmd, POLLS);
-    hex("hs cmd6 r1 ", cmd.response[0]);
+    if (loader_log_verbose || rc || (cmd.response[0] & 0xfdf94080u)) hex("hs cmd6 r1 ", cmd.response[0]);
     if (rc || (cmd.response[0] & 0xfdf94080u))
         return -5;
     /* 只设置高速 SDR 位，不进入 HS200/DDR52，不修改信号电压。 */
@@ -459,12 +486,16 @@ static int speed_test(void) {
         speed_status() || speed_clock(50000000u, 1) ||
         speed_verify(reference, 1))
         return -6;
-    hex("hs estimated clock hz ", m * 250000u);
-    puts("speed_test(): hs sdr readback pass\r\n");
+    debug_hex("hs estimated clock hz ", m * 250000u);
+    debug_puts("speed_test(): hs sdr readback pass\r\n");
+    log_clock_hz = m * 250000u;
+    log_timing = 1;
 #if EMMC_HS200
     rc = hs200_test(reference, m);
     if (rc) {
         hex("hs200 failed stage ", (uint64_t)(int64_t)rc);
+        hex("hs200 dll status ", hr32(0, 0x840));
+        hex("hs200 control2 ", hr16(0, 0x3e));
         dump_host();
         /* 没有正在运行的 DMA；停止命令/数据线及卡时钟，不在不明卡状态重试。 */
         if (rk3588_sdhci_reset(&host, 6, 100000))
@@ -472,9 +503,9 @@ static int speed_test(void) {
         hw16(0, 0x2c, 0);
         return -9;
     }
-    puts("multiblock selftest: hs200\r\n");
+    debug_puts("multiblock selftest: hs200\r\n");
 #else
-    puts("multiblock selftest: hs sdr\r\n");
+    debug_puts("multiblock selftest: hs sdr\r\n");
 #endif
 #if EMMC_MULTI_READ
     if (multi_selftest()) return -8;
@@ -486,15 +517,33 @@ static int speed_test(void) {
 
 /* V10：只切换易失 BUS_WIDTH[183]，保留 375 kHz SDR/PIO。
  * 此函数只在完整识别后调用；失败不继续数据访问。 */
+void emmc_log_summary(void) {
+    if (card.stage != RK_CARD_COMPLETE) { puts("Storage: unavailable\r\n"); return; }
+    puts("Mode: ");
+    puts(log_timing == 2 ? "HS200" : log_timing == 1 ? "HS SDR" : "Legacy SDR");
+    puts(", 8-bit, ");
+    number(log_clock_hz / 1000000u);
+    if (log_clock_hz % 1000000u) {
+        puts("."); number((log_clock_hz % 1000000u) / 1000u / 100u);
+        if (log_clock_hz < 1000000u) { number((log_clock_hz % 100000u) / 10000u); number((log_clock_hz % 10000u) / 1000u); }
+    }
+    puts(" MHz (estimated)\r\n");
+    if (log_timing == 2) dec("CMD21 tuning: PASS, ", log_tuning_loops, " rounds");
+#if EMMC_ADMA2
+    puts("Transfer: ADMA2 (64 KiB max/request)\r\n");
+#else
+    puts("Transfer: PIO\r\n");
+#endif
+}
 int emmc_probe_bus8(void) {
     if (card.stage != RK_CARD_COMPLETE || !(hr32(0, 0x40) & (1u << 18)) ||
         (card.ext_csd[179] & 7u)) return -1;
-    puts("emmc cmd6: bus_width 8 bit sdr\r\n");
+    debug_puts("emmc cmd6: bus_width 8 bit sdr\r\n");
     struct rk3588_mmc_cmd cmd = {
         .index = 6, .argument = 0x03b70200u, .response_type = RK_MMC_R1B
     };
     int rc = rk3588_sdhci_command(&host, &cmd, POLLS);
-    hex("cmd6 r1 ", cmd.response[0]);
+    if (loader_log_verbose || rc || (cmd.response[0] & 0xfdf94080u)) hex("cmd6 r1 ", cmd.response[0]);
     if (rc || (cmd.response[0] & 0xfdf94080u)) goto failed;
     /* 卡完成切换后才修改 host 的 8-bit 位；清除 4-bit 位。 */
     hw8(0, 0x28, (hr8(0, 0x28) & (uint8_t)~2u) | 0x20u);
@@ -504,7 +553,7 @@ int emmc_probe_bus8(void) {
         .response_type = RK_MMC_R1
     };
     rc = rk3588_sdhci_command(&host, &cmd, POLLS);
-    hex("cmd13 r1 ", cmd.response[0]);
+    if (loader_log_verbose || rc || (cmd.response[0] & 0xfdf94080u)) hex("cmd13 r1 ", cmd.response[0]);
     if (rc || (cmd.response[0] & 0xfdf94080u) ||
         (cmd.response[0] & 0x1f00u) != 0x900u) goto failed;
     uint8_t check[512];
@@ -517,7 +566,7 @@ int emmc_probe_bus8(void) {
         check[226] != card.ext_csd[226]) goto failed;
     for (unsigned i = 212; i < 216; ++i)
         if (check[i] != card.ext_csd[i]) goto failed;
-    puts("emmc bus 8 bit sdr pass\r\n");
+    debug_puts("emmc bus 8 bit sdr pass\r\n");
 #if EMMC_SPEED_TEST
     rc = speed_test();
     if (rc) {
@@ -525,9 +574,11 @@ int emmc_probe_bus8(void) {
         goto failed;
     }
 #endif
+    emmc_log_summary();
+    puts("Data self-test: PASS\r\n");
     return 0;
 failed:
-    puts("emmc bus width fail\r\n");
+    puts("ERROR: eMMC initialization or data self-test failed\r\n");
     hex("fail rc ", (uint64_t)(int64_t)(rc ? rc : -4));
     dump_host();
     card.stage = RK_CARD_RESET;
@@ -625,7 +676,7 @@ static int adma_read(uint32_t lba, unsigned count, uint8_t *data) {
     __asm__ volatile("dsb sy" ::: "memory");
 #else
     for (unsigned n = 0; n < count * 512u; ++n) data[n] = buf[n];
-    hex("adma read ticks ", elapsed);
+    debug_hex("adma read ticks ", elapsed);
 #endif
     return 0;
 }
@@ -687,7 +738,7 @@ int emmc_probe_read_blocks(uint32_t lba, unsigned count, uint8_t *data) {
         card.stage = RK_CARD_RESET;
         return rc;
     }
-    hex("cmd18 segmented read ticks ", elapsed);
+    debug_hex("cmd18 segmented read ticks ", elapsed);
     return 0;
 #endif
 }

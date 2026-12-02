@@ -19,8 +19,10 @@
 #include "rk3588_mmc_card.h"
 #include "loader_read_buffer.h"
 #include "emmc_write_window.h"
+#include "loader_log.h"
 int emmc_probe_identify(void);
 int emmc_probe_bus8(void);
+void emmc_log_summary(void);
 const struct rk3588_mmc_card *emmc_probe_card(void);
 int emmc_probe_read_lba(uint32_t lba, uint8_t data[512]);
 #ifndef EMMC_MULTI_READ
@@ -131,6 +133,17 @@ static void val(const char *s, uint64_t v) {
         put("0123456789abcdef"[(v >> i) & 15]);
     msg("\n");
 }
+static void number(uint64_t n) {
+    char digits[20];
+    unsigned i = 0;
+    do { digits[i++] = '0' + n % 10u; n /= 10u; } while (n);
+    while (i) put(digits[--i]);
+}
+static void dec(const char *s, uint64_t n, const char *suffix) {
+    msg(s); number(n); msg(suffix); msg("\n");
+}
+#define debug_val(...) do { if (loader_log_verbose) val(__VA_ARGS__); } while (0)
+#define debug_msg(s) do { if (loader_log_verbose) msg(s); } while (0)
 static int wait(unsigned off, uint32_t mask, uint32_t want, unsigned ms) {
     uint64_t t = ticks();
     for (unsigned i = 0; i < 20000000u; ++i) {
@@ -268,10 +281,23 @@ static int wl_out(unsigned len) {
     return cmd4(2, 6, (uint32_t)(t >> 32), (uint32_t)t, 0);
 }
 #endif
+static void storage_summary(void) {
+    if (!storage_ready || !emmc_probe_card()) { msg("eMMC: unavailable; hotload only\n"); return; }
+#if EMMC_WL_SECTORS
+    msg("eMMC: rl / wl enabled (restricted range)\n");
+    dec("Write start LBA: ", EMMC_WRITE_TEST_LBA, "");
+    dec("Write sectors: ", EMMC_WL_SECTORS, "");
+#elif defined(RK3588_EMMC_WRITE_TEST) && RK3588_EMMC_WRITE_TEST
+    msg("eMMC: rl enabled; private 4-sector write test only\n");
+    dec("Test start LBA: ", EMMC_WRITE_TEST_LBA, "");
+#else
+    msg("eMMC: read-only (rl)\n");
+#endif
+}
 static int bulk_start(void) {
     unsigned mps = S.speed == 0 ? 512 : 64;
     uint32_t fifo = rd(0xc304);
-    val("tx fifo1 ", fifo);
+    debug_val("tx fifo1 ", fifo);
     if (!(fifo & 0xffffu)) {
         msg("bulk fifo1 empty\n");
         return 0;
@@ -287,11 +313,9 @@ static int bulk_start(void) {
     wr(0xc720, 15);
     S.bulk_phase = 1;
     if (!bulk_xfer(2, BULK_LEN)) return 0;
-    msg("rockusb cbw ready\n");
-#if EMMC_WL_SECTORS
-    val("wl window start ", EMMC_WRITE_TEST_LBA);
-    val("wl window sectors ", EMMC_WL_SECTORS);
-#endif
+    msg(S.speed == 0 ? "USB: High Speed (480 Mbps) [OK]\n" : "USB: Full Speed (12 Mbps) [OK]\n");
+    msg("RockUSB: ready\n");
+    storage_summary();
     return 1;
 }
 /* USB BOT 的 CBW=31 字节、CSW=13 字节，均为小端字段。
@@ -314,7 +338,7 @@ static struct {
 } read_perf;
 static uint64_t perf_begin, perf_data, perf_csw, perf_dma;
 static unsigned perf_bytes, perf_active;
-static void perf_show(void) {
+static void perf_raw(void) {
     val("perf timer hz ", 24000000u);
     val("perf read requests ", read_perf.requests);
     val("perf bytes ", read_perf.bytes);
@@ -325,6 +349,24 @@ static void perf_show(void) {
     val("perf total ticks ", read_perf.total);
     val("perf max dma ticks ", read_perf.max_dma);
     val("perf span ticks ", read_perf.requests ? read_perf.last - read_perf.first : 0);
+}
+static void ms(const char *s, uint64_t t) {
+    uint64_t us = t / 24u;
+    msg(s); number(us / 1000u); put('.');
+    unsigned frac = (unsigned)(us % 1000u);
+    put('0' + frac / 100u); put('0' + frac / 10u % 10u); put('0' + frac % 10u);
+    msg(" ms\n");
+}
+static void perf_show(void) {
+    dec("Read requests: ", read_perf.requests, "");
+    dec("Read bytes: ", read_perf.bytes, " B");
+    ms("eMMC DMA: ", read_perf.dma);
+    ms("Storage total: ", read_perf.storage);
+    ms("USB data IN: ", read_perf.usb_in);
+    ms("USB status (CSW): ", read_perf.csw);
+    ms("Slowest DMA: ", read_perf.max_dma);
+    ms("Request total: ", read_perf.total);
+    ms("Device elapsed: ", read_perf.requests ? read_perf.last - read_perf.first : 0);
 }
 static void perf_clear(void) {
     read_perf = (__typeof__(read_perf)){0};
@@ -421,17 +463,17 @@ static int hot_command(const volatile unsigned char *p, unsigned op) {
             hot_crc = get_le(p + 20);
             hot_state = 1;
             S.csw_status = 0;
-            val("hot upload size ", hot_size);
+            dec("hot upload: ", hot_size, " bytes");
         }
     } else if (op == 0xd2) {
         if (hot_state == 1 && hot_done == hot_size) {
             barrier();
             uint32_t crc = hot_checksum();
-            val("hot crc32 ", crc);
+            debug_val("hot crc32 ", crc);
             hot_state = crc == hot_crc ? 2 : 3;
             if (hot_state == 2) {
                 S.csw_status = 0;
-                msg("hot upload crc32 pass\n");
+                msg("hot upload: CRC32 [OK]\n");
             }
         }
     } else if (op == 0xd3) {
@@ -520,9 +562,9 @@ static int rock_cbw(unsigned actual) {
 #endif
 #endif
     ) {
-        val("rockusb op ", op);
-        val("rockusb tag ", S.tag);
-        val("rockusb length ", S.residue);
+        debug_val("rockusb op ", op);
+        debug_val("rockusb tag ", S.tag);
+        debug_val("rockusb length ", S.residue);
     }
 #if defined(RK3588_EMMC_WRITE_TEST) && RK3588_EMMC_WRITE_TEST
     if (op >= 0xd9 && op <= 0xdb) return write_test_command(p, op);
@@ -697,7 +739,7 @@ static int bulk_event(unsigned ep, unsigned type, unsigned st, uint32_t e) {
         if (!hot_guards()) return 0;
         hot_done += HOT_CHUNK;
         if (hot_done == hot_size || !(hot_done % 4096u))
-            val("hot received bytes ", hot_done);
+            debug_val("hot received bytes ", hot_done);
         S.residue = 0;
         S.csw_status = 0;
         return rock_csw();
@@ -734,7 +776,7 @@ static int bulk_event(unsigned ep, unsigned type, unsigned st, uint32_t e) {
                 && S.opcode != 0x15
 #endif
                 ) || S.csw_status)
-                val("rockusb csw complete ", S.rounds);
+                if (loader_log_verbose || S.csw_status) val("rockusb csw complete ", S.rounds);
             if (hot_jump) {
                 hot_jump = 2; /* host has received CSW; no new OUT DMA */
                 return 0;
@@ -805,7 +847,7 @@ static int handle4(void) {
         return reply4(pong, sizeof(pong), len, 0);
     }
     if (setups4 <= 16)
-        val("setup ", ((uint64_t)bm << 56) | ((uint64_t)req << 48) |
+        debug_val("setup ", ((uint64_t)bm << 56) | ((uint64_t)req << 48) |
             ((uint64_t)v << 32) | ((uint64_t)idx << 16) | len);
     if (bm == 0x80 && req == 6 && (v & 255) == 0 && idx == 0 && len) {
         switch (v >> 8) {
@@ -818,7 +860,7 @@ static int handle4(void) {
             case 7:
                 return reply4(S.speed == 0 ? cfgfs : cfg4, sizeof(cfg4), len, 1);
             case 0x0f:
-                val("bos reply length ", len < sizeof(bos4) ? len : sizeof(bos4));
+                debug_val("bos reply length ", len < sizeof(bos4) ? len : sizeof(bos4));
                 return reply4(bos4, sizeof(bos4), len, 0);
         }
     }
@@ -859,7 +901,7 @@ static int handle4(void) {
         return 1;
     }
     ++stalls4;
-    if (stalls4 <= 8) val("stall req ", ((uint64_t)bm << 8) | req);
+    if (stalls4 <= 8) debug_val("stall req ", ((uint64_t)bm << 8) | req);
     return reject4();
 }
 
@@ -882,13 +924,13 @@ static int poll_ep(void) {
                 ++resets4;
                 config_reported = config4 = 0;
                 wr(0xc700, rd(0xc700) & ~(127u << 3));
-                msg("usb bus reset\n");
+                debug_msg("usb bus reset\n");
                 if (phase4 != 1 || S.bulk_phase) ok = 0;
             } else if (type == 2) {
                 ++connects4;
                 unsigned speed = rd(DSTS) & 7;
                 S.speed = speed;
-                val("usb connect speed ", speed);
+                debug_val("usb connect speed ", speed);
                 if (speed > 1) ok = 0;
             } else if (type == 0) {
                 config_reported = config4 = 0;
@@ -912,7 +954,7 @@ static int poll_ep(void) {
                 else if (phase4 == 4 && ep == status_ep4) {
                     if (config4 && !config_reported) {
                         config_reported = 1;
-                        msg("ddr usb ep0 configured pass\n");
+                        debug_msg("ddr usb ep0 configured pass\n");
                         if (!bulk_start()) return 0;
                     }
                     ok = arm4();
@@ -935,10 +977,10 @@ void usb_main(void) {
     uint64_t hz, pc;
     __asm__ volatile("mrs %0,cntfrq_el0" : "=r"(hz));
     __asm__ volatile("adr %0,_start" : "=r"(pc));
-    msg("\n========== code472 start: resident loader v11.1 ==========\n");
-    val("code472 base ", pc);
-    val("cntfrq before ", hz);
-    val("gsnpsid ", rd(0xc120));
+    msg("\n===== RK3588 Resident Loader v11.1 =====\n");
+    debug_val("code472 base ", pc);
+    debug_val("cntfrq before ", hz);
+    debug_val("gsnpsid ", rd(0xc120));
     if (rd(0xc120) != 0x5533300au) {
         msg("usb id guard fail\n");
         return;
@@ -947,7 +989,7 @@ void usb_main(void) {
     hz = 24000000u;
     __asm__ volatile("msr cntfrq_el0,%0; isb" :: "r"(hz) : "memory");
     __asm__ volatile("mrs %0,cntfrq_el0" : "=r"(hz));
-    val("cntfrq after ", hz);
+    debug_val("cntfrq after ", hz);
     if (hz != 24000000u) {
         msg("cntfrq write fail\n");
         return;
@@ -970,10 +1012,10 @@ void usb_main(void) {
             return;
         }
     }
-    msg("code472 timer pass\n");
-    snapshot();
+    msg("Timer: 24 MHz [OK]\n");
+    if (loader_log_verbose) snapshot();
     if (halt_device()) {
-        msg("old halt pass\n");
+        debug_msg("old halt pass\n");
         delay(300);
     } else {
         msg("old halt timeout; device reset\n");
@@ -982,7 +1024,7 @@ void usb_main(void) {
         msg("reset fail; power cycle\n");
         return;
     }
-    msg("reset halt pass\n");
+    debug_msg("reset halt pass\n");
     storage_ready = emmc_probe_identify() == 0;
     if (storage_ready) storage_ready = emmc_probe_bus8() == 0;
     if (!storage_ready) msg("emmc init or bus width failed; usb hotload only\n");
@@ -1009,7 +1051,7 @@ void usb_main(void) {
             return;
         }
     }
-    msg("ddr ring cpu test pass\n");
+    debug_msg("ddr ring cpu test pass\n");
     wr(0xc400, RING);
     wr(0xc404, 0);
     wr(0xc408, 0x80000100u);
@@ -1018,7 +1060,7 @@ void usb_main(void) {
         msg("ring reg readback fail\n");
         return;
     }
-    msg("ddr ring reg pass\n");
+    debug_msg("ddr ring reg pass\n");
     /* 在控制器仍停止时初始化 DMA 工作区。 */
     for (unsigned i = 0; i < 0xf00 / 4; ++i)
         ((volatile uint32_t *)0x02002200UL)[i] = 0;
@@ -1036,8 +1078,8 @@ void usb_main(void) {
     }
     barrier();
     if (!read_guards() || !hot_guards()) goto fail;
-    msg("read buffer guard pass\n");
-    msg("hot slot 0x05000000; 64 kib\n");
+    debug_msg("read buffer guard pass\n");
+    debug_msg("hot slot 0x05000000; 64 kib\n");
     for (unsigned id = 0; id < DDR_APP_COUNT; ++id)
         app_guard_init(app_base(id), DDR_APP_MAX);
     app_guard_init(APP_STACK_LO, APP_STACK_TOP - APP_STACK_LO);
@@ -1051,9 +1093,9 @@ void usb_main(void) {
         if (!cmd4(ep, 2, 1, 0, 0)) goto fail;
     wr(0xc720, 3);
     if (!arm4()) goto fail;
-    msg("ddr ep0 trb armed\n");
+    debug_msg("ddr ep0 trb armed\n");
     wr(DCTL, rd(DCTL) | RUN);
-    msg("usb run; rockusb vid:pid 2207:350b\n");
+    msg("USB: waiting for host (2207:350b)\n");
     while (poll_ep()) {
         if (app_pending && S.bulk_phase == 5) {
             unsigned id = app_pending - 1;
@@ -1071,7 +1113,7 @@ void usb_main(void) {
         /* ACK/CSW 已完成；确认 USB 停止后清除旧 DMA 配置，再跳转。
          * 新 CODE472 的位置无关入口从 HOT_BASE 复制自身至链接地址，
          * 清 BSS 并重新枚举，不调用 DDR CODE471。 */
-        msg("hot run: stopping usb\n");
+        debug_msg("hot run: stopping usb\n");
         delay(50);
         if (halt_device() && reset_device()) {
             wr(0xc720, 0);
@@ -1079,9 +1121,10 @@ void usb_main(void) {
             wr(0xc400, 0);
             wr(0xc404, 0);
             delay(300);
-            msg("hot run: usb halted; jumping\n");
-            val("hot entry ", HOT_BASE);
-            msg("hot ========== old loader end / jump to new code472 ==========\n");
+            debug_msg("hot run: usb halted; jumping\n");
+            debug_val("hot entry ", HOT_BASE);
+            debug_msg("hot ========== old loader end / jump to new code472 ==========\n");
+            msg("hot update: starting new loader\n");
             uint64_t entry = HOT_BASE;
             __asm__ volatile("dsb sy; ic iallu; dsb sy; isb; br %0" :: "r"(entry) : "memory");
             __builtin_unreachable();

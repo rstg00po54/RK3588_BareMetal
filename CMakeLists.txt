@@ -172,6 +172,7 @@ add_custom_command(OUTPUT "${ddr_elf}"
 raw_binary(code471 "${ddr_elf}" 65536 raw)
 
 # 常驻 Loader CODE472。
+option(LOADER_VERBOSE_LOG "Verbose register and USB protocol logs at boot" OFF)
 option(EMMC_MULTI_READ "Experimental CMD18 multi-block read" OFF)
 option(EMMC_ADMA2 "Experimental ADMA2 32-bit read-only DMA" OFF)
 option(EMMC_ADMA_FAST "Shared eMMC/USB buffer and quiet read timing" OFF)
@@ -215,7 +216,7 @@ compile_object(loader_entry loader "${P}/entry.S" FLAGS -Demmc_probe_main=usb_ma
 set(loader_objects "${loader_entry}")
 foreach(src "${ROOT}/drivers/usb/usb_rock_emmc472.c" "${P}/main.c"
     "${E}/rk3588_emmc.c" "${E}/rk3588_sdhci.c" "${E}/rk3588_mmc_card.c" "${MEMOPS}")
-    compile_object(obj loader "${src}" FLAGS ${FREESTANDING} ${ABS_FLAGS} "-DEMMC_SPEED_TEST=${EMMC_SPEED_TEST}" "-DEMMC_MULTI_READ=$<BOOL:${EMMC_MULTI_READ}>" "-DEMMC_ADMA2=$<BOOL:${EMMC_ADMA2}>" "-DEMMC_ADMA_FAST=$<BOOL:${EMMC_ADMA_FAST}>" "-DEMMC_HS200=$<BOOL:${EMMC_HS200}>" ${emmc_write_flags} "-I${E}" "-I${P}" "-I${ROOT}/include")
+    compile_object(obj loader "${src}" FLAGS ${FREESTANDING} ${ABS_FLAGS} "-DLOADER_VERBOSE_LOG=$<BOOL:${LOADER_VERBOSE_LOG}>" "-DEMMC_SPEED_TEST=${EMMC_SPEED_TEST}" "-DEMMC_MULTI_READ=$<BOOL:${EMMC_MULTI_READ}>" "-DEMMC_ADMA2=$<BOOL:${EMMC_ADMA2}>" "-DEMMC_ADMA_FAST=$<BOOL:${EMMC_ADMA_FAST}>" "-DEMMC_HS200=$<BOOL:${EMMC_HS200}>" ${emmc_write_flags} "-I${E}" "-I${P}" "-I${ROOT}/include")
     list(APPEND loader_objects "${obj}")
 endforeach()
 list(SORT loader_objects)
