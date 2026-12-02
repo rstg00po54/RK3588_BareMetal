@@ -20,6 +20,29 @@
 
 自研 DDR1848 初始化已在当前 RK3588S 板卡上通过 DDR 读写、C 程序执行、BootROM 交接及原厂 USBPlug 集成测试。详见 [DDR1848 实机验证记录](boot/ddr1848/README.md)。
 
+## 默认构建（CMake）
+
+需要 CMake 3.20+、GNU AArch64 交叉工具链和 Python 3。默认一次生成当前系统的所有正式镜像，不需要分别指定目标：
+
+```sh
+cmake -S . -B build
+cmake --build build -j
+```
+
+产物统一在 `build/bin/`：`code471.bin`、`code472.bin`、`rk3588-loader.bin`、`hello.bin`、`emmc.bin`、`mipi.bin`，以及 DDR 内部使用的 `stage2.bin`。CMake 直接调用 GCC/LD/objcopy 与打包工具，Python 只用于镜像检查及 USB 通信。
+
+```sh
+# 已运行 Loader 时，仅热更新，不断电
+sudo python3 tools/hotload-ddr.py build/bin/code472.bin --run
+# USB 重新枚举后，上传独立应用
+sudo python3 tools/ddr-app.py build/bin/hello.bin
+sudo python3 tools/ddr-app.py build/bin/emmc.bin
+sudo python3 tools/ddr-app.py build/bin/mipi.bin
+sudo python3 tools/ddr-shell.py apps
+```
+
+冷启动时只允许在 MaskROM 使用 `sudo rkdeveloptool db build/bin/rk3588-loader.bin`，禁止用于 Flash 写入。旧 Makefile 与脚本保留用于历史诊断，不再作为默认构建入口。CMake 迁移尚需 GNU 工具链编译与板卡验证。
+
 ## MIPI-DSI 显示驱动
 
 原 [RK3588_MIPI_BareMetal](https://github.com/rstg00po54/RK3588_MIPI_BareMetal/tree/84a8f6596c59dbe2e087ee52a3c35c1ec07f82aa) 的完整文件快照已导入 [drivers/display/mipi](drivers/display/mipi)，保留原目录、源码、测试、诊断程序与文档。
