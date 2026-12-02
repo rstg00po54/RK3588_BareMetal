@@ -1,0 +1,167 @@
+cmake_minimum_required(VERSION 3.20)
+project(RK3588_BareMetal NONE)
+
+# 固定 GNU 工具链，保留已经实测的链接参数和对象顺序。
+set(CROSS_COMPILE "$ENV{CROSS_COMPILE}" CACHE STRING "GNU cross compiler prefix")
+if(NOT CROSS_COMPILE)
+    set(CROSS_COMPILE aarch64-linux-gnu-)
+endif()
+find_program(AARCH64_CC NAMES ${CROSS_COMPILE}gcc REQUIRED)
+find_program(AARCH64_LD NAMES ${CROSS_COMPILE}ld REQUIRED)
+find_program(AARCH64_OBJCOPY NAMES ${CROSS_COMPILE}objcopy REQUIRED)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+set(ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
+set(OUT "${CMAKE_CURRENT_BINARY_DIR}/bin")
+set(OBJ "${CMAKE_CURRENT_BINARY_DIR}/obj")
+set(D "${ROOT}/boot/ddr1848")
+set(E "${ROOT}/drivers/storage/emmc")
+set(A "${ROOT}/boot/ddr_app")
+set(M "${ROOT}/drivers/display/mipi")
+set(R "${ROOT}/reference/rkbin")
+set(MEMOPS "${D}/physical/memops.c")
+file(MAKE_DIRECTORY "${OUT}" "${OBJ}")
+
+set(FREESTANDING -Os -std=c11 -ffreestanding -fno-builtin -fno-stack-protector
+    -fno-unwind-tables -fno-asynchronous-unwind-tables -mgeneral-regs-only -mstrict-align
+    -Wall -Wextra -Werror)
+set(ABS_FLAGS -fno-pie -fno-pic)
+
+# 每个源文件单独生成对象；头文件依赖由 GCC depfile 提供。
+function(compile_object result group source)
+    cmake_parse_arguments(C "" "" "FLAGS;DEPENDS" ${ARGN})
+    get_filename_component(name "${source}" NAME_WE)
+    set(dir "${OBJ}/${group}")
+    file(MAKE_DIRECTORY "${dir}")
+    set(obj "${dir}/${name}.o")
+    add_custom_command(OUTPUT "${obj}"
+        COMMAND "${AARCH64_CC}" ${C_FLAGS} -MMD -MF "${obj}.d" -MT "${obj}" -c "${source}" -o "${obj}"
+        DEPENDS "${source}" ${C_DEPENDS}
+        DEPFILE "${obj}.d"
+        VERBATIM)
+    set(${result} "${obj}" PARENT_SCOPE)
+endfunction()
+
+function(raw_binary name elf limit kind)
+    set(raw "${OBJ}/${name}.raw")
+    add_custom_command(OUTPUT "${OUT}/${name}.bin"
+        COMMAND "${AARCH64_OBJCOPY}" -O binary ${ARGN} "${elf}" "${raw}"
+        COMMAND "${Python3_EXECUTABLE}" "${ROOT}/cmake/check-bin.py" "${raw}" "${OUT}/${name}.bin" "${limit}" "${kind}"
+        DEPENDS "${elf}" "${ROOT}/cmake/check-bin.py"
+        BYPRODUCTS "${raw}" VERBATIM)
+endfunction()
+
+# 自研 DDR CODE471：保持原构建的 stage2、LTO、对象字典序。
+compile_object(stage2 stage2 "${D}/physical/stage2.c"
+    FLAGS -Os -ffreestanding -fno-pic -fno-pie -fno-stack-protector
+    -fno-unwind-tables -fno-asynchronous-unwind-tables -mgeneral-regs-only)
+set(stage2_elf "${OBJ}/stage2.elf")
+add_custom_command(OUTPUT "${stage2_elf}"
+    COMMAND "${AARCH64_CC}" -nostdlib -static -no-pie
+        "-Wl,--build-id=none,-T,${D}/physical/stage2.ld" "${stage2}" -o "${stage2_elf}"
+    DEPENDS "${stage2}" "${D}/physical/stage2.ld" VERBATIM)
+raw_binary(stage2 "${stage2_elf}" 512 raw)
+
+set(blob "${OBJ}/stage2-blob.S")
+file(GENERATE OUTPUT "${blob}" CONTENT
+".section .rodata.stage2,\"a\",%progbits\n.balign 4\n.global stage2_blob_start,stage2_blob_end\nstage2_blob_start:\n.incbin \"${OUT}/stage2.bin\"\nstage2_blob_end:\n")
+compile_object(blob_obj ddr "${blob}" DEPENDS "${OUT}/stage2.bin")
+compile_object(ddr_entry ddr "${D}/sram_probe/entry.S"
+    FLAGS -DDDR_RETURN_ROM -DDDR1848_COMPACT_VECTORS)
+compile_object(ddr_mem ddr "${MEMOPS}"
+    FLAGS -Os -std=c11 -ffreestanding -fno-builtin ${ABS_FLAGS} -mgeneral-regs-only -mstrict-align)
+file(GLOB core CONFIGURE_DEPENDS "${D}/core/*.c")
+list(FILTER core EXCLUDE REGEX "/vendor1848_[^/]*\\.c$")
+file(GLOB vendor CONFIGURE_DEPENDS "${D}/vendor/vendor1848_*.c")
+set(ddr_objects "${blob_obj}" "${ddr_entry}" "${ddr_mem}")
+foreach(src IN LISTS core vendor)
+    compile_object(obj ddr "${src}" FLAGS ${FREESTANDING} ${ABS_FLAGS}
+        -flto -ffunction-sections -fdata-sections -DVENDOR1848_PREFIX -DDDR_RETURN_ROM
+        "-I${D}/core" "-I${D}/vendor" "-I${D}" "-I${D}/physical")
+    list(APPEND ddr_objects "${obj}")
+endforeach()
+foreach(src boot access)
+    compile_object(obj ddr "${D}/physical/${src}.c" FLAGS ${FREESTANDING} ${ABS_FLAGS}
+        -flto -ffunction-sections -fdata-sections -DVENDOR1848_PREFIX -DDDR_RETURN_ROM
+        "-I${D}/core" "-I${D}/vendor" "-I${D}" "-I${D}/physical")
+    list(APPEND ddr_objects "${obj}")
+endforeach()
+list(SORT ddr_objects)
+set(ddr_elf "${OBJ}/code471.elf")
+add_custom_command(OUTPUT "${ddr_elf}"
+    COMMAND "${AARCH64_CC}" -Os -flto -nostdlib -static -no-pie -mgeneral-regs-only
+        -Wl,--gc-sections,--build-id=none,--no-undefined
+        "-Wl,-T,${D}/physical/physical.ld,-Map,${OBJ}/code471.map"
+        ${ddr_objects} -o "${ddr_elf}"
+    DEPENDS ${ddr_objects} "${D}/physical/physical.ld" VERBATIM)
+raw_binary(code471 "${ddr_elf}" 65536 raw)
+
+# 常驻 Loader CODE472。
+set(P "${ROOT}/boot/emmc_probe")
+compile_object(loader_entry loader "${P}/entry.S" FLAGS -Demmc_probe_main=usb_main)
+set(loader_objects "${loader_entry}")
+foreach(src "${D}/physical/usb_rock_emmc472.c" "${P}/main.c"
+    "${E}/rk3588_emmc.c" "${E}/rk3588_sdhci.c" "${E}/rk3588_mmc_card.c" "${MEMOPS}")
+    compile_object(obj loader "${src}" FLAGS ${FREESTANDING} ${ABS_FLAGS} "-I${E}")
+    list(APPEND loader_objects "${obj}")
+endforeach()
+list(SORT loader_objects)
+set(loader_elf "${OBJ}/code472.elf")
+add_custom_command(OUTPUT "${loader_elf}"
+    COMMAND "${AARCH64_CC}" -nostdlib -static -no-pie
+        "-Wl,--build-id=none,--no-undefined,-T,${P}/probe.ld,-Map,${OBJ}/code472.map"
+        ${loader_objects} -o "${loader_elf}"
+    DEPENDS ${loader_objects} "${P}/probe.ld" VERBATIM)
+raw_binary(code472 "${loader_elf}" 65536 raw)
+
+# 普通应用、eMMC 测试应用。
+foreach(name hello emmc)
+    if(name STREQUAL "hello")
+        set(kind 0)
+    else()
+        set(kind 2)
+    endif()
+    compile_object(entry "app-${name}" "${A}/entry.S" FLAGS "-DAPP_KIND=${kind}")
+    compile_object(main "app-${name}" "${A}/${name}.c" FLAGS ${FREESTANDING} -fpie)
+    set(elf "${OBJ}/${name}.elf")
+    add_custom_command(OUTPUT "${elf}"
+        COMMAND "${AARCH64_LD}" -T "${A}/link.ld" "${entry}" "${main}" -o "${elf}"
+        DEPENDS "${entry}" "${main}" "${A}/link.ld" VERBATIM)
+    raw_binary("${name}" "${elf}" 65536 "${kind}")
+endforeach()
+
+# MIPI 独立应用：复用已验证的绘图诊断源文件。
+set(mipi_defs -DMIPI_DDR_APP -DMIPI_PMU_TEST -DMIPI_REG_PROBE -DMIPI_PLL_TEST
+    -DMIPI_LANE_TEST -DMIPI_HOST_TEST -DMIPI_PANEL_GPIO_TEST -DMIPI_PANEL_INIT_TEST
+    -DMIPI_PANEL_READ_TEST -DMIPI_VIDEO_TEST -DMIPI_IPI_TEST -DMIPI_FB_TEST
+    -DMIPI_FB_ROUTE_TEST -DMIPI_FB_AXI_TEST -DMIPI_FB_BUS_TEST -DMIPI_FB_WINDOW_TEST
+    -DMIPI_ORDERED_STOP_TEST -DMIPI_C_DRAW_TEST)
+compile_object(mipi_entry mipi "${M}/diag/code472.S" FLAGS ${mipi_defs})
+compile_object(mipi_draw mipi "${M}/src/fb_draw.c" FLAGS ${FREESTANDING} -fpie
+    -ffixed-x18 -fno-tree-loop-distribute-patterns "-I${M}/include")
+compile_object(mipi_demo mipi "${M}/diag/fb_demo.c" FLAGS ${FREESTANDING} -fpie
+    -ffixed-x18 "-I${M}/include")
+compile_object(mipi_mem mipi "${MEMOPS}" FLAGS ${FREESTANDING} -fpie
+    -ffixed-x18 -fno-tree-loop-distribute-patterns)
+set(mipi_elf "${OBJ}/mipi.elf")
+add_custom_command(OUTPUT "${mipi_elf}"
+    COMMAND "${AARCH64_LD}" -T "${M}/diag/code472_c.ld"
+        "${mipi_entry}" "${mipi_draw}" "${mipi_demo}" "${mipi_mem}" -o "${mipi_elf}"
+    DEPENDS "${mipi_entry}" "${mipi_draw}" "${mipi_demo}" "${mipi_mem}" "${M}/diag/code472_c.ld"
+    VERBATIM)
+raw_binary(mipi "${mipi_elf}" 65536 1 -j .text)
+
+# 自动打包冷启动镜像；所有当前正式程序默认一起生成。
+add_custom_command(OUTPUT "${OUT}/rk3588-loader.bin"
+    COMMAND "${CMAKE_COMMAND}" "-DRKBIN=${R}" "-DDDR_BIN=${OUT}/code471.bin"
+        "-DUSB_BIN=${OUT}/code472.bin" "-DLOADER_BIN=${OUT}/rk3588-loader.bin"
+        "-DINI_FILE=${OBJ}/loader.ini" -P "${ROOT}/cmake/PackLoader.cmake"
+    DEPENDS "${OUT}/code471.bin" "${OUT}/code472.bin"
+        "${R}/RKBOOT/RK3588MINIALL.ini" "${R}/tools/boot_merger" "${ROOT}/cmake/PackLoader.cmake"
+    BYPRODUCTS "${OBJ}/loader.ini" VERBATIM)
+
+add_custom_target(firmware ALL DEPENDS
+    "${OUT}/rk3588-loader.bin" "${OUT}/code471.bin" "${OUT}/code472.bin"
+    "${OUT}/hello.bin" "${OUT}/emmc.bin" "${OUT}/mipi.bin")
+message(STATUS "GNU cross compiler: ${AARCH64_CC}")
+message(STATUS "All firmware output: ${OUT}")
