@@ -542,7 +542,7 @@ int rk3588_sdhci_erase(const struct rk3588_sdhci_io *io, uint32_t start,
         *status = cmd.response[0];
         if (rc) return rc;
         /* 包含 ERASE_RESET、WP_ERASE_SKIP、ERASE_SEQ_ERROR 等。 */
-        if (*status & 0xfdffe080u) return -4;
+        if (*status & 0xffffa080u) return -4;
         if (n < 2 && ((*status & 0x1f00u) != 0x900u)) return -4;
     }
     for (unsigned n = 0; n < busy_polls; ++n) {
@@ -554,7 +554,7 @@ int rk3588_sdhci_erase(const struct rk3588_sdhci_io *io, uint32_t start,
             int rc = rk3588_sdhci_command(io, &cmd, polls);
             *status = cmd.response[0];
             if (rc) return rc;
-            if (*status & 0xfdffe080u) return -4;
+            if (*status & 0xffffa080u) return -4;
             if ((*status & 0x1f00u) == 0x900u) return 0;
         }
         io->delay_us(io->ctx, 1);

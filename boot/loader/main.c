@@ -1195,8 +1195,9 @@ int emmc_probe_erase_lba(uint32_t lba, unsigned count) {
     int rc = rk3588_sdhci_ext_csd(&host, ext, &card.status, POLLS);
     if (rc) goto failed;
     if ((ext[179] & 7u) || (ext[185] & 15u) != 2u || (ext[33] & 1u) ||
+        (ext[171] & 0x5u) ||
         emmc_erase_group(ext[175], ext[224]) != group || !ext[223] ||
-        (ext[171] & 0x5u) || speed_status()) return -1;
+        speed_status()) return -1;
     /* 保守上限：每组 ERASE_TIMEOUT_MULT * 300ms；给忙等待额外余量。
      * 控制器自身超时仍可能先触发，失败不重试。 */
     unsigned busy = (unsigned)ext[223] * 300000u + 1000000u;
