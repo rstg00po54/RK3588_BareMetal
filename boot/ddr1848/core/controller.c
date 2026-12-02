@@ -3,17 +3,14 @@
 #define P(o) p[(o) / 4]
 #define T(o) t[(o) / 4]
 #define W(o, v)                                                                                    \
-    do                                                                                             \
-    {                                                                                              \
+    do {                                                                                           \
         out[n++] = (struct ctl_write){(bank << 20) + (o), (v)};                                    \
     } while (0)
-static uint32_t mx(uint32_t a, uint32_t b)
-{
+static uint32_t mx(uint32_t a, uint32_t b) {
     return a > b ? a : b;
 }
 int ctl_pack_lp4(const uint32_t *p, uint32_t *t, uint32_t h_f0, uint32_t h_f4, uint32_t bank,
-                 const uint8_t *row, uint32_t initial_5a4, struct ctl_write *out)
-{
+                 const uint8_t *row, uint32_t initial_5a4, struct ctl_write *out) {
     if (!p || !t || !row || !out || bank > 3 || (P(0x28) != 7 && P(0x28) != 8))
         return -1;
     int n = 0;
@@ -26,8 +23,7 @@ int ctl_pack_lp4(const uint32_t *p, uint32_t *t, uint32_t h_f0, uint32_t h_f4, u
     W(0x588, (wl - 2) | 0x200);
     W(0x5a4, (initial_5a4 & 0xffffe0e0u) | 0x801);
     W(0x5a8, 0x00500003);
-    if (h_f0)
-    {
+    if (h_f0) {
         uint32_t q = (f + 999 + (7 * f) / 8) / 1000;
         W(0xb04,
           ((q + T(0x24)) << 24) | ((q + T(0x58)) << 16) | ((q + T(0x2c)) << 8) | (q + T(0x44)));

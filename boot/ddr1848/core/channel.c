@@ -8,30 +8,25 @@ static const uint32_t maps[2][10] = {{0x3f3f3f19, 0x70707, 0x3f3f, 0x1f000000, 0
 #define DEL(v) io->delay(io->ctx, (v))
 #define RMW(a, m, v) WR((a), (RD(a) & (uint32_t)(m)) | (uint32_t)(v))
 #define CALL(fn, a, b, c, d, e, f)                                                                 \
-    do                                                                                             \
-    {                                                                                              \
+    do {                                                                                           \
         const uint64_t aa[6] = {(a), (b), (c), (d), (e), (f)};                                     \
         if (io->helper(io->ctx, (fn), aa))                                                         \
             return -3;                                                                             \
     } while (0)
 #define WAIT(a, m, v)                                                                              \
-    do                                                                                             \
-    {                                                                                              \
+    do {                                                                                           \
         unsigned k = 0;                                                                            \
-        while ((RD(a) & (m)) != (v))                                                               \
-        {                                                                                          \
+        while ((RD(a) & (m)) != (v)) {                                                             \
             if (++k >= polls)                                                                      \
                 return -1;                                                                         \
         }                                                                                          \
     } while (0)
-int channel_lp4(const struct channel_io *io, struct channel_config *q, unsigned polls)
-{
+int channel_lp4(const struct channel_io *io, struct channel_config *q, unsigned polls) {
     if (!io || !q || !io->read || !io->write || !io->delay || !io->helper || !polls ||
         (q->type != 7 && q->type != 8) || q->bank || q->mode > 1 || !q->freq)
         return -2;
     unsigned seen = 0;
-    for (unsigned j = 0; j < 4; j++)
-    {
+    for (unsigned j = 0; j < 4; j++) {
         unsigned ch = q->active[j];
         if (ch == 15)
             continue;
@@ -43,8 +38,7 @@ int channel_lp4(const struct channel_io *io, struct channel_config *q, unsigned 
     if (!seen)
         return -2;
     CALL(0xbad8, q->h, q->r, 1, 0, 0, 0);
-    for (unsigned j = 0; j < 4; j++)
-    {
+    for (unsigned j = 0; j < 4; j++) {
         unsigned ch = q->active[j];
         if (ch == 15)
             continue;
@@ -89,8 +83,7 @@ int channel_lp4(const struct channel_io *io, struct channel_config *q, unsigned 
         for (unsigned i = 1; i < 10; i++)
             WR(a + 8 + 4 * i, tab[i]);
         unsigned mx = q->row0[ch] > q->row1[ch] ? q->row0[ch] : q->row1[ch];
-        if (mx > 17)
-        {
+        if (mx > 17) {
             uint32_t x = RD(a + 0x1c), y = RD(a + 0x1c);
             WR(a + 0x1c, (y & 0xe0ffffff) | ((x & 31) << 24));
         }
@@ -112,8 +105,7 @@ int channel_lp4(const struct channel_io *io, struct channel_config *q, unsigned 
         RMW(c + 0xb84, ~2u, 0);
         CALL(0x6aac, q->h, ch, q->r, 0, q->mode, 0);
     }
-    for (unsigned j = 0; j < 4; j++)
-    {
+    for (unsigned j = 0; j < 4; j++) {
         unsigned ch = q->active[j];
         if (ch == 15)
             continue;
@@ -124,11 +116,9 @@ int channel_lp4(const struct channel_io *io, struct channel_config *q, unsigned 
         CALL(0x2730, b, 0, 0, 0, 0, 0);
         WAIT(c + 0x514, 1, 1);
     }
-    if (q->mode)
-    { /* vendor 5e34 RET at 8e78, actually before DFI loop; no side effects */
+    if (q->mode) { /* vendor 5e34 RET at 8e78, actually before DFI loop; no side effects */
     }
-    for (unsigned j = 0; j < 4; j++)
-    {
+    for (unsigned j = 0; j < 4; j++) {
         unsigned ch = q->active[j];
         if (ch == 15)
             continue;
@@ -138,15 +128,13 @@ int channel_lp4(const struct channel_io *io, struct channel_config *q, unsigned 
         RMW(c + 0x510, ~0u, 1);
         CALL(0x2730, b, 0, 0, 0, 0, 0);
     }
-    for (unsigned j = 0; j < 4; j++)
-    {
+    for (unsigned j = 0; j < 4; j++) {
         unsigned ch = q->active[j];
         if (ch == 15)
             continue;
         uint64_t b = q->b[ch], c = b + 0x10000, p = q->phy[ch];
         WAIT(c + 0x14, 7, 1);
-        if (!q->h100)
-        {
+        if (!q->h100) {
             uint32_t v = RD(b + 0x508);
             CALL(0x2290, b, 1, 11, v >> 16, 0, 0);
             CALL(0x2290, b, 2, 11, (v >> 16) & ~0x70u, 0, 0);
@@ -167,8 +155,7 @@ int channel_lp4(const struct channel_io *io, struct channel_config *q, unsigned 
         CALL(0x2944, q->h, ch, q->r + 0x1b4, q->bank, 2 * q->freq, 0);
     }
     CALL(0xbad8, q->h, q->r, 0, 0, 0, 0);
-    for (unsigned j = 0; j < 4; j++)
-    {
+    for (unsigned j = 0; j < 4; j++) {
         unsigned ch = q->active[j];
         if (ch == 15)
             continue;

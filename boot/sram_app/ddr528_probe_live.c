@@ -10,62 +10,51 @@
         x;                                                                                         \
     })
 #define UART 0xfeb50000UL
-static uint32_t raw(uintptr_t a)
-{
+static uint32_t raw(uintptr_t a) {
     return *(volatile const uint32_t *)a;
 }
-static void tx(char c)
-{
+static void tx(char c) {
     for (unsigned j = 0; j < 1000000; j++)
-        if (raw(UART + 0x14) & 0x20)
-        {
+        if (raw(UART + 0x14) & 0x20) {
             *(volatile uint32_t *)UART = (unsigned char)c;
             return;
         }
 }
-static void puts1(const char *s)
-{
-    while (*s)
-    {
+static void puts1(const char *s) {
+    while (*s) {
         if (*s == '\n')
             tx('\r');
         tx(*s++);
     }
 }
-static void hex(uint64_t x)
-{
+static void hex(uint64_t x) {
     puts1("0x");
     for (int j = 60; j >= 0; j -= 4)
         tx("0123456789ABCDEF"[(x >> j) & 15]);
 }
-static void val(const char *s, uint64_t x)
-{
+static void val(const char *s, uint64_t x) {
     puts1(s);
     hex(x);
     puts1("\n");
 }
-static void flush(void)
-{
+static void flush(void) {
     for (unsigned j = 0; j < 1000000; j++)
         if (raw(UART + 0x14) & 0x40)
             return;
 }
-static __attribute__((noreturn)) void stop(const char *s)
-{
+static __attribute__((noreturn)) void stop(const char *s) {
     puts1(s);
     flush();
     for (;;)
         __asm__ volatile("wfe");
 }
-void ddr528_live_fatal(uint64_t e, uint64_t l, uint64_t f)
-{
+void ddr528_live_fatal(uint64_t e, uint64_t l, uint64_t f) {
     val("[DDR528] ESR ", e);
     val("ELR ", l);
     val("FAR ", f);
     stop("[DDR528] FATAL; cold reset required\n");
 }
-struct ctx
-{
+struct ctx {
     struct probe528_result state;
     uintptr_t last;
     uint32_t previous;
@@ -73,15 +62,13 @@ struct ctx
 };
 /* Restrict IO to the controller, timing-bank, PHY, reset and GRF regions
  * used by the first-pass code; this is not a silicon access guarantee. */
-static int allowed(uintptr_t a)
-{
+static int allowed(uintptr_t a) {
     if (a & 3)
         return 0;
     if ((a >= 0xfd58a208UL && a <= 0xfd58a214UL) || a == 0xfd8d8110UL || a == 0xfd7c0280UL ||
         a == 0xfd7c0304UL || a == 0xfd7c0594UL)
         return 1;
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         uintptr_t b = 0xf7000000UL + ch * 0x1000000UL, p = 0xfe0c0000UL + ch * 0x10000UL,
                   pc = 0xfd800000UL + ch * 0x4000UL;
         if ((a >= b && a <= b + 0x10d04) || (a >= b + 0x20000 && a <= b + 0x20090) ||
@@ -103,19 +90,16 @@ static int allowed(uintptr_t a)
 #ifdef DDR528_COMPACT_TRACE
 /* Print a complete short breadcrumb BEFORE each new transaction and an
  * explicit completion marker AFTER it. Keep every write visible. */
-static void hex32(uint32_t x)
-{
+static void hex32(uint32_t x) {
     for (int j = 28; j >= 0; j -= 4)
         tx("0123456789ABCDEF"[(x >> j) & 15]);
 }
-static void trace_stage(const struct ctx *c)
-{
+static void trace_stage(const struct ctx *c) {
     static unsigned old = ~0U, oldch = ~0U;
     unsigned stage = c->state.stage == P528_FIRST ? (0x100U + (unsigned)c->state.first.stage)
                                                   : (unsigned)c->state.stage;
     unsigned ch = c->state.stage == P528_FIRST ? c->state.first.ch : c->state.ch;
-    if (stage != old || ch != oldch)
-    {
+    if (stage != old || ch != oldch) {
         puts1("S ");
         hex32(stage);
         puts1(" CH ");
@@ -126,34 +110,29 @@ static void trace_stage(const struct ctx *c)
     }
 }
 #endif
-static uint32_t rd(void *v, uintptr_t a)
-{
+static uint32_t rd(void *v, uintptr_t a) {
     struct ctx *c = v;
-    if (!allowed(a))
-    {
+    if (!allowed(a)) {
         val("[DDR528] invalid read ", a);
         stop("STOP\n");
     }
     unsigned same = c->have && c->last == a;
 #ifdef DDR528_COMPACT_TRACE
     trace_stage(c);
-    if (!same)
-    {
+    if (!same) {
         puts1("R ");
         hex32((uint32_t)a);
         puts1("\n");
         flush();
     }
     uint32_t x = raw(a);
-    if (!same || x != c->previous)
-    {
+    if (!same || x != c->previous) {
         puts1("= ");
         hex32(x);
         puts1("\n");
     }
 #else
-    if (!same)
-    {
+    if (!same) {
         val("[DDR528] R ", a);
         flush();
     }
@@ -166,8 +145,7 @@ static uint32_t rd(void *v, uintptr_t a)
     c->have = 1;
     return x;
 }
-static void wr(void *v, uintptr_t a, uint32_t x)
-{
+static void wr(void *v, uintptr_t a, uint32_t x) {
     struct ctx *c = v;
     if (!c->write_enabled || !allowed(a))
         stop("[DDR528] WRITE BLOCKED\n");
@@ -180,13 +158,10 @@ static void wr(void *v, uintptr_t a, uint32_t x)
     puts1("\n");
     flush();
 #else
-    if (c->state.stage == P528_FIRST)
-    {
+    if (c->state.stage == P528_FIRST) {
         val("[DDR528] first stage ", c->state.first.stage);
         val("ch ", c->state.first.ch);
-    }
-    else
-    {
+    } else {
         val("[DDR528] probe stage ", c->state.stage);
         val("ch ", c->state.ch);
     }
@@ -202,8 +177,7 @@ static void wr(void *v, uintptr_t a, uint32_t x)
 #endif
     c->have = 0;
 }
-static void delay(void *v, unsigned us)
-{
+static void delay(void *v, unsigned us) {
     (void)v;
     uint64_t t = SYS(CNTPCT_EL0);
     for (unsigned j = 0; j < 1000000; j++)
@@ -214,8 +188,7 @@ static void delay(void *v, unsigned us)
 #ifdef DDR528_COLD_SIGNATURE
 #include DDR528_COLD_SIGNATURE
 /* Header must define static const struct cold528_snapshot expected_cold. */
-static int matches(const struct cold528_snapshot *s)
-{
+static int matches(const struct cold528_snapshot *s) {
     if (s->mode != expected_cold.mode || s->sel != expected_cold.sel)
         return 0;
     for (unsigned i = 0; i < 4; i++)
@@ -230,15 +203,13 @@ static int matches(const struct cold528_snapshot *s)
  * MRR issues controller commands, never MRW or DRAM address accesses.
  * Stop at the first timeout; never resume initialization. */
 int cold_mrr_fragment(const struct cold_io *, unsigned, unsigned, unsigned, unsigned, uint8_t *);
-static void mr14_diag(const struct cold_io *io, const struct probe528_result *r)
-{
+static void mr14_diag(const struct cold_io *io, const struct probe528_result *r) {
     static const unsigned mrs[] = {14, 12, 5, 8, 14, 12, 14};
     puts1("[DDR528] MR14 DIAG; CH0 rank selector 1; no MRW\n");
     val("CA passing ", r->channel[0].ca.passing);
     val("CA selected ", r->channel[0].ca.selected);
     val("CA DFI ", r->channel[0].ca.dfi);
-    for (unsigned j = 0; j < sizeof(mrs) / sizeof(mrs[0]); j++)
-    {
+    for (unsigned j = 0; j < sizeof(mrs) / sizeof(mrs[0]); j++) {
         uint8_t v = 0;
         val("MR index ", mrs[j]);
         int rc = cold_mrr_fragment(io, 0, 1, mrs[j], 1000, &v);
@@ -250,8 +221,7 @@ static void mr14_diag(const struct cold_io *io, const struct probe528_result *r)
     stop("[DDR528] MR14 DIAG complete; original rejection retained; cold reset required\n");
 }
 #endif
-void ddr528_live_main(void)
-{
+void ddr528_live_main(void) {
     puts1("[DDR528 PROBE LIVE] standalone SRAM; USB must be halted by Monitor run\n");
 #ifdef DDR528_COMPACT_TRACE
     puts1("[DDR528] compact trace v1; W then OK; S 0x100+first stage or probe stage\n");
@@ -262,8 +232,7 @@ void ddr528_live_main(void)
     struct ctx c = {0};
     struct cold_io io = {&c, rd, wr, delay};
     struct cold528_snapshot snap;
-    if (cold528_snapshot(&io, &snap))
-    {
+    if (cold528_snapshot(&io, &snap)) {
         val("[DDR528] faults ", snap.faults);
         stop("[DDR528] REFUSE; cold reset required\n");
     }
@@ -285,8 +254,7 @@ void ddr528_live_main(void)
     if (rc == -5 && c.state.stage == P528_MR14_CHECK && c.state.ch == 0)
         mr14_diag(&io, &c.state);
 #endif
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         if (!(c.state.candidate_mask & (1U << ch)))
             continue;
         struct probe528_channel *r = &c.state.channel[ch];
@@ -297,8 +265,7 @@ void ddr528_live_main(void)
         val("mode8 period ", r->mode8.period);
         val("MR8 rank0 ", r->mr.mr8_rank0);
         val("rank comparisons ", r->compared);
-        for (unsigned j = 0; j < sizeof(r->geometry.g) / sizeof(r->geometry.g[0]); j++)
-        {
+        for (unsigned j = 0; j < sizeof(r->geometry.g) / sizeof(r->geometry.g[0]); j++) {
             val("geometry index ", j);
             val("geometry value ", r->geometry.g[j]);
         }

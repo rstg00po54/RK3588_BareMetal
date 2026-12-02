@@ -1,8 +1,7 @@
 #include "fb_draw.h"
 #include <assert.h>
 #include <stdio.h>
-int main(void)
-{
+int main(void) {
     uint32_t p[4 * 6];
     for (unsigned i = 0; i < 24; i++)
         p[i] = 0xdeadbeefu;

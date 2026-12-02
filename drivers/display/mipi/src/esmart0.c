@@ -3,8 +3,7 @@
  * (C) Copyright 2008-2017 Fuzhou Rockchip Electronics Co., Ltd. */
 #include "esmart0.h"
 #define FULL UINT32_MAX
-static int fb_size(const struct esmart0_fb *f, size_t *n)
-{
+static int fb_size(const struct esmart0_fb *f, size_t *n) {
     if (!f || !n || !f->width || f->width > 4096 || !f->height || f->height > 2304 || !f->dma ||
         f->dma > UINT32_MAX || (f->dma & 3) || f->stride_bytes % 4 ||
         f->stride_bytes < f->width * 4u || f->stride_bytes / 4u > 65535)
@@ -15,13 +14,11 @@ static int fb_size(const struct esmart0_fb *f, size_t *n)
     *n = (size_t)bytes;
     return 0;
 }
-static void add(struct esmart0_plan *p, uint16_t o, uint32_t m, uint32_t v)
-{
+static void add(struct esmart0_plan *p, uint16_t o, uint32_t m, uint32_t v) {
     p->regs[p->count++] = (struct video_reg){o, m, v};
 }
 int esmart0_make_plan(const struct display_mode *m, const struct esmart0_fb *f,
-                      struct esmart0_plan *out)
-{
+                      struct esmart0_plan *out) {
     size_t bytes;
     if (!m || !out || fb_size(f, &bytes) || m->width != f->width || m->height != f->height ||
         (m->width & 1) || (m->height & 1) || !m->hsync || !m->vsync)
@@ -61,15 +58,13 @@ int esmart0_make_plan(const struct display_mode *m, const struct esmart0_fb *f,
     *out = p;
     return 0;
 }
-int esmart0_colorbars(const struct esmart0_fb *f, uint32_t *cpu, size_t cpu_bytes)
-{
+int esmart0_colorbars(const struct esmart0_fb *f, uint32_t *cpu, size_t cpu_bytes) {
     size_t bytes;
     static const uint32_t bars[] = {0xffffffff, 0xffffff00, 0xff00ffff, 0xff00ff00,
                                     0xffff00ff, 0xffff0000, 0xff0000ff, 0xff000000};
     if (!cpu || ((uintptr_t)cpu & 3) || fb_size(f, &bytes) || cpu_bytes < bytes)
         return -1;
-    for (uint32_t y = 0; y < f->height; y++)
-    {
+    for (uint32_t y = 0; y < f->height; y++) {
         uint32_t *row = cpu + (size_t)y * (f->stride_bytes / 4u);
         for (uint32_t x = 0; x < f->width; x++)
             row[x] = bars[(uint64_t)x * 8 / f->width];

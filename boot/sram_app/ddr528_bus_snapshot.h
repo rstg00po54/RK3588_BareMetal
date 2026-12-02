@@ -4,13 +4,11 @@
 /* Read-only diagnostic shared by original-loader and independent runs.
  * probe32 recovers synchronous load aborts, not a stalled bus. No writes. */
 extern int probe32(uintptr_t, uint32_t *);
-static void bus_hex32(uint32_t v)
-{
+static void bus_hex32(uint32_t v) {
     for (int n = 28; n >= 0; n -= 4)
         tx("0123456789ABCDEF"[(v >> n) & 15]);
 }
-static int bus_reg(uintptr_t a)
-{
+static int bus_reg(uintptr_t a) {
     uint32_t v = 0;
     puts1("BUS ");
     bus_hex32((uint32_t)a);
@@ -25,8 +23,7 @@ static int bus_reg(uintptr_t a)
     flush();
     return ok;
 }
-static int bus_snapshot(void)
-{
+static int bus_snapshot(void) {
     /* Documented controller offsets and vendor-observed global addresses.
      * Include all four channels and both map banks; no scanning unknown MMIO. */
     static const uint32_t global[] = {
@@ -45,15 +42,13 @@ static int bus_snapshot(void)
                                    0xe8, 0xec, 0x3cc, 0x580, 0x688, 0xdc0, 0xdc4, 0xa2c, 0xbf4};
     for (unsigned j = 0; j < sizeof(global) / sizeof(global[0]); j++)
         bus_reg(global[j]);
-    for (unsigned j = 0; j < 8; j++)
-    {
+    for (unsigned j = 0; j < 8; j++) {
         bus_reg(0xfd586300UL + 4 * j);
         bus_reg(0xfd587240UL + 4 * j);
     }
     /* Read-only DDR/DSU region state as defined by upstream TF-A secure.h.
      * No access-control writes or permission changes. */
-    for (unsigned j = 0; j < 16; j++)
-    {
+    for (unsigned j = 0; j < 16; j++) {
         bus_reg(0xfe010000UL + 4 * j);
         bus_reg(0xfe030000UL + 4 * j);
     }
@@ -64,8 +59,7 @@ static int bus_snapshot(void)
     for (unsigned j = 0; j < 4; j++)
         bus_reg(0xfe0100f0UL + 4 * j);
     bus_reg(0xfe0300f0UL);
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         uintptr_t b = 0xf7000000UL + ch * 0x1000000UL, p = 0xfe0c0000UL + ch * 0x10000UL;
         uintptr_t g = (ch < 2 ? 0xfd59c000UL : 0xfd59d000UL), k = 0x30 * (ch & 1);
         uintptr_t pc = 0xfd800000UL + ch * 0x4000UL;
@@ -90,8 +84,7 @@ static int bus_snapshot(void)
         for (unsigned j = 0; j <= 0x40; j += 4)
             bus_reg(0xfe000000UL + ch * 0x2000UL + j);
         uint32_t bank;
-        if (probe32(b + 0x10008, &bank))
-        {
+        if (probe32(b + 0x10008, &bank)) {
             uintptr_t t = b + (bank & 3U) * 0x100000UL;
             bus_reg(t + 8);
             bus_reg(t + 0x38);

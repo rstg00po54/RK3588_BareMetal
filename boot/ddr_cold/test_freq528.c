@@ -2,20 +2,17 @@
 #include <assert.h>
 #include <stdio.h>
 int cold_switch528_fragment(const struct cold_io *, unsigned, unsigned);
-struct rec
-{
+struct rec {
     uintptr_t a;
     uint32_t v;
 };
-struct mock
-{
+struct mock {
     struct rec w[64];
     unsigned n, commits, delay, fail;
     uint32_t dfi;
     uintptr_t c, p;
 };
-static uint32_t rd(void *ctx, uintptr_t a)
-{
+static uint32_t rd(void *ctx, uintptr_t a) {
     struct mock *m = ctx;
     if (a == m->c + 0xc84)
         return m->fail == m->commits ? 0 : 1;
@@ -30,8 +27,7 @@ static uint32_t rd(void *ctx, uintptr_t a)
     assert(0);
     return 0;
 }
-static void wr(void *ctx, uintptr_t a, uint32_t v)
-{
+static void wr(void *ctx, uintptr_t a, uint32_t v) {
     struct mock *m = ctx;
     assert(m->n < 64);
     m->w[m->n++] = (struct rec){a, v};
@@ -40,27 +36,22 @@ static void wr(void *ctx, uintptr_t a, uint32_t v)
     if (a == m->c + 0x510)
         m->dfi = v;
 }
-static void delay(void *ctx, unsigned n)
-{
+static void delay(void *ctx, unsigned n) {
     ((struct mock *)ctx)->delay += n;
 }
-static void eq(struct mock *m, unsigned j, uintptr_t a, uint32_t v)
-{
+static void eq(struct mock *m, unsigned j, uintptr_t a, uint32_t v) {
     assert(j < m->n && m->w[j].a == a && m->w[j].v == v);
 }
-static struct mock init(unsigned ch, unsigned fail)
-{
+static struct mock init(unsigned ch, unsigned fail) {
     return (struct mock){.c = 0xf7010000UL + ch * 0x1000000UL,
                          .p = 0xfd800000UL + ch * 0x4000UL,
                          .dfi = 5,
                          .fail = fail};
 }
-int main(void)
-{
+int main(void) {
     struct mock m = init(0, 0);
     struct cold_io i = {&m, rd, wr, delay};
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         m = init(ch, 0);
         assert(cold_switch528_fragment(&i, ch, 4) == COLD_OK);
         assert(m.n == 24 && m.commits == 3 && m.dfi == 5 && m.delay == 2);
@@ -81,13 +72,11 @@ int main(void)
         eq(&m, 17, g, 0x80008);
     }
     const unsigned counts[] = {0, 4, 21, 24, 4, 14, 21};
-    for (unsigned f = 1; f <= 6; f++)
-    {
+    for (unsigned f = 1; f <= 6; f++) {
         m = init(0, f);
         assert(cold_switch528_fragment(&i, 0, 4) == COLD_TIMEOUT);
         assert(m.n == counts[f]);
-        if (f == 5)
-        {
+        if (f == 5) {
             eq(&m, 13, 0xfd7c0594UL, 0x00c00080);
             assert(m.dfi == 0x24);
         }

@@ -11,20 +11,17 @@ _Static_assert(SRAM_R_OFF + 0x358 <= SRAM_P_OFF && SRAM_P_OFF + 148 <= SRAM_T_OF
 #define W(a, v) s->base->write(s->base->ctx, (a), (v))
 #define R(a) s->base->read(s->base->ctx, (a))
 #define Q(a) s->base->read64(s->base->ctx, (a))
-static void qwrite(dfs_native *s, uint64_t a, uint64_t v)
-{
+static void qwrite(dfs_native *s, uint64_t a, uint64_t v) {
     W(a, (uint32_t)v);
     W(a + 4, (uint32_t)(v >> 32));
 }
-int sram_workspace_prepare(dfs_native *s, uint64_t w, unsigned size)
-{
+int sram_workspace_prepare(dfs_native *s, uint64_t w, unsigned size) {
     if (!s || !s->base || !s->base->read || !s->base->read64 || !s->base->write || !w || (w & 15) ||
         size < SRAM_WORK_SIZE || w > UINT64_MAX - SRAM_WORK_SIZE)
         return -1;
     for (unsigned i = 0; i < SRAM_WORK_SIZE; i += 4)
         W(w + i, 0);
-    for (unsigned i = 0; i < sizeof(header_data); i += 4)
-    {
+    for (unsigned i = 0; i < sizeof(header_data); i += 4) {
         uint32_t v = 0;
         for (unsigned j = 0; j < 4; j++)
             v |= (uint32_t)header_data[i + j] << (j * 8);
@@ -44,8 +41,7 @@ int sram_workspace_prepare(dfs_native *s, uint64_t w, unsigned size)
     /* Other flags intentionally zero: experimental narrow model, not full vendor setup. */
     return 0;
 }
-int sram_workspace_preflight(dfs_native *s, uint64_t w, unsigned type)
-{
+int sram_workspace_preflight(dfs_native *s, uint64_t w, unsigned type) {
     if (!s || !s->base || !s->base->read || !s->base->read64 || !s->base->write || s->header != w ||
         (type != 7 && type != 8) || !w || w > UINT64_MAX - SRAM_WORK_SIZE)
         return -1;
@@ -63,8 +59,7 @@ int sram_workspace_preflight(dfs_native *s, uint64_t w, unsigned type)
     for (unsigned i = 0; i < 214; i++)
         rr[i] = R(r + 4 * i);
     int rc = params_lp4(rr, pp, tt, 528, type, 0);
-    if (!rc)
-    {
+    if (!rc) {
         rr[0x228 / 4] = (uint32_t)p;
         rr[0x22c / 4] = (uint32_t)(p >> 32);
         rr[0x230 / 4] = (uint32_t)t;
@@ -87,8 +82,7 @@ int sram_workspace_preflight(dfs_native *s, uint64_t w, unsigned type)
     return 0;
 }
 __attribute__((section(".text.sram_model_cold"))) int
-sram_model_cold(dfs_native *s, uint64_t w, unsigned size, unsigned type, main_mapped_result *res)
-{
+sram_model_cold(dfs_native *s, uint64_t w, unsigned size, unsigned type, main_mapped_result *res) {
     if (!res || (type != 7 && type != 8))
         return -1;
     *res = (main_mapped_result){0};

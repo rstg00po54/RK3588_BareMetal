@@ -4,8 +4,7 @@
 #include <stddef.h>
 typedef uint32_t (*dfs_read)(void *, uint64_t);
 typedef void (*dfs_write)(void *, uint64_t, uint32_t);
-typedef struct
-{
+typedef struct {
     dfs_read read;
     dfs_write write;
     void *ctx;

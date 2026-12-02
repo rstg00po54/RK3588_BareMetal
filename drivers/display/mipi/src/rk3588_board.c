@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include "rk3588_board.h"
-static int fail(struct rk3588_board *b, int rc)
-{
+static int fail(struct rk3588_board *b, int rc) {
     b->stage_error = rc;
     return rc;
 }
-static int prepare(void *ctx, unsigned port, uint32_t pixel, uint32_t sys)
-{
+static int prepare(void *ctx, unsigned port, uint32_t pixel, uint32_t sys) {
     struct rk3588_board *b = ctx;
     const struct rk_board_ops *o = b->ops;
     struct display_cru_plan plan;
@@ -64,38 +62,31 @@ static int prepare(void *ctx, unsigned port, uint32_t pixel, uint32_t sys)
     b->stage = RK_BOARD_PIPELINE;
     return 0;
 }
-static int vr(void *ctx, uint16_t off, uint32_t *v)
-{
+static int vr(void *ctx, uint16_t off, uint32_t *v) {
     return display_mmio_vop_read(&((struct rk3588_board *)ctx)->mmio, off, v);
 }
-static int vw(void *ctx, uint16_t off, uint32_t v)
-{
+static int vw(void *ctx, uint16_t off, uint32_t v) {
     return display_mmio_vop_write(&((struct rk3588_board *)ctx)->mmio, off, v);
 }
-static int rgb(void *ctx, unsigned port)
-{
+static int rgb(void *ctx, unsigned port) {
     struct rk3588_board *b = ctx;
     if (!b->mmio.authorized || port != b->config.port)
         return -1;
     return display_grf_rgb888(&b->cru, port);
 }
-static int panel(void *ctx, int on)
-{
+static int panel(void *ctx, int on) {
     struct rk3588_board *b = ctx;
     return b->ops->panel_power(b->ops->ctx, on);
 }
-static int light(void *ctx, int on)
-{
+static int light(void *ctx, int on) {
     struct rk3588_board *b = ctx;
     return b->ops->backlight(b->ops->ctx, on);
 }
-static int clean(void *ctx, void *p, size_t n)
-{
+static int clean(void *ctx, void *p, size_t n) {
     struct rk3588_board *b = ctx;
     return b->ops->cache_clean(b->ops->ctx, p, n);
 }
-static int quiesce(void *ctx)
-{
+static int quiesce(void *ctx) {
     struct rk3588_board *b = ctx;
     if (!b->claim_attempted)
         return 0;
@@ -111,8 +102,7 @@ static int quiesce(void *ctx)
                : 0;
 }
 int rk3588_board_start(struct rk3588_board *b, const struct rk_board_ops *o,
-                       const struct display_config *c)
-{
+                       const struct display_config *c) {
     if (!b || b->pipe.phase || b->claim_attempted || !o || !c || !o->read32 || !o->write32 ||
         !o->delay_us || !o->claim || !o->prepare_vop || !o->panel_power || !o->backlight ||
         !o->cache_clean || !o->quiesce)
@@ -140,28 +130,24 @@ int rk3588_board_start(struct rk3588_board *b, const struct rk_board_ops *o,
     if (display_mmio_bind(&b->mmio, &b->board.host_io))
         return -1;
     int rc = display_pipeline_start(&b->pipe, &b->board, &b->config);
-    if (!rc)
-    {
+    if (!rc) {
         b->stage = RK_BOARD_RUNNING;
         return 0;
     }
     if (!b->stage_error)
         b->stage_error = rc;
-    if (!b->pipe.phase)
-    {
+    if (!b->pipe.phase) {
         b->mmio.authorized = b->cru.authorized = b->claim_attempted = 0;
     }
     return rc;
 }
-int rk3588_board_stop(struct rk3588_board *b)
-{
+int rk3588_board_stop(struct rk3588_board *b) {
     if (!b)
         return -1;
     if (!b->pipe.phase)
         return b->claim_attempted ? -4 : 0;
     int rc = display_pipeline_stop(&b->pipe);
-    if (!rc)
-    {
+    if (!rc) {
         b->mmio.authorized = b->cru.authorized = b->claim_attempted = 0;
         b->stage = RK_BOARD_NONE;
     }

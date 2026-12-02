@@ -1,7 +1,7 @@
 #include "dfs_snapshot.h"
 /* 0x7180; raw offsets, without speculative JEDEC names. */
-int dfs_phy_snapshot(const dfs_io *io, uint64_t phy, uint32_t ch, uint32_t ranks, uint32_t *record)
-{
+int dfs_phy_snapshot(const dfs_io *io, uint64_t phy, uint32_t ch, uint32_t ranks,
+                     uint32_t *record) {
     if (!io || !io->read || !io->write || !record || ch >= 4 || ranks > 2)
         return -1;
     uint32_t *d = record + ch * (0x17c / 4);
@@ -20,8 +20,7 @@ int dfs_phy_snapshot(const dfs_io *io, uint64_t phy, uint32_t ch, uint32_t ranks
         {0x5e4, 0x5f0, 0x76c, 0x770, 0x774, 0x778, 0x77c, 0x780, 0x784, 0x788, 0x78c, 0x764,
          0x768, 0x790, 0x794, 0x798, 0x79c, 0x7a0, 0x7a4, 0x7a8, 0x7ac, 0x7b0, 0x410, 0x41c,
          0x428, 0x434, 0x440, 0x44c, 0x458, 0x464, 0x470, 0x474, 0xdc8, 0xdcc}};
-    for (unsigned r = 0; r < ranks; r++)
-    {
+    for (unsigned r = 0; r < ranks; r++) {
         const uint16_t *a = src[r];
         S(0x1b8 + 8 * r, R(a[0]));
         S(0x1bc + 8 * r, R(a[1]));
@@ -48,15 +47,13 @@ int dfs_phy_snapshot(const dfs_io *io, uint64_t phy, uint32_t ch, uint32_t ranks
     return 0;
 }
 /* 8814..88c4: copy only active channels, then mark record complete. */
-int dfs_finish_geometry(uint32_t *record, const uint32_t *geometry, const uint32_t active[4])
-{
+int dfs_finish_geometry(uint32_t *record, const uint32_t *geometry, const uint32_t active[4]) {
     if (!record || !geometry || !active)
         return -1;
     for (unsigned i = 0; i < 4; i++)
         if (active[i] != 15 && active[i] >= 4)
             return -1;
-    for (unsigned i = 0; i < 4; i++)
-    {
+    for (unsigned i = 0; i < 4; i++) {
         unsigned ch = active[i];
         if (ch == 15)
             continue;
@@ -70,8 +67,7 @@ int dfs_finish_geometry(uint32_t *record, const uint32_t *geometry, const uint32
 }
 /* 8574..8710. This reads clock configuration; it does NOT change PLL frequency. */
 int dfs_clock_snapshot(const dfs_io *io, uint64_t phy, uint64_t pll, uint64_t cru, uint32_t ref_hz,
-                       uint32_t ranks0, uint32_t *record)
-{
+                       uint32_t ranks0, uint32_t *record) {
     if (!io || !io->read || !io->write || !record)
         return -1;
 #define R(a) io->read(io->ctx, (a))
@@ -94,8 +90,7 @@ int dfs_clock_snapshot(const dfs_io *io, uint64_t phy, uint64_t pll, uint64_t cr
         {0xa44, 0xa54, 0xa34},    {0xa48, 0xa58, 0xa38},     {0xaf4, 0xaf8, 0xadc},
         {0xae4, 0xae8, 0xae0},    {0xbc, 0xc0, 0xffffffff},  {0xc4, 0xc8, 0xffffffff},
         {0xcc, 0xd0, 0xffffffff}, {0xa00, 0xa04, 0xffffffff}};
-    for (unsigned i = 0; i < 11; i++)
-    {
+    for (unsigned i = 0; i < 11; i++) {
         uint32_t *d = record + 2 + 4 * i;
         d[0] = tab[i][0];
         d[1] = tab[i][1];
@@ -103,8 +98,7 @@ int dfs_clock_snapshot(const dfs_io *io, uint64_t phy, uint64_t pll, uint64_t cr
         uint32_t off = tab[i][sel == 1 ? 0 : sel == 2 ? 1 : 2];
         if (off == 0xffffffffu)
             d[3] = 0;
-        else
-        {
+        else {
             d[3] = R(phy + off);
             if (freq > 1065 && (off & ~0x10u) == 0xa48)
                 d[3] |= ranks0 == 1 ? 0x400 : 0xc00;

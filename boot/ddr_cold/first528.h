@@ -1,8 +1,7 @@
 #ifndef DDR_FIRST528_H
 #define DDR_FIRST528_H
 #include "cold_steps.h"
-enum first528_stage
-{
+enum first528_stage {
     F528_NONE,
     F528_CLOCKS,
     F528_RESET,
@@ -22,8 +21,7 @@ enum first528_stage
     F528_PHY_READY,
     F528_DONE
 };
-struct first528_result
-{
+struct first528_result {
     enum first528_stage stage;
     unsigned ch;
     int rc;

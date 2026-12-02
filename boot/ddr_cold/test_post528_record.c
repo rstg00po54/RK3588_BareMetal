@@ -3,12 +3,10 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-static uint32_t word(const uint8_t *p)
-{
+static uint32_t word(const uint8_t *p) {
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
-int main(void)
-{
+int main(void) {
     struct lp4x_geo g[4];
     for (unsigned ch = 0; ch < 4; ch++)
         g[ch] = (struct lp4x_geo){.g = {1, 10, 3, 1, 1, 0, 16, 0, 0, 0, 16, 0}};
@@ -29,8 +27,7 @@ int main(void)
     assert(post528_ddr_payload(p, 180, g, 14, 0x2021, 0x2021, 1));
     assert(post528_ddr_payload(p, 180, g, 15, 0x2021, 0x2421, 1));
     assert(post528_ddr_payload(p, 180, g, 15, 0x2021, 0x2021, 2));
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         g[ch].g[6] = 15;
         assert(post528_ddr_payload(p, 180, g, 15, 0x2021, 0x2021, 1));
         g[ch].g[6] = 16;

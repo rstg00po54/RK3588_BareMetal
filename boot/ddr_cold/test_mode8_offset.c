@@ -1,14 +1,12 @@
 #include "train528_mode8.h"
 #include <assert.h>
 #include <stdio.h>
-struct mock
-{
+struct mock {
     uint32_t r[0xe00 / 4], c280, c208, raw[10];
     unsigned period, pulses, writes;
     uintptr_t p, c;
 };
-static uint32_t rd(void *v, uintptr_t a)
-{
+static uint32_t rd(void *v, uintptr_t a) {
     struct mock *m = v;
     if (a == m->c + 0x280)
         return m->c280;
@@ -25,17 +23,14 @@ static uint32_t rd(void *v, uintptr_t a)
             return m->raw[j];
     return m->r[o / 4];
 }
-static void wr(void *v, uintptr_t a, uint32_t x)
-{
+static void wr(void *v, uintptr_t a, uint32_t x) {
     struct mock *m = v;
     m->writes++;
-    if (a == m->c + 0x280)
-    {
+    if (a == m->c + 0x280) {
         m->c280 = x;
         return;
     }
-    if (a == m->c + 0x208)
-    {
+    if (a == m->c + 0x208) {
         m->c208 = x;
         return;
     }
@@ -45,13 +40,11 @@ static void wr(void *v, uintptr_t a, uint32_t x)
         m->pulses++;
     m->r[o / 4] = x;
 }
-static void delay(void *v, unsigned us)
-{
+static void delay(void *v, unsigned us) {
     (void)v;
     assert(us == 1);
 }
-static void seed(struct mock *m, unsigned ch)
-{
+static void seed(struct mock *m, unsigned ch) {
     *m = (struct mock){.p = 0xfe0c0000UL + ch * 0x10000UL,
                        .c = 0xf7010000UL + ch * 0x1000000UL,
                        .period = ch == 3 ? 0x1fa : 0x202};
@@ -60,13 +53,11 @@ static void seed(struct mock *m, unsigned ch)
         m->raw[j] = ch == 3 ? 0x01cc01c4 : 0x01df01d7;
     m->raw[9] = ch == 3 ? 0x00fc00fc : 0x00ff00ff;
 }
-int main(void)
-{
+int main(void) {
     struct mock m;
     struct cold_io i = {&m, rd, wr, delay};
     struct cold_mode8_result r;
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         seed(&m, ch);
         assert(!cold_train528_mode8(&i, ch, 4, &r));
         assert(r.coarse_lo == 0x1249249 && r.coarse_hi == 0x1249249);

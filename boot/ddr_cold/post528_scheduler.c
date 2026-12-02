@@ -1,16 +1,13 @@
 #include "post528_scheduler.h"
-static void field(uint8_t *p, unsigned mask, uint32_t v)
-{
+static void field(uint8_t *p, unsigned mask, uint32_t v) {
     *p = (uint8_t)((*p & ~mask) | (v & mask));
 }
-static uint32_t word(const uint8_t *p)
-{
+static uint32_t word(const uint8_t *p) {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 /* Original c6ec, type8 path, divisor 2. Unsigned arithmetic and byte masks
  * preserve the original AArch64 W-register wrap and bitfield insertion. */
-int post528_sch_calculate(const struct post528_sch_input *t, uint8_t r[24])
-{
+int post528_sch_calculate(const struct post528_sch_input *t, uint8_t r[24]) {
     if (!t || !r || t->param40 > 1 || t->table13 > 255)
         return COLD_BAD_ARG;
     uint32_t sum = t->t24 + t->t28, half = t->t1f0 / 2;
@@ -37,8 +34,7 @@ int post528_sch_calculate(const struct post528_sch_input *t, uint8_t r[24])
     return COLD_OK;
 }
 int post528_sch_reference(const struct cold_io *io, unsigned ch, const struct post528_sch_input *t,
-                          uint8_t r[24])
-{
+                          uint8_t r[24]) {
     if (!io || !io->read || !io->write || ch >= 4)
         return COLD_BAD_ARG;
     /* Original reads MSTR but only uses derived width on the non-type8 branch. */

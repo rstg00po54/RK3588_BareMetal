@@ -1,18 +1,15 @@
 #include "post528_recovered.h"
 #include <assert.h>
 #include <stdio.h>
-struct reg
-{
+struct reg {
     uintptr_t a;
     uint32_t v;
 };
-struct mock
-{
+struct mock {
     struct reg r[32], w[16];
     unsigned n, nw, fail;
 };
-static uint32_t rd(void *ctx, uintptr_t a)
-{
+static uint32_t rd(void *ctx, uintptr_t a) {
     struct mock *m = ctx;
     if (a == 0xf7010c84)
         return !m->fail;
@@ -21,35 +18,29 @@ static uint32_t rd(void *ctx, uintptr_t a)
             return m->r[j].v;
     return 0;
 }
-static void set(struct mock *m, uintptr_t a, uint32_t v)
-{
+static void set(struct mock *m, uintptr_t a, uint32_t v) {
     for (unsigned j = 0; j < m->n; j++)
-        if (m->r[j].a == a)
-        {
+        if (m->r[j].a == a) {
             m->r[j].v = v;
             return;
         }
     assert(m->n < 32);
     m->r[m->n++] = (struct reg){a, v};
 }
-static void wr(void *ctx, uintptr_t a, uint32_t v)
-{
+static void wr(void *ctx, uintptr_t a, uint32_t v) {
     struct mock *m = ctx;
     assert(m->nw < 16);
     m->w[m->nw++] = (struct reg){a, v};
     set(m, a, v);
 }
-static void delay(void *ctx, unsigned us)
-{
+static void delay(void *ctx, unsigned us) {
     (void)ctx;
     (void)us;
 }
-static void check(struct mock *m, unsigned j, uintptr_t a, uint32_t v)
-{
+static void check(struct mock *m, unsigned j, uintptr_t a, uint32_t v) {
     assert(j < m->nw && m->w[j].a == a && m->w[j].v == v);
 }
-int main(void)
-{
+int main(void) {
     struct mock m;
     struct cold_io i = {&m, rd, wr, delay};
     /* Values captured by executing original 2748 machine instructions. */
@@ -67,8 +58,7 @@ int main(void)
     unsigned k = 0;
     for (unsigned row = 14; row <= 18; row++)
         for (unsigned flag = 0; flag < 2; flag++)
-            for (unsigned f = 0; f < 2; f++)
-            {
+            for (unsigned f = 0; f < 2; f++) {
                 m = (struct mock){0};
                 set(&m, 0xf7010200, flag ? 0x136 : 0x36);
                 set(&m, 0xf7000604, 0xa5a5f123);
@@ -85,8 +75,7 @@ int main(void)
     /* Exact cb78 output for 8 flag combinations and one rank. */
     for (unsigned e8 = 0; e8 < 2; e8++)
         for (unsigned ec = 0; ec < 2; ec++)
-            for (unsigned en = 0; en < 2; en++)
-            {
+            for (unsigned en = 0; en < 2; en++) {
                 m = (struct mock){0};
                 set(&m, 0xf7000008, 0x060a1817);
                 set(&m, 0xf7000580, 0x07110204);

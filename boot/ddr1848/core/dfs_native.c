@@ -14,94 +14,76 @@
 #define R(a) s->base->read(s->base->ctx, (a))
 #define W(a, v) s->base->write(s->base->ctx, (a), (v))
 #define Q(a) s->base->read64(s->base->ctx, (a))
-static int valid(const dfs_native *s)
-{
+static int valid(const dfs_native *s) {
     return s && s->base && s->base->read && s->base->write && s->base->read64 && s->delay &&
            s->header && s->ref_hz && s->polls;
 }
-static void load(dfs_native *s, uint64_t addr, uint32_t *buf, unsigned n)
-{
+static void load(dfs_native *s, uint64_t addr, uint32_t *buf, unsigned n) {
     for (unsigned i = 0; i < n; i++)
         buf[i] = R(addr + 4 * i);
 }
-static void store(dfs_native *s, uint64_t addr, const uint32_t *buf, unsigned n)
-{
+static void store(dfs_native *s, uint64_t addr, const uint32_t *buf, unsigned n) {
     for (unsigned i = 0; i < n; i++)
         W(addr + 4 * i, buf[i]);
 }
-static uint8_t byte(dfs_native *s, uint64_t addr)
-{
+static uint8_t byte(dfs_native *s, uint64_t addr) {
     return (uint8_t)(R(addr & ~3ull) >> ((addr & 3u) * 8));
 }
-static uint64_t rowaddr(dfs_native *s, unsigned f)
-{
+static uint64_t rowaddr(dfs_native *s, unsigned f) {
     return s->header + (f <= 400 ? 0x140 : f <= 613 ? 0x155 : f <= 1066 ? 0x16a : 0x17f);
 }
-static void readrow(dfs_native *s, unsigned f, uint8_t row[21])
-{
+static void readrow(dfs_native *s, unsigned f, uint8_t row[21]) {
     uint64_t p = rowaddr(s, f);
     for (unsigned i = 0; i < 21; i++)
         row[i] = byte(s, p + i);
 }
-static int wait(dfs_native *s, uint64_t addr, uint32_t mask, uint32_t want)
-{
+static int wait(dfs_native *s, uint64_t addr, uint32_t mask, uint32_t want) {
     for (unsigned i = 0; i < s->polls; i++)
         if ((R(addr) & mask) == want)
             return 0;
     return -2;
 }
-static uint32_t ar(void *v, uint64_t a)
-{
+static uint32_t ar(void *v, uint64_t a) {
     dfs_native *s = v;
     return R(a);
 }
-static uint64_t aq(void *v, uint64_t a)
-{
+static uint64_t aq(void *v, uint64_t a) {
     dfs_native *s = v;
     return Q(a);
 }
-static void aw(void *v, uint64_t a, uint32_t x)
-{
+static void aw(void *v, uint64_t a, uint32_t x) {
     dfs_native *s = v;
     W(a, x);
 }
-static void ad(void *v, uint32_t x)
-{
+static void ad(void *v, uint32_t x) {
     dfs_native *s = v;
     s->delay(s->base->ctx, x);
 }
-struct native_channel_io
-{
+struct native_channel_io {
     dfs_native *s;
     uint64_t ctl, phy;
 };
-static uint32_t pr(void *v, uint32_t o)
-{
+static uint32_t pr(void *v, uint32_t o) {
     struct native_channel_io *c = v;
     return ar(c->s, c->phy + o);
 }
-static void pw(void *v, uint32_t o, uint32_t x)
-{
+static void pw(void *v, uint32_t o, uint32_t x) {
     struct native_channel_io *c = v;
     aw(c->s, c->phy + o, x);
 }
-static uint32_t cr(void *v, uint32_t o)
-{
+static uint32_t cr(void *v, uint32_t o) {
     struct native_channel_io *c = v;
     return ar(c->s, c->ctl + o);
 }
-static uint32_t er(void *v, unsigned sp, uint32_t o)
-{
+static uint32_t er(void *v, unsigned sp, uint32_t o) {
     return sp ? pr(v, o) : cr(v, o);
 }
-static void ew(void *v, unsigned sp, uint32_t o, uint32_t x)
-{
+static void ew(void *v, unsigned sp, uint32_t o, uint32_t x) {
     struct native_channel_io *c = v;
     aw(c->s, (sp ? c->phy : c->ctl) + o, x);
 }
 /* 3114,3154,16c0 as in original instruction slices. */
-static unsigned adjust_enter(void *v)
-{
+static unsigned adjust_enter(void *v) {
     struct native_channel_io *c = v;
     dfs_native *s = c->s;
     uint64_t b = c->ctl + 0x10000;
@@ -112,8 +94,7 @@ static unsigned adjust_enter(void *v)
     W(b + 0x208, R(b + 0x208) ^ 16u);
     return changed;
 }
-static void adjust_leave(void *v, unsigned changed)
-{
+static void adjust_leave(void *v, unsigned changed) {
     struct native_channel_io *c = v;
     dfs_native *s = c->s;
     uint64_t b = c->ctl + 0x10000;
@@ -122,24 +103,20 @@ static void adjust_leave(void *v, unsigned changed)
     W(b + 0x208, R(b + 0x208) & ~1u);
     W(b + 0x208, R(b + 0x208) ^ 16u);
 }
-static void phy_pulse(dfs_native *s, uint64_t b)
-{
+static void phy_pulse(dfs_native *s, uint64_t b) {
     W(b + 0x50, R(b + 0x50) | 0x1000000u);
     ad(s, 1);
     W(b + 0x50, R(b + 0x50) & ~0x1000000u);
 }
-static void adjust_pulse(void *v)
-{
+static void adjust_pulse(void *v) {
     struct native_channel_io *c = v;
     phy_pulse(c->s, c->phy);
 }
-static void channel_delay(void *v, uint32_t n)
-{
+static void channel_delay(void *v, uint32_t n) {
     struct native_channel_io *c = v;
     ad(c->s, n);
 }
-static int mrw(dfs_native *s, uint64_t b, uint32_t ranks, uint32_t mr, uint32_t value)
-{
+static int mrw(dfs_native *s, uint64_t b, uint32_t ranks, uint32_t mr, uint32_t value) {
     uint64_t c = b + 0x10000;
     if (wait(s, c + 0x90, 1, 0))
         return -2;
@@ -150,8 +127,7 @@ static int mrw(dfs_native *s, uint64_t b, uint32_t ranks, uint32_t mr, uint32_t 
         return -2;
     return wait(s, c + 0x90, 1, 0);
 }
-static int mrr(dfs_native *s, uint64_t b, uint32_t rank, uint32_t mr, uint64_t *out)
-{
+static int mrr(dfs_native *s, uint64_t b, uint32_t rank, uint32_t mr, uint64_t *out) {
     if (!b || rank < 1 || rank > 2 || mr > 255)
         return -1;
     uint64_t c = b + 0x10000;
@@ -167,51 +143,43 @@ static int mrr(dfs_native *s, uint64_t b, uint32_t rank, uint32_t mr, uint64_t *
     return 0;
 }
 /* Byte updates below target the SRAM geometry block, never MMIO. */
-static void putbyte(dfs_native *s, uint64_t a, uint32_t v)
-{
+static void putbyte(dfs_native *s, uint64_t a, uint32_t v) {
     uint64_t b = a & ~3ull;
     unsigned sh = (a & 3u) * 8;
     W(b, (R(b) & ~(255u << sh)) | ((v & 255u) << sh));
 }
-static void field(dfs_native *s, uint64_t a, uint32_t mask, uint32_t v)
-{
+static void field(dfs_native *s, uint64_t a, uint32_t mask, uint32_t v) {
     putbyte(s, a, (byte(s, a) & ~mask) | (v & mask));
 }
 /* 1b64: mode 1 = DQ delay rows; mode 2 = other delay rows.
  * The original global H pointer is stored at image-base + 12610. */
-static int phy_delay_copy(dfs_native *s, unsigned mode, unsigned ch, unsigned clear, unsigned ranks)
-{
+static int phy_delay_copy(dfs_native *s, unsigned mode, unsigned ch, unsigned clear,
+                          unsigned ranks) {
     if (ch > 3 || mode < 1 || mode > 2)
         return -1;
     uint64_t h = Q(s->header + 0x1040), b = h ? Q(h + 32 * ch + 8) : 0;
     if (!b)
         return -1;
     for (unsigned rank = 0; rank < 2; rank++)
-        if (ranks & (1u << rank))
-        {
-            if (mode == 1)
-            {
+        if (ranks & (1u << rank)) {
+            if (mode == 1) {
                 unsigned dst = rank ? 0xdd8 : 0xdd0, src = rank ? 0xdc8 : 0xdc0;
                 W(b + dst, clear ? 0 : R(b + src));
                 W(b + dst + 4, clear ? 0 : R(b + src + 4));
-                for (unsigned i = 0; i < 10; i++)
-                {
+                for (unsigned i = 0; i < 10; i++) {
                     unsigned x = (rank ? 0x410 : 0x1f0) + 12 * i - (i == 9 ? 8 : 0);
                     unsigned y = (rank ? 0x500 : 0x490) + 12 * i - (i == 9 ? 8 : 0);
                     W(b + (rank ? 0x8e0 : 0x880) + 4 * i, clear ? 0 : R(b + x));
                     W(b + (rank ? (i == 9 ? 0x8e8 : 0x910) : 0x8b0) + 4 * i, clear ? 0 : R(b + y));
                 }
-            }
-            else
-            {
+            } else {
                 unsigned dst = rank ? 0x814 : 0x7c0, src0 = rank ? 0x768 : 0x580,
                          src1 = rank ? 0x764 : 0x574;
                 W(b + dst + 4, clear ? 0 : R(b + src0));
                 W(b + dst, clear ? 0 : R(b + src1));
                 unsigned d0 = rank ? 0x824 : 0x7cc, d1 = rank ? 0x854 : 0x7f4,
                          s0 = rank ? 0x770 : 0x190, s1 = rank ? 0x794 : 0x614;
-                for (unsigned i = 0; i < 8; i++)
-                {
+                for (unsigned i = 0; i < 8; i++) {
                     unsigned off = (rank ? 4 : 12) * i;
                     W(b + d0 + 4 * i, clear ? 0 : R(b + s0 + off));
                     W(b + d1 + 4 * i, clear ? 0 : R(b + s1 + off));
@@ -223,8 +191,7 @@ static int phy_delay_copy(dfs_native *s, unsigned mode, unsigned ch, unsigned cl
     return 0;
 }
 /* c6ec LPDDR4/4X geometry timing packing. LPDDR5 not implemented. */
-static int pack_channel_timing(dfs_native *s, uint64_t h, unsigned ch, uint64_t r)
-{
+static int pack_channel_timing(dfs_native *s, uint64_t h, unsigned ch, uint64_t r) {
     if (ch > 3 || !h || !r)
         return -1;
     uint32_t type = R(r + 0x1b4);
@@ -275,8 +242,7 @@ static int pack_channel_timing(dfs_native *s, uint64_t h, unsigned ch, uint64_t 
     return 0;
 }
 static int impl(dfs_native *, uint32_t, const uint64_t[6], uint64_t *);
-static int cold_controller(dfs_native *s, const uint64_t a[6])
-{
+static int cold_controller(dfs_native *s, const uint64_t a[6]) {
     if (a[1] > 3 || a[3] > 1 || !a[0] || !a[2])
         return -1;
     uint64_t h = a[0], r = a[2], b = Q(h + 32 * a[1]), p = Q(r + 0x228), t = Q(r + 0x230),
@@ -309,15 +275,13 @@ static int cold_controller(dfs_native *s, const uint64_t a[6])
     COLD_M(0x500, 0xffeefeeeu, 0x00100011u);
     W(c + 0x18c, 0);
     COLD_M(0x510, ~0u, 4);
-    if (R(h + 0xf0))
-    {
+    if (R(h + 0xf0)) {
         W(c + 0x104, 1);
         W(c + 0x108, 1);
         COLD_M(0x118, ~1u, 0);
     }
     COLD_M(0x518, ~0u, 1);
-    for (unsigned i = 0; i < 4; i++)
-    {
+    for (unsigned i = 0; i < 4; i++) {
         uint64_t x = b + ((uint64_t)i << 20) + 0x804;
         W(x, (R(x) & 0xfff00000u) | 0xf0000u);
     }
@@ -325,36 +289,29 @@ static int cold_controller(dfs_native *s, const uint64_t a[6])
 #undef COLD_M
     return 0;
 }
-static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out)
-{
+static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out) {
     uint32_t r[214], p[37], t[171];
     uint8_t row[21];
     *out = 0;
-    switch (fn)
-    {
-        case 0xbad8:
-        {
+    switch (fn) {
+        case 0xbad8: {
             if (!a[0] || !a[1] || a[2] > 1)
                 return -1;
             uint64_t cru = Q(a[0] + 0x88);
             if (!cru)
                 return -1;
-            if (a[2] == 1)
-            {
+            if (a[2] == 1) {
                 W(a[1] + 0x34c, R(cru + 0x280));
                 W(a[1] + 0x350, R(cru + 0x304));
                 W(cru + 0x280, 0x03000000u);
                 W(cru + 0x304, 0x0fc009c0u);
-            }
-            else
-            {
+            } else {
                 W(cru + 0x280, R(a[1] + 0x34c) | 0xffff0000u);
                 W(cru + 0x304, R(a[1] + 0x350) | 0xffff0000u);
             }
             return 0;
         }
-        case 0x175c:
-        {
+        case 0x175c: {
             if (!a[0] || a[1] > 3 || a[2] > 1)
                 return -1;
             unsigned ch = (unsigned)a[1], sh = 4 * (ch & 1u);
@@ -362,8 +319,7 @@ static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out)
             W(a[0] + 4 * (0x294 + ch + ch / 2), (mask << 16) | (a[2] ? mask : 0));
             return 0;
         }
-        case 0x169c:
-        {
+        case 0x169c: {
             if (!a[0])
                 return -1;
             uint64_t b = a[0] + 0x10000;
@@ -376,8 +332,7 @@ static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out)
             return 0; /* original RET */
         case 0x5e38:
             return cold_controller(s, a);
-        case 0x6aac:
-        {
+        case 0x6aac: {
             if (!a[0] || !a[2] || a[1] > 3 || a[3] > 1 || a[4] > 1)
                 return -1;
             uint64_t phy = Q(a[0] + 32 * a[1] + 8);
@@ -396,8 +351,7 @@ static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out)
                 W(phy + 0xa1c, R(phy + 0xa1c) & 0xfffbffffu);
             return 0;
         }
-        case 0x2944:
-        {
+        case 0x2944: {
             if (!a[0] || !a[2] || a[1] > 3 || a[3] > 1)
                 return -1;
             uint64_t h = a[0], ch = a[1], ctl = Q(h + 32 * ch), phycru = Q(h + 32 * ch + 16),
@@ -415,8 +369,7 @@ static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out)
                 return -1;
             phy_pulse(s, a[0]);
             return 0;
-        case 0x3af4:
-        {
+        case 0x3af4: {
             if (!a[0] || !a[1] || a[2] > 3 || a[3] > 2 || a[4] || a[5])
                 return -1;
             uint32_t type = R(a[0] + 0x1b4);
@@ -447,8 +400,7 @@ static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out)
         case 0xa28: /* bounded aligned memmove; vendor calls use disjoint objects */
             if ((a[0] | a[1] | a[2]) & 3u || a[2] > 0x358)
                 return -1;
-            if (a[0] != a[1])
-            {
+            if (a[0] != a[1]) {
                 load(s, a[1], r, (unsigned)a[2] / 4);
                 store(s, a[0], r, (unsigned)a[2] / 4);
             }
@@ -474,8 +426,7 @@ static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out)
                 return -1;
             *out = rowaddr(s, (unsigned)a[1]);
             return 0;
-        case 0x17bc:
-        {
+        case 0x17bc: {
             if (a[1] > 3 || a[2] > 1)
                 return -1;
             pll_io io = {s, ar, aw, ad};
@@ -483,8 +434,7 @@ static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out)
             return pll_program(&io, Q(a[0] + 32 * a[1] + 0x10), Q(a[0] + 0x88), s->ref_hz,
                                (uint32_t)a[3], (uint32_t)a[2], h, 1);
         }
-        case 0x53e4:
-        {
+        case 0x53e4: {
             if (a[1] > 3 || a[3] > 3)
                 return -1;
             uint64_t pp = Q(a[2] + 0x228), tt = Q(a[2] + 0x230), ctl = Q(a[0] + 32 * a[1]);
@@ -495,8 +445,7 @@ static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out)
             int n = ctl_pack_lp4(p, t, R(a[0] + 0xf0), R(a[0] + 0xf4), (uint32_t)a[3], row, 0, tr);
             if (n < 0)
                 return -2;
-            for (int i = 0; i < n; i++)
-            {
+            for (int i = 0; i < n; i++) {
                 uint32_t v = tr[i].value, o = tr[i].offset;
                 if ((o & 0xfffff) == 0x5a4)
                     v |= R(ctl + o) & 0xffffe0e0u;
@@ -512,8 +461,7 @@ static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out)
             return mrr(s, a[0], (uint32_t)a[1], (uint32_t)a[2], out);
         case 0x2290:
             return mrw(s, a[0], (uint32_t)a[1], (uint32_t)a[2], (uint32_t)a[3]);
-        case 0x6b34:
-        {
+        case 0x6b34: {
             if (a[1] > 3 || (a[2] != 7 && a[2] != 8))
                 return -1;
             uint64_t b = a[0], f = b + (a[1] << 20);
@@ -527,26 +475,21 @@ static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out)
             if (mrw(s, b, 3, 11, v >> 16) || mrw(s, b, 3, 12, v))
                 return -2;
             v = R(f + 0x50c);
-            if (a[2] == 7)
-            {
+            if (a[2] == 7) {
                 if (mrw(s, b, 3, 22, v >> 16))
                     return -2;
-            }
-            else
-            {
+            } else {
                 if (mrw(s, b, 1, 22, v >> 16) || mrw(s, b, 2, 22, ((v >> 16) & 0xc7u) | 0x28))
                     return -2;
             }
             return mrw(s, b, 3, 14, v);
         }
-        case 0x2748:
-        {
+        case 0x2748: {
             if (a[1] > 3 || (a[3] != 7 && a[3] != 8))
                 return -1;
             load(s, a[2], r, 27);
             uint64_t cap = rank_capacity(r, 0, (uint32_t)a[3]);
-            if (r[0] == 2)
-            {
+            if (r[0] == 2) {
                 uint64_t z = rank_capacity(r, 1, (uint32_t)a[3]);
                 if (z > cap)
                     cap = z;
@@ -574,8 +517,7 @@ static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out)
                 return -1;
             W(Q(a[0] + 32 * a[1] + 8) + (a[3] == 1 ? 0xbf0 : a[3] == 2 ? 0xbf4 : 0xa94), 9);
             return 0;
-        case 0x6214:
-        {
+        case 0x6214: {
             if (a[1] > 3 || a[3] > 2 || a[4] > 3)
                 return -1;
             load(s, Q(a[2] + 0x228), p, 37);
@@ -587,8 +529,7 @@ static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out)
             return phy_lp4(&io, p, t, row, R(g), R(g + 0x18), R(g + 0x1c), (unsigned)a[3],
                            (unsigned)a[4], (unsigned)a[5]);
         }
-        case 0x32a0:
-        {
+        case 0x32a0: {
             if (a[1] > 3 || a[3] > 3 || a[4] > 2)
                 return -1;
             load(s, a[2], r, 214);
@@ -609,8 +550,7 @@ static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out)
             return s->base->helper(s->base->ctx, fn, a, out);
     }
 }
-int dfs_native_call(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out)
-{
+int dfs_native_call(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out) {
     if (!valid(s) || !a || !out)
         return -1;
     int rc = impl(s, fn, a, out);
@@ -618,13 +558,11 @@ int dfs_native_call(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *o
         s->last_failed = fn;
     return rc;
 }
-static int ah(void *v, uint32_t fn, const uint64_t a[6], uint64_t *out)
-{
+static int ah(void *v, uint32_t fn, const uint64_t a[6], uint64_t *out) {
     return dfs_native_call(v, fn, a, out);
 }
 int dfs_native_pretraining(dfs_native *s, const dfs_prepare_mem *m, uint32_t freq, uint32_t bank,
-                           dfs_prepare_plan *p, dfs_pretrain_result *r)
-{
+                           dfs_prepare_plan *p, dfs_pretrain_result *r) {
     if (!valid(s))
         return -1;
     s->last_failed = 0;
@@ -632,13 +570,11 @@ int dfs_native_pretraining(dfs_native *s, const dfs_prepare_mem *m, uint32_t fre
     return dfs_switch_pretraining(&io, m, ad, freq, bank, s->polls, p, r);
 }
 
-static int cold_call(void *v, uint32_t fn, const uint64_t a[6])
-{
+static int cold_call(void *v, uint32_t fn, const uint64_t a[6]) {
     uint64_t out;
     return dfs_native_call(v, fn, a, &out);
 }
-int channel_native_lp4(dfs_native *s, uint64_t h, uint64_t r, unsigned mode)
-{
+int channel_native_lp4(dfs_native *s, uint64_t h, uint64_t r, unsigned mode) {
     if (!valid(s) || !h || !r || mode > 1)
         return -1;
     s->last_failed = 0;
@@ -660,8 +596,7 @@ int channel_native_lp4(dfs_native *s, uint64_t h, uint64_t r, unsigned mode)
         (q.freq != 528 && q.freq != 1848) || R(p + 0x28) != q.type || R(p + 0x2c) != q.freq)
         return -1;
     q.row_byte1 = byte(s, rowaddr(s, q.freq) + 1);
-    for (unsigned i = 0; i < 4; i++)
-    {
+    for (unsigned i = 0; i < 4; i++) {
         uint64_t g = r + 108 * i;
         q.active[i] = R(h + 0xd8 + 4 * i);
         q.b[i] = Q(h + 32 * i);
@@ -675,8 +610,7 @@ int channel_native_lp4(dfs_native *s, uint64_t h, uint64_t r, unsigned mode)
         q.row1[i] = R(g + 0x1c);
         q.map[i] = R(g + 0x38);
     }
-    for (unsigned i = 0; i < 4; i++)
-    {
+    for (unsigned i = 0; i < 4; i++) {
         unsigned ch = q.active[i];
         if (ch == 15)
             continue;
@@ -688,8 +622,7 @@ int channel_native_lp4(dfs_native *s, uint64_t h, uint64_t r, unsigned mode)
     if (rc)
         return rc;
     /* channel_lp4 stores row index in q; publish to original R geometry. */
-    for (unsigned i = 0; i < 4; i++)
-    {
+    for (unsigned i = 0; i < 4; i++) {
         unsigned ch = q.active[i];
         if (ch < 4)
             W(r + 108 * ch + 0x38, q.map[ch]);
@@ -700,8 +633,7 @@ int channel_native_lp4(dfs_native *s, uint64_t h, uint64_t r, unsigned mode)
 /* Checked composition for one deliberately narrow high-frequency LP4 path.
  * No optional F8 diagnostic/finalizer branch. No claim of full 75d8 equivalence. */
 int dfs_native_high(dfs_native *s, const dfs_prepare_mem *m, uint32_t freq, uint32_t bank,
-                    uint32_t records[4][532], dfs_high_result *res)
-{
+                    uint32_t records[4][532], dfs_high_result *res) {
     if (!res)
         return -1;
     *res = (dfs_high_result){0, 15, 0, 0};
@@ -715,8 +647,7 @@ int dfs_native_high(dfs_native *s, const dfs_prepare_mem *m, uint32_t freq, uint
     if (R(h + 0xf8) != 0 || (R(m->active_r + 0x1b4) != 7 && R(m->active_r + 0x1b4) != 8) ||
         Q(s->header + 0x1040) != h)
         return res->error = -1;
-    for (unsigned i = 0; i < 4; i++)
-    {
+    for (unsigned i = 0; i < 4; i++) {
         phy[i] = Q(h + 32 * i + 8);
         active[i] = R(h + 0xd8 + 4 * i);
         unsigned ch = active[i];
@@ -743,8 +674,7 @@ int dfs_native_high(dfs_native *s, const dfs_prepare_mem *m, uint32_t freq, uint
     dfs_pretrain_result pre;
     res->stage = 1;
     int rc = dfs_native_pretraining(s, m, freq, bank, &plan, &pre);
-    if (rc)
-    {
+    if (rc) {
         res->channel = pre.slot;
         res->error = rc;
         res->helper = s->last_failed;
@@ -753,8 +683,7 @@ int dfs_native_high(dfs_native *s, const dfs_prepare_mem *m, uint32_t freq, uint
     struct native_channel_io c[4];
     struct dfs_training_channel tc[4] = {0};
     for (unsigned i = 0; i < 4; i++)
-        if (used & (1u << i))
-        {
+        if (used & (1u << i)) {
             c[i] = (struct native_channel_io){s, Q(h + 32 * i), phy[i]};
             tc[i].io = (struct cold_io){&c[i], er, ew, channel_delay};
             tc[i].rank_count = R(m->work_r + 108 * i);
@@ -763,8 +692,7 @@ int dfs_native_high(dfs_native *s, const dfs_prepare_mem *m, uint32_t freq, uint
     res->stage = 2;
     struct dfs_training_result tr = {0, 15, 0};
     rc = dfs_training_checked(tc, active, freq, plan.selector, bank, s->polls, &tr);
-    if (rc)
-    {
+    if (rc) {
         res->channel = tr.channel;
         res->error = rc;
         res->helper = 0x41b8;
@@ -773,8 +701,7 @@ int dfs_native_high(dfs_native *s, const dfs_prepare_mem *m, uint32_t freq, uint
     res->stage = 3;
     const dfs_prepare_io pio = {s, ar, aw, aq, ah};
     rc = dfs_post_channels(&pio, m, &plan, s->header);
-    if (rc)
-    {
+    if (rc) {
         res->error = rc;
         res->helper = s->last_failed;
         return rc;
@@ -793,8 +720,7 @@ int dfs_native_high(dfs_native *s, const dfs_prepare_mem *m, uint32_t freq, uint
         rc = dfs_save_training_tail(&sio, phy, active, work, bank, records);
     if (!rc)
         rc = dfs_finish_geometry(records[bank], work, active);
-    if (rc)
-    {
+    if (rc) {
         records[bank][0] = 0;
         res->error = rc;
         return rc;
@@ -804,19 +730,16 @@ int dfs_native_high(dfs_native *s, const dfs_prepare_mem *m, uint32_t freq, uint
 }
 
 #include "main_second.h"
-typedef struct
-{
+typedef struct {
     dfs_native *s;
     main_helper9 external;
     void *ctx;
 } main_native_ctx;
-static int main_call(void *v, uint32_t fn, const uint64_t a[9])
-{
+static int main_call(void *v, uint32_t fn, const uint64_t a[9]) {
     main_native_ctx *c = v;
     dfs_native *s = c->s;
     uint64_t out;
-    if (fn == 0x41b8)
-    {
+    if (fn == 0x41b8) {
         if (a[1] > 3 || a[4] || a[5] || a[6] != 0x18 || a[7] != 1 || a[8] != 255)
             return -1;
         struct native_channel_io ch = {s, Q(a[0] + 32 * a[1]), Q(a[0] + 32 * a[1] + 8)};
@@ -832,10 +755,8 @@ static int main_call(void *v, uint32_t fn, const uint64_t a[9])
     return dfs_native_call(s, fn, a, &out);
 }
 int main_second_native(dfs_native *s, uint64_t h, uint64_t r, uint64_t p, uint64_t t,
-                       main_helper9 external, void *ctx, main_second_result *res)
-{
-    if (!valid(s) || !external)
-    {
+                       main_helper9 external, void *ctx, main_second_result *res) {
+    if (!valid(s) || !external) {
         if (res)
             *res = (main_second_result){0, 15, 0, 0, -1};
         return -1;
@@ -846,8 +767,7 @@ int main_second_native(dfs_native *s, uint64_t h, uint64_t r, uint64_t p, uint64
 }
 
 /* Native 89dc; 6da4 diagnostic output is optional. */
-static int main_cold_call(void *v, uint32_t fn, const uint64_t a[9])
-{
+static int main_cold_call(void *v, uint32_t fn, const uint64_t a[9]) {
     main_native_ctx *c = v;
     if (fn == 0x89dc)
         return channel_native_lp4(c->s, a[0], a[1], (unsigned)a[2]);
@@ -858,10 +778,8 @@ static int main_cold_call(void *v, uint32_t fn, const uint64_t a[9])
     return main_call(v, fn, a);
 }
 int main_second_cold_native(dfs_native *s, uint64_t h, uint64_t r, uint64_t p, uint64_t t,
-                            main_helper9 report, void *ctx, main_second_result *res)
-{
-    if (!valid(s))
-    {
+                            main_helper9 report, void *ctx, main_second_result *res) {
+    if (!valid(s)) {
         if (res)
             *res = (main_second_result){0, 15, 0, 0, -1};
         return -1;
@@ -873,28 +791,23 @@ int main_second_cold_native(dfs_native *s, uint64_t h, uint64_t r, uint64_t p, u
 
 #include "probe.h"
 #include "main_first.h"
-struct native_probe_ctx
-{
+struct native_probe_ctx {
     dfs_native *s;
     uint64_t h;
     unsigned ch;
     uint32_t helper;
     int error;
 };
-static int probe_status(void *v)
-{
+static int probe_status(void *v) {
     return ((struct native_probe_ctx *)v)->error;
 }
-static uint32_t probe_rd(void *v, uint64_t a)
-{
+static uint32_t probe_rd(void *v, uint64_t a) {
     return ar(((struct native_probe_ctx *)v)->s, a);
 }
-static void probe_wr(void *v, uint64_t a, uint32_t x)
-{
+static void probe_wr(void *v, uint64_t a, uint32_t x) {
     aw(((struct native_probe_ctx *)v)->s, a, x);
 }
-static int probe_train(void *v, unsigned ch, unsigned op)
-{
+static int probe_train(void *v, unsigned ch, unsigned op) {
     struct native_probe_ctx *n = v;
     dfs_native *s = n->s;
     n->ch = ch;
@@ -907,8 +820,7 @@ static int probe_train(void *v, unsigned ch, unsigned op)
                        : -1;
     return n->error = rc;
 }
-static uint32_t probe_mrr(void *v, unsigned ch, unsigned rank, unsigned mr)
-{
+static uint32_t probe_mrr(void *v, unsigned ch, unsigned rank, unsigned mr) {
     struct native_probe_ctx *n = v;
     dfs_native *s = n->s;
     uint64_t out = 0;
@@ -917,16 +829,14 @@ static uint32_t probe_mrr(void *v, unsigned ch, unsigned rank, unsigned mr)
     n->error = mrr(s, Q(n->h + 32 * ch), rank, mr, &out);
     return (uint32_t)out;
 }
-static void probe_mrw(void *v, unsigned ch, unsigned ranks, unsigned mr, unsigned value)
-{
+static void probe_mrw(void *v, unsigned ch, unsigned ranks, unsigned mr, unsigned value) {
     struct native_probe_ctx *n = v;
     dfs_native *s = n->s;
     n->ch = ch;
     n->helper = 0x2290;
     n->error = mrw(s, Q(n->h + 32 * ch), ranks, mr, value);
 }
-static void probe_pulse(void *v, unsigned ch)
-{
+static void probe_pulse(void *v, unsigned ch) {
     struct native_probe_ctx *n = v;
     dfs_native *s = n->s;
     n->ch = ch;
@@ -934,8 +844,7 @@ static void probe_pulse(void *v, unsigned ch)
     phy_pulse(s, Q(n->h + 32 * ch + 8));
 }
 int main_probe_native(dfs_native *s, uint64_t h, uint64_t r, unsigned attempt,
-                      main_first_result *res)
-{
+                      main_first_result *res) {
     if (!res)
         return -1;
     *res = (main_first_result){0, 15, 0, 0};
@@ -948,8 +857,7 @@ int main_probe_native(dfs_native *s, uint64_t h, uint64_t r, unsigned attempt,
     unsigned used = 0;
     if (q.type != 7 && q.type != 8)
         return res->error = -1;
-    for (unsigned i = 0; i < 4; i++)
-    {
+    for (unsigned i = 0; i < 4; i++) {
         unsigned ch = q.active[i] = R(h + 0xd8 + 4 * i);
         if (ch == 15)
             continue;
@@ -966,8 +874,7 @@ int main_probe_native(dfs_native *s, uint64_t h, uint64_t r, unsigned attempt,
     struct probe_io io = {&n, probe_rd, probe_wr, probe_train, probe_mrr, probe_mrw, probe_pulse};
     res->stage = 3;
     int rc = probe_lp4_checked(&io, &q, probe_status);
-    if (rc)
-    {
+    if (rc) {
         res->channel = n.ch;
         res->helper = n.helper;
         return res->error = rc;
@@ -980,8 +887,7 @@ int main_probe_native(dfs_native *s, uint64_t h, uint64_t r, unsigned attempt,
     return 0;
 }
 int main_first_native(dfs_native *s, uint64_t h, uint64_t r, uint64_t p, uint64_t t, unsigned type,
-                      main_first_result *res)
-{
+                      main_first_result *res) {
     if (!res)
         return -1;
     *res = (main_first_result){0, 15, 0, 0};
@@ -989,8 +895,7 @@ int main_first_native(dfs_native *s, uint64_t h, uint64_t r, uint64_t p, uint64_
         R(h + 0x100))
         return res->error = -1;
     unsigned used = 0;
-    for (unsigned i = 0; i < 4; i++)
-    {
+    for (unsigned i = 0; i < 4; i++) {
         unsigned ch = R(h + 0xd8 + 4 * i);
         if (ch == 15)
             continue;
@@ -1004,15 +909,13 @@ int main_first_native(dfs_native *s, uint64_t h, uint64_t r, uint64_t p, uint64_
     uint64_t a[6] = {r, p, t, 528, type, 0}, out;
     res->stage = 1;
     int rc = dfs_native_call(s, 0x6dc4, a, &out);
-    if (rc)
-    {
+    if (rc) {
         res->helper = 0x6dc4;
         return res->error = rc;
     }
     res->stage = 2;
     rc = channel_native_lp4(s, h, r, 0);
-    if (rc)
-    {
+    if (rc) {
         res->helper = s->last_failed;
         return res->error = rc;
     }
@@ -1020,8 +923,7 @@ int main_first_native(dfs_native *s, uint64_t h, uint64_t r, uint64_t p, uint64_
 }
 /* Checked cold core: no map publication, no retry, no claim of DRAM usability. */
 int main_cold_lp4_native(dfs_native *s, uint64_t h, uint64_t r, uint64_t p, uint64_t t,
-                         unsigned type, main_cold_result *res)
-{
+                         unsigned type, main_cold_result *res) {
     if (!res)
         return -1;
     res->first = (main_first_result){0, 15, 0, 0};

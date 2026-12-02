@@ -1,7 +1,6 @@
 #include <assert.h>
 #include "esmart0.h"
-int main(void)
-{
+int main(void) {
     struct display_mode m = {16, 2, 8, 8, 8, 2, 2, 2, 32000000};
     uint32_t fb[40] = {0};
     struct esmart0_fb f = {0x10000000, 16, 2, 80, sizeof fb};

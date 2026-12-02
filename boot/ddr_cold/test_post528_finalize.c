@@ -2,8 +2,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-struct pair
-{
+struct pair {
     uintptr_t a;
     uint32_t v;
 };
@@ -23,32 +22,27 @@ static const struct pair expected[] = {
     {0xfd59c01c, 0xf000f},    {0xfe0d0018, 0xc5440},    {0xfd59c04c, 0xf000f},
     {0xfe0e0018, 0xc5440},    {0xfd59d01c, 0xf000f},    {0xfe0f0018, 0xc5440},
     {0xfd59d04c, 0xf000f}};
-struct mock
-{
+struct mock {
     struct pair reg[64];
     unsigned n, nw, np, fail;
     const uint8_t *tags, *param;
 };
-static void set(struct mock *m, uintptr_t a, uint32_t v)
-{
+static void set(struct mock *m, uintptr_t a, uint32_t v) {
     for (unsigned j = 0; j < m->n; j++)
-        if (m->reg[j].a == a)
-        {
+        if (m->reg[j].a == a) {
             m->reg[j].v = v;
             return;
         }
     assert(m->n < 64);
     m->reg[m->n++] = (struct pair){a, v};
 }
-static uint32_t rd(void *ctx, uintptr_t a)
-{
+static uint32_t rd(void *ctx, uintptr_t a) {
     struct mock *m = ctx;
     for (unsigned j = 0; j < m->n; j++)
         if (m->reg[j].a == a)
             return m->reg[j].v;
     if (a >= 0xf7000000UL && a < 0xfb000000UL)
-        switch (a & 0xffffffUL)
-        {
+        switch (a & 0xffffffUL) {
             case 0x10000:
                 return 0x01080002;
             case 0x10014:
@@ -66,8 +60,7 @@ static uint32_t rd(void *ctx, uintptr_t a)
         }
     return 0;
 }
-static void wr(void *ctx, uintptr_t a, uint32_t v)
-{
+static void wr(void *ctx, uintptr_t a, uint32_t v) {
     struct mock *m = ctx;
     assert(m->nw < 40 && a == expected[m->nw].a && v == expected[m->nw].v);
     m->nw++;
@@ -76,8 +69,7 @@ static void wr(void *ctx, uintptr_t a, uint32_t v)
         v = (rd(ctx, a) & ~(v >> 16)) | (v & (v >> 16));
     set(m, a, v);
 }
-static int publish(void *ctx, uintptr_t a, const uint8_t *p, size_t n)
-{
+static int publish(void *ctx, uintptr_t a, const uint8_t *p, size_t n) {
     struct mock *m = ctx;
     unsigned j = m->np++;
     assert(j < 2);
@@ -87,25 +79,21 @@ static int publish(void *ctx, uintptr_t a, const uint8_t *p, size_t n)
         assert(m->nw == 40 && a == 0x104000 && n == 320 && p == m->param);
     return m->fail == j + 1 ? -9 : 0;
 }
-static void seed(struct mock *m, const uint8_t *t, const uint8_t *p)
-{
+static void seed(struct mock *m, const uint8_t *t, const uint8_t *p) {
     *m = (struct mock){.tags = t, .param = p};
     set(m, 0xfd7c0858, 0x200);
     set(m, 0xfd7c0864, 0x200);
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         set(m, 0xfe0c0018UL + ch * 0x10000UL, 0xc4440);
         set(m, (ch < 2 ? 0xfd59c01cUL : 0xfd59d01cUL) + 0x30 * (ch & 1), 0x10);
     }
 }
-int main(void)
-{
+int main(void) {
     struct first528_result s = {F528_DONE, 4, 0};
     struct probe528_result p = {
         .first = {F528_DONE, 4, 0}, .stage = P528_DONE, .ch = 4, .candidate_mask = 15};
     const uint32_t geo[] = {1, 10, 3, 1, 1, 0, 16, 0, 0, 0, 16, 0};
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         memcpy(p.channel[ch].geometry.g, geo, sizeof geo);
         p.channel[ch].mr.mr8_rank0 = 0x12;
     }
@@ -116,8 +104,7 @@ int main(void)
     seed(&m, tags, param);
     assert(!post528_finalize_reference(&i, &p, &s, 15, publish, &m, tags, param, &r) &&
            r.stage == 6 && m.nw == 40 && m.np == 2);
-    for (unsigned j = 1; j <= 2; j++)
-    {
+    for (unsigned j = 1; j <= 2; j++) {
         seed(&m, tags, param);
         m.fail = j;
         assert(post528_finalize_reference(&i, &p, &s, 15, publish, &m, tags, param, &r) == -9 &&

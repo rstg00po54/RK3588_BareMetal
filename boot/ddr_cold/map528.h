@@ -3,8 +3,7 @@
 #include "probe528.h"
 #define DDR528_SCRATCH_BASE ((uintptr_t)0x02000000UL)
 #define DDR528_SCRATCH_SIZE 4096U
-struct map528_result
-{
+struct map528_result {
     unsigned step;
     uintptr_t addr;
     uint32_t expected, actual;

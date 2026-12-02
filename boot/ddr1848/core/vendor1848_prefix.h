@@ -4,8 +4,7 @@
 /* Narrow LPDDR4X, four equal single-rank channels, original default 528->1848.
  * Callback-only prefix through aad0. No map, no DRAM access or handoff.
  * Requires fresh cold state, caller owns DSU and complete physical safety policy. */
-typedef struct
-{
+typedef struct {
     unsigned stage, ch;
     int rc;
     main_cold_result cold;

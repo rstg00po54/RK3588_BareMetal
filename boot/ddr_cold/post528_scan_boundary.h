@@ -3,8 +3,7 @@
 #include "cold_steps.h"
 /* Fixed type8 / 528 MHz / FSP0 offline reference, not a live driver.
  * State must be retained across the same channel's scan. */
-struct post528_scan_saved
-{
+struct post528_scan_saved {
     uint32_t c180, g4, g18, g24, g130;
     unsigned active, ch;
 };

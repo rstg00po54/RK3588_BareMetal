@@ -1,13 +1,8 @@
 #ifndef DCPHY_TX_H
 #define DCPHY_TX_H
 #include "dcphy.h"
-enum dcphy_reset
-{
-    DCPHY_APB_RESET,
-    DCPHY_MASTER_RESET
-};
-struct dcphy_io
-{
+enum dcphy_reset { DCPHY_APB_RESET, DCPHY_MASTER_RESET };
+struct dcphy_io {
     void *ctx;
     int (*read)(void *, uint16_t, uint32_t *);
     int (*write)(void *, uint16_t, uint32_t);

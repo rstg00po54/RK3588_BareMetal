@@ -5,8 +5,7 @@
 #define R(a) io->read(io->ctx, (a))
 #define Q(a) io->read64(io->ctx, (a))
 #define W(a, v) io->write(io->ctx, (a), (v))
-int vendor1848_50bc(dfs_native *s, uint64_t h, uint64_t r, struct vendor1848_50bc_result *out)
-{
+int vendor1848_50bc(dfs_native *s, uint64_t h, uint64_t r, struct vendor1848_50bc_result *out) {
     if (!out)
         return -1;
     *out = (struct vendor1848_50bc_result){0};
@@ -25,8 +24,7 @@ int vendor1848_50bc(dfs_native *s, uint64_t h, uint64_t r, struct vendor1848_50b
     uint64_t p = Q(r + 0x228), t = Q(r + 0x230);
     if (!p || !t || R(t) != 1848)
         return out->error = -1;
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         ctl[ch] = Q(h + 32 * ch);
         aux[ch] = Q(h + 32 * ch + 24);
         if (R(h + 0xd8 + 4 * ch) != ch || ctl[ch] != 0xf7000000ull + ch * 0x1000000ull ||
@@ -42,8 +40,7 @@ int vendor1848_50bc(dfs_native *s, uint64_t h, uint64_t r, struct vendor1848_50b
     }
     out->stage = 1;
     out->type_rank = 8u << 27;
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         out->ch = ch;
         out->helper = 0x2dd8;
         uint64_t a[6] = {ctl[ch], 1, 8}, v = 0;
@@ -57,23 +54,19 @@ int vendor1848_50bc(dfs_native *s, uint64_t h, uint64_t r, struct vendor1848_50b
     out->helper = 0;
     W(0xfd588088ull, out->type_rank);
     W(0xfd58808cull, out->mr8);
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         out->ch = ch;
         out->stage = 3;
         out->helper = 0;
         W(aux[ch] + 8, g[ch][14]);
         if (vendor1848_pack1174(g[ch], c, ch, pair[ch / 2]))
             return out->error = -1;
-        if (ch < 2)
-        {
+        if (ch < 2) {
             W(0xfd58a208ull, pair[0][0]);
             W(0xfd58a20cull, pair[0][1]);
             W(0xfd58a210ull, 0);
             W(0xfd58a214ull, 0);
-        }
-        else
-        {
+        } else {
             W(0xfd58a210ull, pair[1][0]);
             W(0xfd58a214ull, pair[1][1]);
         }

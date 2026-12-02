@@ -3,8 +3,7 @@
 #define DSI2_HOST_H
 #include "dsi2_uboot_plan.h"
 #include <stddef.h>
-struct dsi2_io
-{
+struct dsi2_io {
     void *ctx;
     int (*read)(void *, uint16_t, uint32_t *);
     int (*write)(void *, uint16_t, uint32_t);
@@ -12,8 +11,7 @@ struct dsi2_io
     int (*apb_reset)(void *, int);
     int (*phy_power)(void *, int);
 };
-struct dsi2_host
-{
+struct dsi2_host {
     const struct dsi2_io *io;
     unsigned vc;
     int ready, noncontinuous;

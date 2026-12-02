@@ -1,29 +1,24 @@
 #include "vendor1848_late_entry.h"
 #include "dfs_post.h"
 #include "training_high_dispatch.h"
-struct ctx
-{
+struct ctx {
     dfs_native *s;
     uint64_t ctl, phy;
 };
-static uint32_t rd(void *v, unsigned sp, uint32_t o)
-{
+static uint32_t rd(void *v, unsigned sp, uint32_t o) {
     struct ctx *c = v;
     return c->s->base->read(c->s->base->ctx, (sp ? c->phy : c->ctl) + o);
 }
-static void wr(void *v, unsigned sp, uint32_t o, uint32_t x)
-{
+static void wr(void *v, unsigned sp, uint32_t o, uint32_t x) {
     struct ctx *c = v;
     c->s->base->write(c->s->base->ctx, (sp ? c->phy : c->ctl) + o, x);
 }
-static void delay(void *v, uint32_t us)
-{
+static void delay(void *v, uint32_t us) {
     struct ctx *c = v;
     c->s->delay(c->s->base->ctx, us);
 }
 int vendor1848_late_entry(dfs_native *s, uint64_t h, uint64_t r, unsigned ch,
-                          struct vendor1848_late_entry_result *out)
-{
+                          struct vendor1848_late_entry_result *out) {
     if (!out)
         return -1;
     *out = (struct vendor1848_late_entry_result){0};

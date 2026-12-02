@@ -19,8 +19,7 @@ static const struct ddr_reg ddr_phy_regs[] = {
     {0x0610, "PHY_RD_B8_RAW"},     {0x0dc0, "PHY_WR_R0_LANE0_RAW"}, {0x0dc4, "PHY_WR_R0_LANE1_RAW"},
 };
 
-static void ddr_phy(unsigned ch)
-{
+static void ddr_phy(unsigned ch) {
     if (ch >= 4)
         return;
 

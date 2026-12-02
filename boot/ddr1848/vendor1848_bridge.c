@@ -1,7 +1,6 @@
 #include "vendor1848_bridge.h"
 int vendor1848_vref_gates(const dfs_prepare_io *m, uint64_t h, unsigned bytes, uint32_t freq,
-                          unsigned *gates)
-{
+                          unsigned *gates) {
     if (!gates)
         return -1;
     *gates = 0;
@@ -17,8 +16,7 @@ int vendor1848_vref_gates(const dfs_prepare_io *m, uint64_t h, unsigned bytes, u
     return 0;
 }
 int vendor1848_walk(const dfs_prepare_io *m, uint64_t h, uint64_t r, const dfs_prepare_io *d,
-                    struct vendor1848_walk_result *o)
-{
+                    struct vendor1848_walk_result *o) {
     if (!o)
         return -1;
     *o = (struct vendor1848_walk_result){0};
@@ -33,29 +31,24 @@ int vendor1848_walk(const dfs_prepare_io *m, uint64_t h, uint64_t r, const dfs_p
             return -1;
     o->stage = 1;
     for (unsigned ch = 0; ch < 4; ch++)
-        for (unsigned phase = 0; phase < 2; phase++)
-        {
+        for (unsigned phase = 0; phase < 2; phase++) {
             uint64_t base = (uint64_t)ch << 33;
-            for (unsigned j = 0; j < 16; j++)
-            {
+            for (unsigned j = 0; j < 16; j++) {
                 uint32_t v = 1u << j;
                 if (phase)
                     v = ~v;
                 d->write(d->ctx, base + 4 * j, v);
                 o->writes++;
             }
-            for (unsigned j = 0; j < 16; j++)
-            {
+            for (unsigned j = 0; j < 16; j++) {
                 uint32_t v = 1u << j;
                 if (phase)
                     v = ~v;
                 uint64_t a = base + 4 * j;
                 uint32_t x = d->read(d->ctx, a);
                 o->reads++;
-                if (x != v)
-                {
-                    if (!o->mismatches)
-                    {
+                if (x != v) {
+                    if (!o->mismatches) {
                         o->first_bad = a;
                         o->first_channel = ch;
                         o->first_phase = phase;

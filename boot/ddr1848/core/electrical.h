@@ -2,8 +2,7 @@
 #define ELECTRICAL_H
 #include <stdint.h>
 /* Address spaces are separate. Commit polling is bounded for the offline API. */
-struct electrical_io
-{
+struct electrical_io {
     void *ctx;
     uint32_t (*read)(void *, unsigned, uint32_t);
     void (*write)(void *, unsigned, uint32_t, uint32_t);

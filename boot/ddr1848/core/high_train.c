@@ -2,21 +2,18 @@
 #define RD(o) io->read(io->ctx, (o))
 #define WR(o, v) io->write(io->ctx, (o), (v))
 int high_train_1e48(const high_io *io, uint32_t freq, uint32_t rank, uint32_t phase,
-                    uint32_t max_poll)
-{
+                    uint32_t max_poll) {
     if (freq <= 799)
         return 0;
     uint32_t mode = RD(0xb8) >> 30;
     uint32_t flag = mode ? ((RD(0xbc + 4 * (mode - 1)) >> 10) & 1) : ((RD(4) >> 28) & 1);
-    if (!flag)
-    {
+    if (!flag) {
         if (rank == 1)
             return 0;
         if (rank == 3)
             rank = 0;
     }
-    if (phase != 1)
-    {
+    if (phase != 1) {
         WR(0xac, 0x55aa);
         WR(0xa7c, 0xaa550000);
         uint32_t v = RD(0xa24);
@@ -29,8 +26,7 @@ int high_train_1e48(const high_io *io, uint32_t freq, uint32_t rank, uint32_t ph
             return 0;
     }
     uint32_t v;
-    do
-    {
+    do {
         if (!max_poll--)
             return -2;
         v = RD(0xa24);

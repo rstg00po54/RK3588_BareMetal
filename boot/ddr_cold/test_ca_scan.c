@@ -3,13 +3,11 @@
 #include <stdio.h>
 int cold_ca_select(unsigned, uint32_t, unsigned *, unsigned *);
 #define BIT(x) (UINT32_C(1) << (x))
-static void test(unsigned b, uint32_t pass, unsigned expected, unsigned t)
-{
+static void test(unsigned b, uint32_t pass, unsigned expected, unsigned t) {
     unsigned s = 99, d = 99;
     assert(cold_ca_select(b, pass, &s, &d) == 0 && s == expected && d == t);
 }
-int main(void)
-{
+int main(void) {
     test(10, BIT(6) | BIT(8) | BIT(10) | BIT(12) | BIT(14), 8, 15);
     test(10, 0x55554, 4, 11);
     test(10, BIT(8), 8, 15);
@@ -22,13 +20,11 @@ int main(void)
        rejected by this pure reference. A physical driver must recheck. */
     test(10, BIT(2) | BIT(18), 4, 11);
     for (unsigned b = 9; b <= 10; b++)
-        for (unsigned mask = 0; mask < 512; mask++)
-        {
+        for (unsigned mask = 0; mask < 512; mask++) {
             uint32_t pass = 0;
             unsigned lo = 99, hi = 0;
             for (unsigned k = 0; k < 9; k++)
-                if (mask & (1U << k))
-                {
+                if (mask & (1U << k)) {
                     unsigned v = (b & 1 ? 1 : 2) + 2 * k;
                     pass |= BIT(v);
                     if (v < lo)
@@ -38,8 +34,7 @@ int main(void)
             int rc = cold_ca_select(b, pass, &s, &d);
             if (!mask)
                 assert(rc == -2);
-            else
-            {
+            else {
                 unsigned e = lo == hi ? lo : lo + 2;
                 assert(rc == 0 && s == e && d == b - 3 + e);
             }

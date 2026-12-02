@@ -1,38 +1,31 @@
 #include "pll.h"
 /* All arithmetic below deliberately uses vendor unsigned 32-bit arithmetic. */
-static uint32_t div0(uint32_t a, uint32_t b)
-{
+static uint32_t div0(uint32_t a, uint32_t b) {
     return b ? a / b : 0;
 }
 int pll_program(const pll_io *io, uint64_t phy, uint64_t cru, uint32_t hz, uint32_t rate,
-                uint32_t bank, uint32_t header, uint32_t guard)
-{
+                uint32_t bank, uint32_t header, uint32_t guard) {
     if (!io || !io->read || !io->write || !io->delay || bank > 1)
         return -2;
     uint32_t ref = hz / 1000000u, twice = ref * 2u, m = 0, p = 0, s = 0;
     uint64_t b = phy + bank * 32u;
 #define W(a, v) io->write(io->ctx, (a), (v))
 #define R(a) io->read(io->ctx, (a))
-    if (rate == ref)
-    {
+    if (rate == ref) {
         W(b, 0x80008000);
         return 0;
     }
     if (rate - 52u > 6548u)
         return -3;
     int found = 0;
-    for (s = 0; s < 7 && !found; s++)
-    {
+    for (s = 0; s < 7 && !found; s++) {
         uint32_t vco = rate << s;
         if (vco - 3300u > 3300u)
             continue;
-        for (p = 1; p < 5; p++)
-        {
+        for (p = 1; p < 5; p++) {
             m = div0(p * 6600u, twice);
-            while (m > 63u)
-            {
-                if (vco >= div0(twice * m, p))
-                {
+            while (m > 63u) {
+                if (vco >= div0(twice * m, p)) {
                     found = 1;
                     break;
                 }
@@ -49,8 +42,7 @@ int pll_program(const pll_io *io, uint64_t phy, uint64_t cru, uint32_t hz, uint3
     uint32_t mod = (header >> 1) & 255u, step = 0, span = 0, direction = 0;
     uint32_t save = R(cru + 0x594);
     W(cru + 0x594, 0xc00040);
-    if (mod)
-    {
+    if (mod) {
         uint32_t target = ((header >> 9) & 255u) * 1000u, mode = (header >> 17) & 3u;
         uint32_t depth = mod * 10u, clock = ref * 1000000u;
         uint32_t q = div0(div0(div0(clock, target), p), 25u);
@@ -58,21 +50,18 @@ int pll_program(const pll_io *io, uint64_t phy, uint64_t cru, uint32_t hz, uint3
         direction = mode ? mode != 1 : 3;
         if (q > 255)
             step = 255;
-        else
-        {
+        else {
             uint32_t c = div0(clock, p), hi = div0(div0(c, q + 1), 25u), lo = div0(div0(c, q), 25u);
             step = (target - hi < lo - target) ? q + 1 : q;
         }
         if (q > 255 && !span)
             span = 1;
-        else
-        {
+        else {
             if (!span)
                 span = 1;
             else if (span > 62)
                 span = 63;
-            else
-            {
+            else {
                 uint32_t a = div0(div0(span * 10000u * step, m), 26),
                          z = div0(div0((span + 1) * 10000u * step, m), 26);
                 if (depth - a > z - depth)
@@ -87,18 +76,15 @@ int pll_program(const pll_io *io, uint64_t phy, uint64_t cru, uint32_t hz, uint3
     W(b, 0x03ff0000 | m);
     W(b + 4, 0x01ff0000 | p | (s << 6));
     W(b + 8, 0xffff0000);
-    if (mod)
-    {
+    if (mod) {
         W(b + 12, 0xffff0000 | step | (span << 8) | (direction << 14));
         W(b + 16, 0x10001);
     }
     W(b + 4, 0x20000000);
     int locked = 0;
-    for (unsigned i = 0; i < 1000; i++)
-    {
+    for (unsigned i = 0; i < 1000; i++) {
         io->delay(io->ctx, 1);
-        if (R(b + 24) & 0x8000)
-        {
+        if (R(b + 24) & 0x8000) {
             locked = 1;
             break;
         }

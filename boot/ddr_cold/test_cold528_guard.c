@@ -1,12 +1,10 @@
 #include "cold528_guard.h"
 #include <assert.h>
 #include <stdio.h>
-struct mock
-{
+struct mock {
     unsigned fault, ch, reads;
 };
-static uint32_t rd(void *v, uintptr_t a)
-{
+static uint32_t rd(void *v, uintptr_t a) {
     struct mock *m = v;
     m->reads++;
     if (a >= 0xfd58a208UL && a <= 0xfd58a214UL)
@@ -19,8 +17,7 @@ static uint32_t rd(void *v, uintptr_t a)
         return 0x104;
     if (a == 0xfd7c0304UL)
         return 0x165;
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         uintptr_t p = 0xfd800000UL + ch * 0x4000UL;
         if (a == p || a == p + 0x20)
             return (m->fault & G528_PLL) && ch == m->ch ? 0x58 : 0x8073;
@@ -36,15 +33,13 @@ static uint32_t rd(void *v, uintptr_t a)
     assert(0);
     return 0;
 }
-int main(void)
-{
+int main(void) {
     struct mock m = {0};
     struct cold_io io = {&m, rd, 0, 0};
     struct cold528_snapshot s;
     assert(cold528_snapshot(&io, &s) == 0 && s.faults == 0 && m.reads == 36);
     for (unsigned ch = 0; ch < 4; ch++)
-        for (unsigned f = 1; f < 32; f++)
-        {
+        for (unsigned f = 1; f < 32; f++) {
             m = (struct mock){f, ch, 0};
             assert(cold528_snapshot(&io, &s) == COLD_BAD_ARG && s.faults == f && m.reads == 36);
         }

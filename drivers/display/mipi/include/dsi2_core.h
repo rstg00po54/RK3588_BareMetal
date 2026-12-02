@@ -1,22 +1,19 @@
 #ifndef DSI2_CORE_H
 #define DSI2_CORE_H
 #include "rk3588_display.h"
-enum
-{
+enum {
     DSI2_CRI_TX_HDR = 0x2c0,
     DSI2_CRI_TX_PLD = 0x2c4,
     DSI2_CRI_RX_HDR = 0x2c8,
     DSI2_CRI_RX_PLD = 0x2cc
 };
-enum
-{
+enum {
     DSI2_CRI_BUSY = 1u << 16,
     DSI2_CRI_FIFO_NONEMPTY = 1u << 17,
     DSI2_CRI_RX_AVAILABLE = 1u << 18,
     DSI2_LP_CMD = 1u << 24
 };
-struct dsi2_packet
-{
+struct dsi2_packet {
     uint32_t header;
     const uint8_t *payload;
     size_t payload_len;
@@ -27,8 +24,7 @@ int dsi2_dcs_packet(unsigned vc, int lp, const uint8_t *data, size_t len, struct
 uint32_t dsi2_payload_word(const uint8_t *data, size_t len);
 /* CRU register write descriptors. Caller must confirm power domain and parents;
  * applying a descriptor is intentionally separate from generating it. */
-struct dsi2_cru_plan
-{
+struct dsi2_cru_plan {
     uintptr_t select_addr, gate_addr, reset_addr;
     uint32_t select_write, gate_enable, apb_assert, apb_deassert;
 };

@@ -3,14 +3,12 @@
 #define RD(a) s->base->read(s->base->ctx, (a))
 #define QD(a) s->base->read64(s->base->ctx, (a))
 #define WR(a, v) s->base->write(s->base->ctx, (a), (v))
-static uint32_t rdbyte(dfs_native *s, uint64_t a)
-{
+static uint32_t rdbyte(dfs_native *s, uint64_t a) {
     return (RD(a & ~3ull) >> ((a & 3u) * 8)) & 255u;
 }
 /* b4e0..b520, b6f8..b6fc: select table and selector using header fields.
  * Only accept the observed v1.18 LP4/4X layout and known GRF bases. */
-static int setup(dfs_native *s, uint64_t h, map_input *m)
-{
+static int setup(dfs_native *s, uint64_t h, map_input *m) {
     if (!s || !s->base || !s->base->read || !s->base->write || !s->base->read64 || !s->header || !h)
         return -1;
     if (RD(s->header) != 0x12345678u || rdbyte(s, s->header + 0xa) != 13 ||
@@ -22,8 +20,7 @@ static int setup(dfs_native *s, uint64_t h, map_input *m)
     if (m->selector != 2)
         return -1;
     static const uint32_t expected[7] = {0, 0, 0x800, 0x1000, 0x2000, 0, 0x400000};
-    for (unsigned i = 0; i < 7; i++)
-    {
+    for (unsigned i = 0; i < 7; i++) {
         m->table[i] = RD(table + 4 * i);
         if (m->table[i] != expected[i])
             return -1;
@@ -33,16 +30,14 @@ static int setup(dfs_native *s, uint64_t h, map_input *m)
     m->grf2 = QD(h + 0x90);
     if (m->grf0 != 0xfd586000ull || m->grf1 != 0xfd587000ull || m->grf2 != 0xfd59e000ull)
         return -1;
-    for (unsigned i = 0; i < 4; i++)
-    {
+    for (unsigned i = 0; i < 4; i++) {
         m->active[i] = RD(h + 0xd8 + 4 * i);
         if (m->active[i] != i)
             return -1;
     }
     return 0;
 }
-int main_map_lp4_native(dfs_native *s, uint64_t h, uint64_t r, main_map_result *res)
-{
+int main_map_lp4_native(dfs_native *s, uint64_t h, uint64_t r, main_map_result *res) {
     if (!res)
         return -1;
     *res = (main_map_result){0, 0, 0, 0};
@@ -55,8 +50,7 @@ int main_map_lp4_native(dfs_native *s, uint64_t h, uint64_t r, main_map_result *
     res->selector = m.selector;
     res->stage = 1;
     uint64_t cap = 0;
-    for (unsigned i = 0; i < 4; i++)
-    {
+    for (unsigned i = 0; i < 4; i++) {
         uint32_t *g = m.g[i];
         for (unsigned j = 0; j < 27; j++)
             g[j] = RD(r + 108 * i + 4 * j);
@@ -86,8 +80,7 @@ int main_map_lp4_native(dfs_native *s, uint64_t h, uint64_t r, main_map_result *
     return 0;
 }
 int main_cold_mapped_native(dfs_native *s, uint64_t h, uint64_t r, uint64_t p, uint64_t t,
-                            unsigned type, main_mapped_result *res)
-{
+                            unsigned type, main_mapped_result *res) {
     if (!res)
         return -1;
     *res = (main_mapped_result){0};

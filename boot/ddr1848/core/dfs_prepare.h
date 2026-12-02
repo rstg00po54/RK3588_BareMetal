@@ -4,20 +4,17 @@
 #include "dfs_transition.h"
 /* Memory callbacks cover both SRAM and MMIO; read64 is SRAM-only. Helpers use
  * original argument order. This is an orchestration layer, not a physical backend. */
-typedef struct
-{
+typedef struct {
     void *ctx;
     uint32_t (*read)(void *, uint64_t);
     void (*write)(void *, uint64_t, uint32_t);
     uint64_t (*read64)(void *, uint64_t);
     int (*helper)(void *, uint32_t, const uint64_t[6], uint64_t *);
 } dfs_prepare_io;
-typedef struct
-{
+typedef struct {
     uint64_t h, active_r, work_r, p, t;
 } dfs_prepare_mem;
-typedef struct
-{
+typedef struct {
     uint32_t freq, type, bank, selector, pllbank;
     uint64_t row;
 } dfs_prepare_plan;
@@ -31,8 +28,7 @@ int dfs_prepare_channel(const dfs_prepare_io *, const dfs_prepare_mem *, const d
 /* Checked integration of parameter preparation + each channel's preparation
  * and direct self-refresh transition. Stage 0 global, 1 channel setup, 2
  * transition, 3 complete; no training or snapshot yet. Failure is terminal. */
-typedef struct
-{
+typedef struct {
     unsigned stage, slot;
     int error;
 } dfs_pretrain_result;

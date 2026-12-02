@@ -2,14 +2,12 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-struct mock
-{
+struct mock {
     uint32_t primary[8], mirror[8], ram[1024];
     unsigned nw, nr, alias, corrupt;
     uintptr_t fail, order[18];
 };
-static uint32_t rd(void *ctx, uintptr_t a)
-{
+static uint32_t rd(void *ctx, uintptr_t a) {
     struct mock *m = ctx;
     m->nr++;
     uint32_t v = 0;
@@ -19,18 +17,14 @@ static uint32_t rd(void *ctx, uintptr_t a)
         v = m->mirror[(a - 0xfd587240UL) / 4];
     else if (a == 0xfd59e010UL || a == 0xfd59800cUL)
         v = 0;
-    else if (a >= DDR528_SCRATCH_BASE && a < DDR528_SCRATCH_BASE + DDR528_SCRATCH_SIZE)
-    {
+    else if (a >= DDR528_SCRATCH_BASE && a < DDR528_SCRATCH_BASE + DDR528_SCRATCH_SIZE) {
         unsigned j = (a - DDR528_SCRATCH_BASE) / 4;
         v = m->ram[m->alias ? j & 511 : j];
         if (m->corrupt)
             v ^= 1;
-    }
-    else
-    {
+    } else {
         assert(a >= 0xf7000000UL && a < 0xfb000000UL);
-        switch (a & 0xffffffUL)
-        {
+        switch (a & 0xffffffUL) {
             case 0x10000:
                 v = 0x01080002;
                 break;
@@ -50,8 +44,7 @@ static uint32_t rd(void *ctx, uintptr_t a)
     }
     return a == m->fail ? v ^ 1 : v;
 }
-static void wr(void *ctx, uintptr_t a, uint32_t v)
-{
+static void wr(void *ctx, uintptr_t a, uint32_t v) {
     struct mock *m = ctx;
     if (m->nw < 18)
         m->order[m->nw] = a;
@@ -64,15 +57,13 @@ static void wr(void *ctx, uintptr_t a, uint32_t v)
         assert(v == 0x01f00000);
     else if (a == 0xfd59800cUL)
         assert(v == 0x001f0000);
-    else
-    {
+    else {
         assert(a >= DDR528_SCRATCH_BASE && a < DDR528_SCRATCH_BASE + DDR528_SCRATCH_SIZE);
         unsigned j = (a - DDR528_SCRATCH_BASE) / 4;
         m->ram[m->alias ? j & 511 : j] = v;
     }
 }
-int main(void)
-{
+int main(void) {
     struct mock m = {0};
     struct cold_io io = {&m, rd, wr, 0};
     struct map528_result r;
@@ -81,8 +72,7 @@ int main(void)
         .first = {F528_DONE, 4, 0}, .stage = P528_DONE, .ch = 4, .candidate_mask = 15};
     const uint32_t geo[] = {1, 10, 3, 1, 1, 0, 16, 0, 0, 0, 16, 0};
     const uint32_t sys[] = {0x2021, 0xa00, 0x1400, 0x2800, 0, 0x20, 0x40, 0};
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         memcpy(p.channel[ch].geometry.g, geo, sizeof geo);
         p.channel[ch].mr.mr8_rank0 = 0x12;
     }
@@ -94,14 +84,12 @@ int main(void)
                                0xfd58725c, 0xfd59e010, 0xfd59800c};
     assert(!memcmp(m.order, order, sizeof order));
     unsigned n = 0;
-    for (unsigned j = 0; j < 16; j++)
-    {
+    for (unsigned j = 0; j < 16; j++) {
         m = (struct mock){.fail = (j < 8 ? 0xfd586300UL : 0xfd587240UL) + 4 * (j & 7)};
         assert(map528_publish(&io, &p, &s, 15, &r) == -8 && r.addr == m.fail);
         n++;
     }
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         m = (struct mock){.fail = 0xf7010000UL + ch * 0x1000000UL};
         assert(map528_publish(&io, &p, &s, 15, &r) == -8 && !m.nw);
         n++;

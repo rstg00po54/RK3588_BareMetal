@@ -8,8 +8,7 @@ static const struct ddr_reg ddr_pll_regs[] = {
     {0x0028, "BPLL_CON2"}, {0x0038, "BPLL_CON6"}, {0x0300, "CLKSEL_CON00"},
 };
 
-static void ddr_clock(unsigned ch)
-{
+static void ddr_clock(unsigned ch) {
     if (ch >= 4)
         return;
 

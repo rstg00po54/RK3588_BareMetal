@@ -1,13 +1,11 @@
 #include <assert.h>
 #include "dsi2_host.h"
-struct fake
-{
+struct fake {
     uint32_t r[0x500 / 4], headers[16], payload[16];
     unsigned nh, np, elapsed;
     int apb, phy, respond, stuck, mode_stuck;
 };
-static int read_reg(void *p, uint16_t off, uint32_t *v)
-{
+static int read_reg(void *p, uint16_t off, uint32_t *v) {
     struct fake *f = p;
     *v = f->r[off / 4];
     if (off == 0x20 && f->stuck)
@@ -16,41 +14,34 @@ static int read_reg(void *p, uint16_t off, uint32_t *v)
         f->r[0x20 / 4] &= ~(1u << 18);
     return 0;
 }
-static int write_reg(void *p, uint16_t off, uint32_t v)
-{
+static int write_reg(void *p, uint16_t off, uint32_t v) {
     struct fake *f = p;
     f->r[off / 4] = v;
     if (off == 0x18 && !f->mode_stuck)
         f->r[0x1c / 4] = v;
     if (off == 0x2c4)
         f->payload[f->np++] = v;
-    if (off == 0x2c0)
-    {
+    if (off == 0x2c0) {
         f->headers[f->nh++] = v;
-        if ((v & 0x3f) == 6 && f->respond)
-        {
+        if ((v & 0x3f) == 6 && f->respond) {
             f->r[0x20 / 4] |= 1u << 18;
             f->r[0x2c8 / 4] = 0x00341222;
         }
     }
     return 0;
 }
-static void delay(void *p, unsigned us)
-{
+static void delay(void *p, unsigned us) {
     ((struct fake *)p)->elapsed += us;
 }
-static int reset(void *p, int a)
-{
+static int reset(void *p, int a) {
     ((struct fake *)p)->apb = a;
     return 0;
 }
-static int power(void *p, int a)
-{
+static int power(void *p, int a) {
     ((struct fake *)p)->phy = a;
     return 0;
 }
-int main(void)
-{
+int main(void) {
     struct fake f = {0};
     struct dsi2_io io = {&f, read_reg, write_reg, delay, reset, power};
     struct dsi2_host h = {0};

@@ -1,8 +1,7 @@
 #ifndef TRAINING_MATH_H
 #define TRAINING_MATH_H
 #include <stdint.h>
-struct training_io
-{
+struct training_io {
     void *ctx;
     uint32_t (*read)(void *, uint32_t);
     void (*write)(void *, uint32_t, uint32_t);

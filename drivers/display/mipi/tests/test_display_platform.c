@@ -1,17 +1,14 @@
 #include <assert.h>
 #include "rk3588_display_platform.h"
-struct fake
-{
+struct fake {
     uint32_t repair, memory, idle, host_gate, host_sel, ref_sel;
     unsigned reads;
 };
-static int rd(void *p, uintptr_t a, uint32_t *v)
-{
+static int rd(void *p, uintptr_t a, uint32_t *v) {
     struct fake *f = p;
     f->reads++;
     *v = 0;
-    switch (a)
-    {
+    switch (a) {
         case 0xfd8d8290:
             *v = f->repair;
             break;
@@ -34,8 +31,7 @@ static int rd(void *p, uintptr_t a, uint32_t *v)
     }
     return 0;
 }
-int main(void)
-{
+int main(void) {
     struct rk_display_write w;
     assert(rk_display_reset_plan(0, RK_PHY_MASTER, 1, &w) == 0 && w.addr == 0xfd7f0a10 &&
            w.value == 0x00080008);

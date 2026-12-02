@@ -8,8 +8,7 @@
  * Caller owns cold-state/access policy and must supply a separate DRAM
  * model with explicit approval of the temporary apertures. No physical
  * backend, usable-memory assertion, retry, or handoff publication. */
-enum vendor1848_main_stage
-{
+enum vendor1848_main_stage {
     V1848_MAIN_INVALID = 0,
     V1848_MAIN_PREFIX,
     V1848_MAIN_CONFIG,
@@ -23,8 +22,7 @@ enum vendor1848_main_stage
 };
 typedef int (*vendor1848_map_approve)(void *, uint64_t h, uint64_t r,
                                       const struct vendor1848_50bc_result *);
-struct vendor1848_main_result
-{
+struct vendor1848_main_result {
     enum vendor1848_main_stage stage;
     int error;
     unsigned ch, gates, trained;

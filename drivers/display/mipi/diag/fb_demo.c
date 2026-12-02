@@ -2,8 +2,7 @@
 #include "fb_draw.h"
 /* Called only by the cold CODE472 test with its dedicated DDR stack.
  * The caller performs cache clean and display DMA setup. */
-int code472_draw_demo(void)
-{
+int code472_draw_demo(void) {
     struct fb_surface s = {.pixels = (uint32_t *)(uintptr_t)0x10000000u,
                            .width = 1080,
                            .height = 1920,

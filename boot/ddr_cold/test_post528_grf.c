@@ -3,27 +3,23 @@
 #include <stdio.h>
 int post528_grf(const struct cold_io *, unsigned);
 int lp4x_posttrain_grf(uint32_t, uint32_t, uint32_t *);
-struct mock
-{
+struct mock {
     unsigned nw;
     uint32_t g[4];
     uintptr_t fail;
     unsigned drop;
 };
-static uintptr_t gaddr(unsigned ch)
-{
+static uintptr_t gaddr(unsigned ch) {
     return (ch < 2 ? 0xfd59c000UL : 0xfd59d000UL) + 0x30 * (ch & 1) + 0x18;
 }
-static uint32_t rd(void *v, uintptr_t a)
-{
+static uint32_t rd(void *v, uintptr_t a) {
     struct mock *m = v;
     uint32_t x = 0;
     for (unsigned ch = 0; ch < 4; ch++)
         if (a == gaddr(ch))
             return m->g[ch] ^ (a == m->fail);
     assert(a >= 0xf7000000UL && a < 0xfb000000UL);
-    switch (a & 0xffffffUL)
-    {
+    switch (a & 0xffffffUL) {
         case 0x10000:
             x = 0x01080002;
             break;
@@ -44,16 +40,14 @@ static uint32_t rd(void *v, uintptr_t a)
     }
     return x ^ (a == m->fail);
 }
-static void wr(void *v, uintptr_t a, uint32_t x)
-{
+static void wr(void *v, uintptr_t a, uint32_t x) {
     struct mock *m = v;
     assert(x == 0xffff0004 && m->nw < 4 && a == gaddr(m->nw));
     if (!m->drop)
         m->g[m->nw] = x & 0xffff;
     m->nw++;
 }
-int main(void)
-{
+int main(void) {
     struct mock m = {0};
     struct cold_io io = {&m, rd, wr, 0};
     uint32_t v;
@@ -62,10 +56,8 @@ int main(void)
     assert(!post528_grf(&io, 15) && m.nw == 4);
     unsigned n = 0;
     const unsigned offsets[] = {0x10000, 0x10014, 0x10008, 8, 0x580};
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
-        for (unsigned j = 0; j < 5; j++)
-        {
+    for (unsigned ch = 0; ch < 4; ch++) {
+        for (unsigned j = 0; j < 5; j++) {
             m = (struct mock){.fail = 0xf7000000UL + ch * 0x1000000UL + offsets[j]};
             assert(post528_grf(&io, 15) == COLD_BAD_ARG && !m.nw);
             n++;

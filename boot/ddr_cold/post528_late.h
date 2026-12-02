@@ -1,8 +1,7 @@
 #ifndef DDR_POST528_LATE_H
 #define DDR_POST528_LATE_H
 #include "train528_mode8.h"
-struct post528_late_result
-{
+struct post528_late_result {
     uint32_t groups[2], lanes[16];
     struct cold_mode8_result mode8;
     unsigned stage, zero_scores, restored_taps;

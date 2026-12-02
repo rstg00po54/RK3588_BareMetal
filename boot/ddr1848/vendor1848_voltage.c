@@ -5,8 +5,7 @@ static const uint16_t table[64] = {166, 174, 183, 191, 199, 207, 216, 224, 232, 
                                    495, 503, 512, 523, 531, 539, 548, 556, 564, 572, 580, 589, 597,
                                    605, 614, 622, 630, 641, 650, 658, 666, 675, 683, 691, 699};
 int vendor1848_voltage_bounds(unsigned type, unsigned dram, uint32_t phy, uint32_t mr,
-                              struct vendor1848_voltage *out)
-{
+                              struct vendor1848_voltage *out) {
     if (!out || (type != 7 && type != 8) || dram > 1)
         return -1;
     if (!dram)
@@ -17,8 +16,7 @@ int vendor1848_voltage_bounds(unsigned type, unsigned dram, uint32_t phy, uint32
         *out = (struct vendor1848_voltage){150, 629, 150 + 6 * (mr & 63) + 120 * ((mr >> 6) & 1)};
     return 0;
 }
-int vendor1848_voltage_encode(unsigned type, uint32_t *value, uint32_t *code)
-{
+int vendor1848_voltage_encode(unsigned type, uint32_t *value, uint32_t *code) {
     if (!value || !code || value == code || (type != 7 && type != 8))
         return -1;
     uint32_t v = *value, lo = type == 7 ? 100 : 150, hi = type == 7 ? 420 : 629,

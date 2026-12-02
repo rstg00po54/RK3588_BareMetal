@@ -11,8 +11,7 @@ static const struct ddr_reg ddr_phy_regs[] = {
     {0x0580, "PHY_RD_DQS_R0_RAW"},
 };
 
-static void ddr_phy(unsigned ch)
-{
+static void ddr_phy(unsigned ch) {
     if (ch >= 4)
         return;
 

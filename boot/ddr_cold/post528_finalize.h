@@ -5,8 +5,7 @@
 /* Offline orchestration. Payload generation and physical-memory permission
  * checks remain the caller's responsibility. Any failure is terminal. */
 typedef int (*post528_publish_bytes)(void *, uintptr_t, const uint8_t *, size_t);
-struct post528_finalize_result
-{
+struct post528_finalize_result {
     unsigned stage;
     struct map528_result map;
 };

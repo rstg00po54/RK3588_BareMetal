@@ -6,8 +6,7 @@
 #include "display_pll_grf.h"
 #include "vop_pmu.h"
 #include "vop_mmu.h"
-enum rk_board_stage
-{
+enum rk_board_stage {
     RK_BOARD_NONE,
     RK_BOARD_CLAIM,
     RK_BOARD_PLL,
@@ -21,8 +20,7 @@ enum rk_board_stage
     RK_BOARD_PIPELINE,
     RK_BOARD_RUNNING
 };
-struct rk_board_ops
-{
+struct rk_board_ops {
     void *ctx;
     int (*read32)(void *, uintptr_t, uint32_t *);
     int (*write32)(void *, uintptr_t, uint32_t);
@@ -41,8 +39,7 @@ struct rk_board_ops
     MMIO when domain inaccessible. Do not gate clocks or revoke mappings. */
     int (*quiesce)(void *);
 };
-struct rk3588_board
-{
+struct rk3588_board {
     struct display_pipeline pipe;
     struct display_board board;
     struct display_mmio mmio;

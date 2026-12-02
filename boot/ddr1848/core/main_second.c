@@ -3,19 +3,16 @@
 #define QD(a) m->read64(m->ctx, (a))
 #define WR(a, v) m->write(m->ctx, (a), (v))
 #define DO(fn, ...)                                                                                \
-    do                                                                                             \
-    {                                                                                              \
+    do {                                                                                           \
         const uint64_t args[9] = {__VA_ARGS__};                                                    \
         int rc = io->call(io->ctx, fn, args);                                                      \
-        if (rc)                                                                                    \
-        {                                                                                          \
+        if (rc) {                                                                                  \
             res->helper = fn;                                                                      \
             return res->error = rc;                                                                \
         }                                                                                          \
     } while (0)
 int main_second_lp4(const main_second_io *io, uint64_t h, uint64_t r, uint64_t p, uint64_t t,
-                    main_second_result *res)
-{
+                    main_second_result *res) {
     if (!res)
         return -1;
     *res = (main_second_result){0, 15, 0, 0, 0};
@@ -35,8 +32,7 @@ int main_second_lp4(const main_second_io *io, uint64_t h, uint64_t r, uint64_t p
         return res->error = -1;
     uint32_t active[4];
     unsigned used = 0;
-    for (unsigned i = 0; i < 4; i++)
-    {
+    for (unsigned i = 0; i < 4; i++) {
         unsigned ch = active[i] = RD(h + 0xd8 + 4 * i);
         if (ch == 15)
             continue;
@@ -49,35 +45,30 @@ int main_second_lp4(const main_second_io *io, uint64_t h, uint64_t r, uint64_t p
         return res->error = -1;
     res->stage = 1;
     DO(0x6dc4, r, p, t, freq, type, 1);
-    if (RD(r + 0x1b0) != freq || RD(r + 0x1b4) != type)
-    {
+    if (RD(r + 0x1b0) != freq || RD(r + 0x1b4) != type) {
         res->helper = 0x6dc4;
         return res->error = -2;
     }
     res->stage = 2;
     DO(0x89dc, h, r, 1);
-    if (RD(h + 0x100) != 0 || RD(r + 0x1b0) != freq || RD(r + 0x1b4) != type)
-    {
+    if (RD(h + 0x100) != 0 || RD(r + 0x1b0) != freq || RD(r + 0x1b4) != type) {
         res->helper = 0x89dc;
         return res->error = -2;
     }
     for (unsigned i = 0; i < 4; i++)
-        if (RD(h + 0xd8 + 4 * i) != active[i])
-        {
+        if (RD(h + 0xd8 + 4 * i) != active[i]) {
             res->helper = 0x89dc;
             return res->error = -2;
         }
     /* H+100 optional branch excluded; original skips a8d0..a988 for zero. */
-    for (unsigned i = 0; i < 4; i++)
-    {
+    for (unsigned i = 0; i < 4; i++) {
         unsigned ch = active[i];
         if (ch == 15)
             continue;
         res->ch = ch;
         unsigned ranks = RD(r + 108 * ch);
         uint64_t phy = QD(h + 32 * ch + 8);
-        if (ranks < 1 || ranks > 2 || !phy || !QD(h + 32 * ch))
-        {
+        if (ranks < 1 || ranks > 2 || !phy || !QD(h + 32 * ch)) {
             res->helper = 0x89dc;
             return res->error = -2;
         }

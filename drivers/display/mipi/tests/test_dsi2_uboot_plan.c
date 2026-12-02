@@ -1,7 +1,6 @@
 #include <assert.h>
 #include "dsi2_uboot_plan.h"
-int main(void)
-{
+int main(void) {
     struct dsi2_uboot_config c = {4,     0,      80000000, 120000000, 960000000, 60000,
                                   65000, 100000, 80000,    100000,    1};
     struct dsi2_uboot_plan p;

@@ -1,7 +1,6 @@
 #include <assert.h>
 #include "vop2_video_plan.h"
-int main(void)
-{
+int main(void) {
     struct display_mode m = {800, 480, 40, 48, 40, 13, 3, 29, 32000000};
     struct vop2_video_plan p;
     assert(vop2_video_plan(0, &m, 800000000, 4, &p) == 0);

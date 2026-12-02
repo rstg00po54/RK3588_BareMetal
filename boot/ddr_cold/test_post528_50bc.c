@@ -2,32 +2,26 @@
 #include <assert.h>
 #include <stdio.h>
 #include <inttypes.h>
-struct entry
-{
+struct entry {
     uintptr_t a;
     uint32_t v;
 };
-struct mock
-{
+struct mock {
     struct entry r[256];
     unsigned n, nw, badmr;
 };
-static void set(struct mock *m, uintptr_t a, uint32_t v)
-{
+static void set(struct mock *m, uintptr_t a, uint32_t v) {
     for (unsigned j = 0; j < m->n; j++)
-        if (m->r[j].a == a)
-        {
+        if (m->r[j].a == a) {
             m->r[j].v = v;
             return;
         }
     assert(m->n < 256);
     m->r[m->n++] = (struct entry){a, v};
 }
-static uint32_t rd(void *ctx, uintptr_t a)
-{
+static uint32_t rd(void *ctx, uintptr_t a) {
     struct mock *m = ctx;
-    if (a >= 0xf7000000UL && a < 0xfb000000UL)
-    {
+    if (a >= 0xf7000000UL && a < 0xfb000000UL) {
         unsigned o = (a - 0xf7000000UL) % 0x1000000UL;
         if (o == 0x10090)
             return 0x10000;
@@ -37,8 +31,7 @@ static uint32_t rd(void *ctx, uintptr_t a)
             return 1;
     }
     for (unsigned j = 0; j < m->n; j++)
-        if (m->r[j].a == a)
-        {
+        if (m->r[j].a == a) {
             uint32_t v = m->r[j].v;
             return (a >= 0xf7000000UL && a < 0xfb000000UL &&
                     (a - 0xf7000000UL) % 0x1000000UL == 0x10080)
@@ -47,26 +40,22 @@ static uint32_t rd(void *ctx, uintptr_t a)
         }
     return 0;
 }
-static void wr(void *ctx, uintptr_t a, uint32_t v)
-{
+static void wr(void *ctx, uintptr_t a, uint32_t v) {
     struct mock *m = ctx;
     set(m, a, v);
     m->nw++;
     printf("W %08" PRIxPTR " %08" PRIx32 "\n", a, v);
 }
-static void delay(void *ctx, unsigned us)
-{
+static void delay(void *ctx, unsigned us) {
     (void)ctx;
     (void)us;
 }
-int main(void)
-{
+int main(void) {
     struct mock m = {0};
     struct cold_io i = {&m, rd, wr, delay};
     struct lp4x_geo geo[4] = {0};
     static const uint32_t g[] = {1, 10, 3, 1, 1, 0, 16, 0, 0, 0, 16, 0};
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         for (unsigned j = 0; j < 12; j++)
             geo[ch].g[j] = g[j];
         uintptr_t b = 0xf7000000UL + ch * 0x1000000UL;

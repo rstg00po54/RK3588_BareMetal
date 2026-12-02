@@ -1,20 +1,17 @@
 #include "switch.h"
-static int wait_bit(const pll_io *io, uint64_t a, uint32_t bit, uint32_t expected, uint32_t limit)
-{
+static int wait_bit(const pll_io *io, uint64_t a, uint32_t bit, uint32_t expected, uint32_t limit) {
     for (uint32_t i = 0; i < limit; i++)
         if ((io->read(io->ctx, a) & bit) == expected)
             return 0;
     return -1;
 }
-static int commit(const pll_io *io, uint64_t c, uint32_t limit)
-{
+static int commit(const pll_io *io, uint64_t c, uint32_t limit) {
     io->write(io->ctx, c + 0xc80, 1);
     return wait_bit(io, c + 0xc84, 1, 1, limit);
 }
 int dfi_pll_switch(const pll_io *io, uint64_t ctl, uint64_t phy, uint64_t cru, uint64_t grf,
                    uint32_t ch, uint32_t typ, uint32_t bank, uint32_t hz, uint32_t rate,
-                   uint32_t header, uint32_t limit, uint32_t guard)
-{
+                   uint32_t header, uint32_t limit, uint32_t guard) {
     if (!io || !io->read || !io->write || !io->delay || ch > 3 || bank > 1 || !limit)
         return -2;
     uint64_t c = ctl + 0x10000, g = grf + 0x130 + 4 * (ch & 1);

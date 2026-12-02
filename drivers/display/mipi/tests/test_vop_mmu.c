@@ -1,54 +1,44 @@
 #include <assert.h>
 #include "vop_mmu.h"
-struct fake
-{
+struct fake {
     uint32_t vp[4], status[2];
     unsigned writes, stall, elapsed;
 };
-static int rd(void *p, uintptr_t a, uint32_t *v)
-{
+static int rd(void *p, uintptr_t a, uint32_t *v) {
     struct fake *f = p;
     for (unsigned i = 0; i < 4; i++)
-        if (a == 0xfdd90c00u + 0x100 * i)
-        {
+        if (a == 0xfdd90c00u + 0x100 * i) {
             *v = f->vp[i];
             return 0;
         }
-    for (unsigned i = 0; i < 2; i++)
-    {
-        if (a == 0xfdd97e04u + 0x100 * i)
-        {
+    for (unsigned i = 0; i < 2; i++) {
+        if (a == 0xfdd97e04u + 0x100 * i) {
             *v = f->status[i];
             return 0;
         }
-        if (a == 0xfdd97e0cu + 0x100 * i)
-        {
+        if (a == 0xfdd97e0cu + 0x100 * i) {
             *v = 0x12345678;
             return 0;
         }
     }
     return -1;
 }
-static int wr(void *p, uintptr_t a, uint32_t v)
-{
+static int wr(void *p, uintptr_t a, uint32_t v) {
     struct fake *f = p;
     assert(v == 1);
     f->writes++;
     for (unsigned i = 0; i < 2; i++)
-        if (a == 0xfdd97e08u + 0x100 * i)
-        {
+        if (a == 0xfdd97e08u + 0x100 * i) {
             if (!f->stall)
                 f->status[i] &= ~1u;
             return 0;
         }
     return -1;
 }
-static void delay(void *p, unsigned us)
-{
+static void delay(void *p, unsigned us) {
     ((struct fake *)p)->elapsed += us;
 }
-int main(void)
-{
+int main(void) {
     struct fake f = {.vp = {0x80000000, 0x80000000, 0x80000000, 0x80000000}, .status = {25, 25}};
     struct vop_mmu_io io = {{&f, rd, wr, 1}, delay, 1};
     struct vop_mmu_snapshot s;

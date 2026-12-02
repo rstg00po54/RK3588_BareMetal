@@ -6,23 +6,18 @@
 #endif
 int cold_ca_select(unsigned, uint32_t, unsigned *, unsigned *);
 int cold_mrr_fragment(const struct cold_io *, unsigned, unsigned, unsigned, unsigned, uint8_t *);
-static uint32_t rd(const struct cold_io *i, uintptr_t a)
-{
+static uint32_t rd(const struct cold_io *i, uintptr_t a) {
     return i->read(i->ctx, a);
 }
-static void wr(const struct cold_io *i, uintptr_t a, uint32_t v)
-{
+static void wr(const struct cold_io *i, uintptr_t a, uint32_t v) {
     i->write(i->ctx, a, v);
 }
-static void rmw(const struct cold_io *i, uintptr_t a, uint32_t keep, uint32_t bits)
-{
+static void rmw(const struct cold_io *i, uintptr_t a, uint32_t keep, uint32_t bits) {
     wr(i, a, (rd(i, a) & keep) | bits);
 }
-static int commit(const struct cold_io *i, uintptr_t c, unsigned n)
-{
+static int commit(const struct cold_io *i, uintptr_t c, unsigned n) {
     wr(i, c + 0xc80, 1);
-    while (n--)
-    {
+    while (n--) {
         if (rd(i, c + 0xc84) & 1)
             return COLD_OK;
         if (n)
@@ -31,8 +26,7 @@ static int commit(const struct cold_io *i, uintptr_t c, unsigned n)
     return COLD_TIMEOUT;
 }
 static int ca_impl(const struct cold_io *i, unsigned ch, unsigned polls, struct cold_ca_result *out,
-                   unsigned hold)
-{
+                   unsigned hold) {
     if (!i || !i->read || !i->write || !i->delay_us || ch >= 4 || !polls || !out)
         return COLD_BAD_ARG;
     uintptr_t b = 0xf7000000UL + ch * 0x1000000UL, c = b + 0x10000,
@@ -52,8 +46,7 @@ static int ca_impl(const struct cold_io *i, unsigned ch, unsigned polls, struct 
     r.base = rd(i, p) & 63;
     if (r.base < 3 || r.base > 48)
         return COLD_BAD_ARG;
-    for (unsigned d = (r.base & 1) ? 1 : 2; d <= 18; d += 2)
-    {
+    for (unsigned d = (r.base & 1) ? 1 : 2; d <= 18; d += 2) {
         rmw(i, p + 0xa2c, 0xfffff83f, d << 6);
         unsigned expected = rd(i, b + 0x508) & 0xffff;
         wr(i, c + 0xc80, 0);
@@ -87,8 +80,7 @@ static int ca_impl(const struct cold_io *i, unsigned ch, unsigned polls, struct 
         return -4;
 #endif
     /* Combined 0x18 experiment: keep common 3114/PHY entry state until mode8 finishes. */
-    if (hold)
-    {
+    if (hold) {
         *out = r;
         return COLD_OK;
     }
@@ -107,12 +99,10 @@ static int ca_impl(const struct cold_io *i, unsigned ch, unsigned polls, struct 
 }
 
 int cold_train528_ca(const struct cold_io *i, unsigned ch, unsigned polls,
-                     struct cold_ca_result *out)
-{
+                     struct cold_ca_result *out) {
     return ca_impl(i, ch, polls, out, 0);
 }
 int cold_train528_ca_hold(const struct cold_io *i, unsigned ch, unsigned polls,
-                          struct cold_ca_result *out)
-{
+                          struct cold_ca_result *out) {
     return ca_impl(i, ch, polls, out, 1);
 }

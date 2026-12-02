@@ -1,8 +1,7 @@
 #include "dcphy_tx.h"
 /* Register values based on RK3588 upstream PHY driver, Linux v6.19-rc8.
  * Selected discrete timing profiles; no extrapolation. */
-struct timing
-{
+struct timing {
     unsigned mbps;
     uint8_t cp, cz, post, ct, hp, hz, ht, lpx, exit;
 };
@@ -11,12 +10,10 @@ static const struct timing profiles[] = {
     {960, 38, 15, 3, 59, 39, 5, 52, 29, 5},
     {1000, 39, 16, 3, 60, 40, 6, 53, 29, 5},
 };
-static int put(const struct dcphy_io *io, uint16_t off, uint32_t val)
-{
+static int put(const struct dcphy_io *io, uint16_t off, uint32_t val) {
     return io->write(io->ctx, off, val) ? -2 : 0;
 }
-static int update(const struct dcphy_io *io, uint16_t off, uint32_t mask, uint32_t val)
-{
+static int update(const struct dcphy_io *io, uint16_t off, uint32_t mask, uint32_t val) {
     uint32_t old;
     if (mask == UINT32_MAX)
         return put(io, off, val);
@@ -24,19 +21,16 @@ static int update(const struct dcphy_io *io, uint16_t off, uint32_t mask, uint32
         return -2;
     return put(io, off, (old & ~mask) | (val & mask));
 }
-static int apply(const struct dcphy_io *io, const struct dcphy_reg *r, size_t n)
-{
+static int apply(const struct dcphy_io *io, const struct dcphy_reg *r, size_t n) {
     for (size_t i = 0; i < n; i++)
         if (update(io, r[i].offset, r[i].mask, r[i].value))
             return -2;
     return 0;
 }
-static int timing_config(const struct dcphy_io *io, const struct timing *t)
-{
+static int timing_config(const struct dcphy_io *io, const struct timing *t) {
     if (put(io, 0x300, 0xf000))
         return -2;
-    for (unsigned i = 0; i < 5; i++)
-    {
+    for (unsigned i = 0; i < 5; i++) {
         uint16_t b = (uint16_t)(0x300 + 0x100 * i);
         uint32_t time1 = i ? ((uint32_t)t->hz << 8) | t->hp : ((uint32_t)t->cz << 8) | t->cp;
         uint32_t time2 = ((uint32_t)t->exit << 8) | (i ? t->ht : t->ct);
@@ -48,8 +42,7 @@ static int timing_config(const struct dcphy_io *io, const struct timing *t)
     }
     return 0;
 }
-static int cleanup(const struct dcphy_io *io)
-{
+static int cleanup(const struct dcphy_io *io) {
     int failed = io->reset(io->ctx, DCPHY_MASTER_RESET, 1) != 0;
     for (unsigned i = 0; i < 5; i++)
         if (update(io, (uint16_t)(0x300 + i * 0x100), 1, 0))
@@ -58,8 +51,7 @@ static int cleanup(const struct dcphy_io *io)
         failed = 1;
     return failed ? -4 : 0;
 }
-int dcphy_tx_start(const struct dcphy_io *io, uint32_t ref, uint64_t rate, unsigned lanes)
-{
+int dcphy_tx_start(const struct dcphy_io *io, uint32_t ref, uint64_t rate, unsigned lanes) {
     const struct timing *t = 0;
     struct dcphy_pll pll;
     struct dcphy_reg regs[10];
@@ -86,20 +78,17 @@ int dcphy_tx_start(const struct dcphy_io *io, uint32_t ref, uint64_t rate, unsig
         apply(io, regs, 7) || timing_config(io, t) ||
         update(io, DCPHY_PLL_CON0, DCPHY_PLL_ENABLE, DCPHY_PLL_ENABLE))
         goto fail;
-    for (unsigned i = 0; i <= 20; i++)
-    {
+    for (unsigned i = 0; i <= 20; i++) {
         if (io->read(io->ctx, DCPHY_PLL_STAT0, &status))
             goto fail;
-        if (status & DCPHY_PLL_LOCK)
-        {
+        if (status & DCPHY_PLL_LOCK) {
             locked = 1;
             break;
         }
         if (i < 20)
             io->delay_us(io->ctx, 1000);
     }
-    if (!locked)
-    {
+    if (!locked) {
         rc = -3;
         goto fail;
     }

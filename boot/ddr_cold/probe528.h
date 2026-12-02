@@ -4,8 +4,7 @@
 #include "train528.h"
 #include "train528_mode8.h"
 #include "lp4x_geometry.h"
-enum probe528_stage
-{
+enum probe528_stage {
     P528_NONE,
     P528_FIRST,
     P528_CA,
@@ -20,16 +19,14 @@ enum probe528_stage
     P528_GEOMETRY,
     P528_DONE
 };
-struct probe528_channel
-{
+struct probe528_channel {
     struct cold_ca_result ca;
     struct cold_mode8_result mode8;
     struct lp4x_probe mr;
     struct lp4x_geo geometry;
     unsigned compared;
 };
-struct probe528_result
-{
+struct probe528_result {
     struct first528_result first;
     enum probe528_stage stage;
     unsigned ch, candidate_mask;

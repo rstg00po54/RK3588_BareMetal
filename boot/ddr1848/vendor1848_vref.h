@@ -2,13 +2,11 @@
 #define VENDOR1848_VREF_H
 #include <stdint.h>
 #define VENDOR1848_VREF_MAX 21U
-struct vendor1848_vref_row
-{
+struct vendor1848_vref_row {
     uint32_t value;
     uint16_t sample[4];
 };
-struct vendor1848_vref_result
-{
+struct vendor1848_vref_result {
     unsigned valid;
     uint32_t selected[2], score[2];
 };

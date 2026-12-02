@@ -1,96 +1,81 @@
 #include <assert.h>
 #include "display_pipeline.h"
-struct fake
-{
+struct fake {
     uint32_t vop[0x2000 / 4], dsi[0x500 / 4];
     unsigned prepared, cleaned, grf, phy, panel, light, stopped, mode_fail, cleanup_fail;
 };
-static int vr(void *p, uint16_t o, uint32_t *v)
-{
+static int vr(void *p, uint16_t o, uint32_t *v) {
     struct fake *f = p;
     *v = f->vop[o / 4];
     return 0;
 }
-static int vw(void *p, uint16_t o, uint32_t v)
-{
+static int vw(void *p, uint16_t o, uint32_t v) {
     struct fake *f = p;
     f->vop[o / 4] = v;
     return 0;
 }
-static int dr(void *p, uint16_t o, uint32_t *v)
-{
+static int dr(void *p, uint16_t o, uint32_t *v) {
     struct fake *f = p;
     *v = f->dsi[o / 4];
     return 0;
 }
-static int dw(void *p, uint16_t o, uint32_t v)
-{
+static int dw(void *p, uint16_t o, uint32_t v) {
     struct fake *f = p;
     f->dsi[o / 4] = v;
     if (o == 0x18 && !(v == 3 && f->mode_fail))
         f->dsi[0x1c / 4] = v;
     return 0;
 }
-static void delay(void *p, unsigned us)
-{
+static void delay(void *p, unsigned us) {
     (void)p;
     (void)us;
 }
-static int apb(void *p, int a)
-{
+static int apb(void *p, int a) {
     (void)p;
     (void)a;
     return 0;
 }
-static int phy(void *p, int a)
-{
+static int phy(void *p, int a) {
     ((struct fake *)p)->phy = (unsigned)a;
     return 0;
 }
-static int prepare(void *p, unsigned port, uint32_t dclk, uint32_t sys)
-{
+static int prepare(void *p, unsigned port, uint32_t dclk, uint32_t sys) {
     struct fake *f = p;
     assert(port == 0 && dclk == 32000000 && sys == 80000000);
     f->prepared = 1;
     return 0;
 }
-static int grf(void *p, unsigned port)
-{
+static int grf(void *p, unsigned port) {
     assert(port == 0);
     ((struct fake *)p)->grf = 1;
     return 0;
 }
-static int panel(void *p, int a)
-{
+static int panel(void *p, int a) {
     struct fake *f = p;
     if (a)
         assert(f->phy);
     f->panel = (unsigned)a;
     return 0;
 }
-static int light(void *p, int a)
-{
+static int light(void *p, int a) {
     struct fake *f = p;
     if (a)
         assert(f->panel && f->dsi[0x1c / 4] == 3);
     f->light = (unsigned)a;
     return 0;
 }
-static int clean(void *p, void *buf, size_t bytes)
-{
+static int clean(void *p, void *buf, size_t bytes) {
     struct fake *f = p;
     assert(f->prepared && bytes == 128 && ((uint32_t *)buf)[0] == 0xffffffff);
     f->cleaned = 1;
     return 0;
 }
-static int quiesce(void *p)
-{
+static int quiesce(void *p) {
     struct fake *f = p;
     f->stopped = 1;
     return f->cleanup_fail ? -1 : 0;
 }
-int main(void)
-{
+int main(void) {
     struct fake f = {0};
     struct display_board b = {.ctx = &f,
                               .host_io = {&f, dr, dw, delay, apb, phy},

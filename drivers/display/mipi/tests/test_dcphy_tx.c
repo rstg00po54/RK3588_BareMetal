@@ -1,37 +1,31 @@
 #include <assert.h>
 #include "dcphy_tx.h"
-struct fake
-{
+struct fake {
     uint32_t regs[0x800 / 4];
     unsigned elapsed, writes;
     int lock, master;
 };
-static int rd(void *p, uint16_t o, uint32_t *v)
-{
+static int rd(void *p, uint16_t o, uint32_t *v) {
     struct fake *f = p;
     *v = (o == 0x140) ? (uint32_t)f->lock : f->regs[o / 4];
     return 0;
 }
-static int wr(void *p, uint16_t o, uint32_t v)
-{
+static int wr(void *p, uint16_t o, uint32_t v) {
     struct fake *f = p;
     f->regs[o / 4] = v;
     f->writes++;
     return 0;
 }
-static int rst(void *p, enum dcphy_reset r, int a)
-{
+static int rst(void *p, enum dcphy_reset r, int a) {
     struct fake *f = p;
     if (r == DCPHY_MASTER_RESET)
         f->master = a;
     return 0;
 }
-static void delay(void *p, unsigned us)
-{
+static void delay(void *p, unsigned us) {
     ((struct fake *)p)->elapsed += us;
 }
-int main(void)
-{
+int main(void) {
     struct fake f = {0};
     struct dcphy_io io = {&f, rd, wr, rst, delay};
     assert(dcphy_tx_start(&io, 24000000, 900000000, 4) == -1 && !f.writes);

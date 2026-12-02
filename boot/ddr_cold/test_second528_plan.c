@@ -2,8 +2,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-int main(void)
-{
+int main(void) {
     struct lp4x_geo g[4] = {0};
     uint8_t mr[4] = {0x12, 0x12, 0x12, 0x12};
     struct second528_plan p = {0};
@@ -20,23 +19,19 @@ int main(void)
            p.capacity_candidate == (UINT64_C(1) << 32));
     unsigned n = 0;
     for (unsigned mask = 0; mask < 32; mask++)
-        if (mask != 15)
-        {
+        if (mask != 15) {
             assert(second528_plan(g, mr, mask, &p) == -1);
             n++;
         }
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
-        for (unsigned j = 0; j < 27; j++)
-        {
+    for (unsigned ch = 0; ch < 4; ch++) {
+        for (unsigned j = 0; j < 27; j++) {
             g[ch].g[j] ^= 1;
             assert(second528_plan(g, mr, 15, &p) == -2);
             g[ch].g[j] ^= 1;
             n++;
         }
         for (unsigned v = 0; v < 256; v++)
-            if (v != 0x12)
-            {
+            if (v != 0x12) {
                 mr[ch] = (uint8_t)v;
                 assert(second528_plan(g, mr, 15, &p) == -2);
                 n++;

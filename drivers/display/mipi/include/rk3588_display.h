@@ -12,8 +12,7 @@
 #define RK3588_DCPHY0_GRF_BASE UINT32_C(0xfd5e8000)
 #define RK3588_DCPHY1_GRF_BASE UINT32_C(0xfd5ec000)
 /* DSI2, NOT older DW DSI. Source: upstream dw-mipi-dsi2.c. */
-enum
-{
+enum {
     DSI2_POWER = 0x000c,
     DSI2_RESET = 0x0010,
     DSI2_MODE_CONTROL = 0x0018,

@@ -5,26 +5,20 @@ static const uint8_t data[] = {
 static const uint16_t codes[] = {
 #include "electrical_table.inc"
 };
-static uint32_t word(const uint8_t *p)
-{
+static uint32_t word(const uint8_t *p) {
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
-static uint32_t divu(uint32_t a, uint32_t b)
-{
+static uint32_t divu(uint32_t a, uint32_t b) {
     return b ? a / b : 0;
 }
-static uint32_t maxu(uint32_t a, uint32_t b)
-{
+static uint32_t maxu(uint32_t a, uint32_t b) {
     return a > b ? a : b;
 }
-static uint32_t minu(uint32_t a, uint32_t b)
-{
+static uint32_t minu(uint32_t a, uint32_t b) {
     return a < b ? a : b;
 }
-static uint32_t mr(uint32_t v, unsigned type)
-{
-    if (type == 7)
-    {
+static uint32_t mr(uint32_t v, unsigned type) {
+    if (type == 7) {
         v = minu(maxu(v, 100), 420);
         return v > 300 ? 0x40 | ((v - 220) / 4) : (v - 100) / 4;
     }
@@ -35,8 +29,7 @@ static uint32_t mr(uint32_t v, unsigned type)
 #define RD(s, o) io->read(io->ctx, s, o)
 #define WR(s, o, v) io->write(io->ctx, s, o, v)
 #define RM(s, o, m, v) WR(s, o, (RD(s, o) & (uint32_t)(m)) | (uint32_t)(v))
-static int commit(const struct electrical_io *io)
-{
+static int commit(const struct electrical_io *io) {
     WR(0, 0x10c80, 1);
     for (unsigned i = 0; i < 1000; i++)
         if (RD(0, 0x10c84) & 1)
@@ -44,8 +37,7 @@ static int commit(const struct electrical_io *io)
     return -2;
 }
 int electrical_lp4(const struct electrical_io *io, uint32_t r[214], unsigned ch, unsigned bank,
-                   unsigned mode, unsigned use_saved)
-{
+                   unsigned mode, unsigned use_saved) {
     if (!io || !r || ch > 3 || bank > 3 || mode > 3 || (R(0x1b4) != 7 && R(0x1b4) != 8))
         return -1;
     unsigned type = R(0x1b4), f = R(0x1b0);
@@ -81,8 +73,7 @@ int electrical_lp4(const struct electrical_io *io, uint32_t r[214], unsigned ch,
     R(0x2c8 + 4 * ch) = idx;
     uint32_t termcode = R(0x1d0), drivecode = 240 / minu(maxu(drive, 40), 240),
              extracode = extra ? 240 / maxu(extra, 40) : 0;
-    if (!mode)
-    {
+    if (!mode) {
         RM(1, 0x3c8, 0x08ffffff, 0x80000000u | (v1 << 24) | (v1 << 28));
         RM(1, 0x3d4, 0xffc0c0c0, v2 | (v2 << 3) | (v2 << 8) | (v2 << 11) | (v0 << 16) | (v0 << 19));
         RM(1, 0x3dc, ~0u, 0x073f0000);
@@ -90,9 +81,7 @@ int electrical_lp4(const struct electrical_io *io, uint32_t r[214], unsigned ch,
         RM(1, 0x3e0, term ? ~0x202u : ~0u, term ? 0 : 0x202);
         RM(1, 0xc, term ? ~0x40000000u : ~0u, term ? 0 : 0x40000000);
         RM(1, 0x3ec, 0xffffc0c0, idx | (idx << 8));
-    }
-    else
-    {
+    } else {
         uint32_t m = 4 * mode - 4;
         WR(1, m + 0xd4,
            v2 | (v2 << 3) | (v2 << 6) | (v2 << 9) | (v1 << 12) | (v1 << 15) | (idx << 20) |

@@ -5,15 +5,13 @@
  * Callback receives the original nine arguments, including stack flag for 41b8.
  * No retry after a hardware error; caller must reset. */
 typedef int (*main_helper9)(void *, uint32_t, const uint64_t[9]);
-typedef struct
-{
+typedef struct {
     const dfs_prepare_io *mem;
     void *ctx;
     main_helper9 call;
     uint64_t header;
 } main_second_io;
-typedef struct
-{
+typedef struct {
     unsigned stage, ch;
     uint32_t helper, freq;
     int error;

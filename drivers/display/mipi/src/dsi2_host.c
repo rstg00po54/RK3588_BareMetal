@@ -4,8 +4,7 @@
  * See docs/stage05_uboot.md and docs/stage06.md. */
 #include "dsi2_host.h"
 #include "dsi2_core.h"
-enum
-{
+enum {
     PWR = 0xc,
     RST = 0x10,
     MODE = 0x18,
@@ -23,26 +22,21 @@ enum
     VID = 0x20c,
     LPDT = 1u << 20
 };
-static int wr(const struct dsi2_io *io, uint16_t r, uint32_t v)
-{
+static int wr(const struct dsi2_io *io, uint16_t r, uint32_t v) {
     return io->write(io->ctx, r, v) ? -2 : 0;
 }
-static int rd(const struct dsi2_io *io, uint16_t r, uint32_t *v)
-{
+static int rd(const struct dsi2_io *io, uint16_t r, uint32_t *v) {
     return io->read(io->ctx, r, v) ? -2 : 0;
 }
-static int upd(const struct dsi2_io *io, uint16_t r, uint32_t m, uint32_t v)
-{
+static int upd(const struct dsi2_io *io, uint16_t r, uint32_t m, uint32_t v) {
     uint32_t old;
     if (rd(io, r, &old))
         return -2;
     return wr(io, r, (old & ~m) | (v & m));
 }
-static int poll(const struct dsi2_io *io, uint16_t reg, uint32_t mask, uint32_t want, unsigned us)
-{
+static int poll(const struct dsi2_io *io, uint16_t reg, uint32_t mask, uint32_t want, unsigned us) {
     uint32_t v;
-    for (unsigned i = 0;; i++)
-    {
+    for (unsigned i = 0;; i++) {
         if (rd(io, reg, &v))
             return -2;
         if ((v & mask) == want)
@@ -52,8 +46,7 @@ static int poll(const struct dsi2_io *io, uint16_t reg, uint32_t mask, uint32_t 
         io->delay_us(io->ctx, 1);
     }
 }
-int dsi2_host_stop(struct dsi2_host *h)
-{
+int dsi2_host_stop(struct dsi2_host *h) {
     if (!h || !h->io)
         return -1;
     const struct dsi2_io *io = h->io;
@@ -66,8 +59,7 @@ int dsi2_host_stop(struct dsi2_host *h)
     return bad ? -4 : 0;
 }
 int dsi2_host_start(struct dsi2_host *h, const struct dsi2_io *io,
-                    const struct dsi2_uboot_config *c, int nc)
-{
+                    const struct dsi2_uboot_config *c, int nc) {
     struct dsi2_uboot_plan p;
     if (!h || !io || !io->read || !io->write || !io->delay_us || !io->apb_reset || !io->phy_power ||
         dsi2_uboot_manual_plan(c, &p))
@@ -102,14 +94,13 @@ fail:
 }
 /* Restrict packet types and lengths to supported MIPI commands.
  * 255-byte bound matches Rockchip panel sequence; FIFO depth still needs board verification. */
-static int packet(uint8_t t, const uint8_t *d, size_t n, unsigned vc, int lp, struct dsi2_packet *p)
-{
+static int packet(uint8_t t, const uint8_t *d, size_t n, unsigned vc, int lp,
+                  struct dsi2_packet *p) {
     if (n > 255 || (!d && n) || vc > 3)
         return -1;
     int lng = 0;
     size_t expected = 0;
-    switch (t)
-    {
+    switch (t) {
         case 0x03:
             expected = 0;
             break;
@@ -139,25 +130,21 @@ static int packet(uint8_t t, const uint8_t *d, size_t n, unsigned vc, int lp, st
                               lng ? n : 0};
     return 0;
 }
-static int transfer(struct dsi2_host *h, const struct dsi2_packet *p, int lp)
-{
+static int transfer(struct dsi2_host *h, const struct dsi2_packet *p, int lp) {
     const struct dsi2_io *io = h->io;
     int rc = poll(io, CORE, DSI2_CRI_BUSY | DSI2_CRI_FIFO_NONEMPTY, 0, 1000);
     if (rc)
         goto fail;
-    if (upd(io, PHY_CLK, 1, h->noncontinuous ? 1 : 0) || upd(io, VID, LPDT, lp ? LPDT : 0))
-    {
+    if (upd(io, PHY_CLK, 1, h->noncontinuous ? 1 : 0) || upd(io, VID, LPDT, lp ? LPDT : 0)) {
         rc = -2;
         goto fail;
     }
     for (size_t i = 0; i < p->payload_len; i += 4)
-        if (wr(io, DSI2_CRI_TX_PLD, dsi2_payload_word(p->payload + i, p->payload_len - i)))
-        {
+        if (wr(io, DSI2_CRI_TX_PLD, dsi2_payload_word(p->payload + i, p->payload_len - i))) {
             rc = -2;
             goto fail;
         }
-    if (wr(io, DSI2_CRI_TX_HDR, p->header))
-    {
+    if (wr(io, DSI2_CRI_TX_HDR, p->header)) {
         rc = -2;
         goto fail;
     }
@@ -168,28 +155,24 @@ fail:
     h->ready = 0;
     return rc;
 }
-int dsi2_write(struct dsi2_host *h, uint8_t t, int lp, const uint8_t *d, size_t n)
-{
+int dsi2_write(struct dsi2_host *h, uint8_t t, int lp, const uint8_t *d, size_t n) {
     struct dsi2_packet p;
     if (!h || !h->ready || t == 0x06 || packet(t, d, n, h->vc, lp, &p))
         return -1;
     return transfer(h, &p, lp);
 }
-int dsi2_dcs_read(struct dsi2_host *h, uint8_t cmd, uint8_t *out, size_t cap, unsigned timeout)
-{
+int dsi2_dcs_read(struct dsi2_host *h, uint8_t cmd, uint8_t *out, size_t cap, unsigned timeout) {
     struct dsi2_packet p;
     uint32_t v;
     int rc;
     if (!h || !h->ready || !out || !cap || cap > 255 || !timeout || timeout > 1000000)
         return -1;
     const struct dsi2_io *io = h->io;
-    if (rd(io, CORE, &v))
-    {
+    if (rd(io, CORE, &v)) {
         rc = -2;
         goto fail;
     }
-    if (v & DSI2_CRI_RX_AVAILABLE)
-    {
+    if (v & DSI2_CRI_RX_AVAILABLE) {
         rc = -5;
         goto fail;
     }
@@ -205,22 +188,18 @@ int dsi2_dcs_read(struct dsi2_host *h, uint8_t cmd, uint8_t *out, size_t cap, un
     rc = poll(io, CORE, DSI2_CRI_RX_AVAILABLE, DSI2_CRI_RX_AVAILABLE, timeout);
     if (rc)
         goto fail;
-    if (rd(io, DSI2_CRI_RX_HDR, &v))
-    {
+    if (rd(io, DSI2_CRI_RX_HDR, &v)) {
         rc = -2;
         goto fail;
     }
     uint8_t t = (uint8_t)(v & 0x3f);
-    if (((v >> 6) & 3) != h->vc)
-    {
+    if (((v >> 6) & 3) != h->vc) {
         rc = -5;
         goto fail;
     }
-    if (t == 0x21 || t == 0x22)
-    {
+    if (t == 0x21 || t == 0x22) {
         size_t n = t == 0x21 ? 1 : 2;
-        if (n > cap)
-        {
+        if (n > cap) {
             rc = -5;
             goto fail;
         }
@@ -228,21 +207,17 @@ int dsi2_dcs_read(struct dsi2_host *h, uint8_t cmd, uint8_t *out, size_t cap, un
             out[i] = (uint8_t)(v >> (8 * (i + 1)));
         return (int)n;
     }
-    if (t != 0x1c)
-    {
+    if (t != 0x1c) {
         rc = -5;
         goto fail;
     } /* includes ACK/error report */
     size_t n = (v >> 8) & 0xffff;
-    if (!n || n > cap)
-    {
+    if (!n || n > cap) {
         rc = -5;
         goto fail;
     }
-    for (size_t i = 0; i < n; i += 4)
-    {
-        if (rd(io, DSI2_CRI_RX_PLD, &v))
-        {
+    for (size_t i = 0; i < n; i += 4) {
+        if (rd(io, DSI2_CRI_RX_PLD, &v)) {
             rc = -2;
             goto fail;
         }
@@ -254,13 +229,11 @@ fail:
     h->ready = 0;
     return rc;
 }
-int dsi2_panel_sequence(struct dsi2_host *h, const uint8_t *s, size_t n, int lp)
-{
+int dsi2_panel_sequence(struct dsi2_host *h, const uint8_t *s, size_t n, int lp) {
     struct dsi2_packet p;
     if (!h || !h->ready || (!s && n))
         return -1;
-    for (size_t i = 0; i < n;)
-    {
+    for (size_t i = 0; i < n;) {
         if (n - i < 3 || s[i + 2] > n - i - 3)
             return -1;
         uint8_t t = s[i];
@@ -269,8 +242,7 @@ int dsi2_panel_sequence(struct dsi2_host *h, const uint8_t *s, size_t n, int lp)
             return -1;
         i += 3 + len;
     }
-    for (size_t i = 0; i < n;)
-    {
+    for (size_t i = 0; i < n;) {
         uint8_t t = s[i], ms = s[i + 1], len = s[i + 2];
         int rc = dsi2_write(h, t, lp, s + i + 3, len);
         if (rc)

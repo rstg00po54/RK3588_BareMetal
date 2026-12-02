@@ -1,8 +1,7 @@
 #ifndef DDR_PLL18_H
 #define DDR_PLL18_H
 #include <stdint.h>
-typedef struct
-{
+typedef struct {
     void *ctx;
     uint32_t (*read)(void *, uint64_t);
     void (*write)(void *, uint64_t, uint32_t);

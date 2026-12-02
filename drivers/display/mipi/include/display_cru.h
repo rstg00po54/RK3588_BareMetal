@@ -2,19 +2,16 @@
 #ifndef DISPLAY_CRU_H
 #define DISPLAY_CRU_H
 #include "rk3588_display_platform.h"
-struct display_pll_rates
-{
+struct display_pll_rates {
     uint32_t gpll, cpll, v0pll, aupll, spll;
 };
-struct display_cru_plan
-{
+struct display_cru_plan {
     struct rk_display_write root[1], link[7];
     unsigned link_count;
     uint32_t dclk_hz, sys_hz;
     unsigned pixel_parent, pixel_div, sys_parent, sys_div, port;
 };
-struct display_cru_io
-{
+struct display_cru_io {
     void *ctx;
     int (*read)(void *, uintptr_t, uint32_t *);
     int (*write)(void *, uintptr_t, uint32_t);

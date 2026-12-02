@@ -3,8 +3,7 @@
 #include "dsi2_host.h"
 #include "dcphy_tx.h"
 #include "rk3588_display_platform.h"
-struct display_mmio
-{
+struct display_mmio {
     void *ctx;
     int (*read32)(void *, uintptr_t, uint32_t *);
     int (*write32)(void *, uintptr_t, uint32_t);

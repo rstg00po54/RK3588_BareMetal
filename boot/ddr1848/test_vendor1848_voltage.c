@@ -2,19 +2,16 @@
 #include <assert.h>
 #include <stdio.h>
 static uint32_t hash = 2166136261u;
-static void add(uint32_t v)
-{
+static void add(uint32_t v) {
     hash = (hash ^ v) * 16777619u;
 }
-int main(void)
-{
+int main(void) {
     unsigned n = 0;
     for (unsigned type = 7; type <= 8; type++)
         for (unsigned ch = 0; ch < 4; ch++)
             for (unsigned bank = 0; bank < 4; bank++)
                 for (unsigned i = 0; i < 64; i++)
-                    for (unsigned dram = 0; dram < 2; dram++)
-                    {
+                    for (unsigned dram = 0; dram < 2; dram++) {
                         struct vendor1848_voltage o;
                         int rc = vendor1848_voltage_bounds(type, dram, 0xabcd0000u | i,
                                                            i | ((i & 1) << 6), &o);
@@ -26,8 +23,7 @@ int main(void)
                         n++;
                     }
     for (unsigned type = 7; type <= 8; type++)
-        for (uint32_t i = 0; i <= 800; i++)
-        {
+        for (uint32_t i = 0; i <= 800; i++) {
             uint32_t v = i, c;
             assert(!vendor1848_voltage_encode(type, &v, &c));
             add(c);

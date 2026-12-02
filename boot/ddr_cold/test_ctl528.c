@@ -3,49 +3,41 @@
 #include <stdio.h>
 #include <inttypes.h>
 int cold_ctl528_profile(const struct cold_io *, unsigned, unsigned);
-struct rec
-{
+struct rec {
     uintptr_t a;
     uint32_t v;
 };
-struct mock
-{
+struct mock {
     struct rec r[64];
     unsigned n;
 };
-static uint32_t get(struct mock *m, uintptr_t a)
-{
+static uint32_t get(struct mock *m, uintptr_t a) {
     for (unsigned i = 0; i < m->n; i++)
         if (m->r[i].a == a)
             return m->r[i].v;
     assert(0);
     return 0;
 }
-static uint32_t rd(void *p, uintptr_t a)
-{
+static uint32_t rd(void *p, uintptr_t a) {
     uint32_t v = get(p, a);
     printf("R %08" PRIxPTR " %08" PRIx32 "\n", a, v);
     return v;
 }
-static void wr(void *p, uintptr_t a, uint32_t v)
-{
+static void wr(void *p, uintptr_t a, uint32_t v) {
     struct mock *m = p;
     for (unsigned i = 0; i < m->n; i++)
-        if (m->r[i].a == a)
-        {
+        if (m->r[i].a == a) {
             m->r[i].v = v;
             printf("W %08" PRIxPTR " %08" PRIx32 "\n", a, v);
             return;
         }
     assert(0);
 }
-int main(void)
-{
+int main(void) {
     unsigned mode, ch, n;
     struct mock m;
     struct cold_io io = {&m, rd, wr, 0};
-    while (scanf("%u %u %u", &mode, &ch, &n) == 3)
-    {
+    while (scanf("%u %u %u", &mode, &ch, &n) == 3) {
         assert(n <= 64);
         m.n = n;
         for (unsigned i = 0; i < n; i++)

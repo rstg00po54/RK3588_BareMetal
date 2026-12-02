@@ -1,6 +1,5 @@
 #include "cold528_guard.h"
-int cold528_snapshot(const struct cold_io *io, struct cold528_snapshot *s)
-{
+int cold528_snapshot(const struct cold_io *io, struct cold528_snapshot *s) {
     if (!io || !io->read || !s)
         return COLD_BAD_ARG;
     *s = (struct cold528_snapshot){0};
@@ -13,8 +12,7 @@ int cold528_snapshot(const struct cold_io *io, struct cold528_snapshot *s)
         s->faults |= G528_IDLE;
     s->mode = io->read(io->ctx, 0xfd7c0280UL);
     s->sel = io->read(io->ctx, 0xfd7c0304UL);
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         uintptr_t p = 0xfd800000UL + ch * 0x4000UL;
         uint32_t a0 = io->read(io->ctx, p), a1 = io->read(io->ctx, p + 4),
                  b0 = io->read(io->ctx, p + 0x20), b1 = io->read(io->ctx, p + 0x24);

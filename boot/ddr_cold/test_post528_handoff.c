@@ -2,8 +2,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-static void word(uint8_t *p, uint32_t v)
-{
+static void word(uint8_t *p, uint32_t v) {
     for (unsigned j = 0; j < 4; j++)
         p[j] = (uint8_t)(v >> (8 * j));
 }
@@ -63,8 +62,7 @@ static const uint32_t tags[195] = {[0] = 5,
                                    [123] = 0x33343861,
                                    [124] = 0x65633134,
                                    [192] = 0xcc2025a};
-int main(void)
-{
+int main(void) {
     uint8_t p[320], t[780], out[780];
     for (unsigned j = 0; j < 80; j++)
         word(p + 4 * j, param[j]);

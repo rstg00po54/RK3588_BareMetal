@@ -2,37 +2,31 @@
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
-struct reg
-{
+struct reg {
     uintptr_t a;
     uint32_t v;
 };
-struct mock
-{
+struct mock {
     struct reg r[256];
     unsigned n, nw, model, ch, samples, trace, fail;
     uint32_t hash;
 };
-static void set(struct mock *m, uintptr_t a, uint32_t v)
-{
+static void set(struct mock *m, uintptr_t a, uint32_t v) {
     for (unsigned j = 0; j < m->n; j++)
-        if (m->r[j].a == a)
-        {
+        if (m->r[j].a == a) {
             m->r[j].v = v;
             return;
         }
     assert(m->n < 256);
     m->r[m->n++] = (struct reg){a, v};
 }
-static uint32_t get(struct mock *m, uintptr_t a)
-{
+static uint32_t get(struct mock *m, uintptr_t a) {
     for (unsigned j = 0; j < m->n; j++)
         if (m->r[j].a == a)
             return m->r[j].v;
     return 0;
 }
-static uint32_t rd(void *ctx, uintptr_t a)
-{
+static uint32_t rd(void *ctx, uintptr_t a) {
     struct mock *m = ctx;
     uintptr_t p = 0xfe0c0000UL + m->ch * 0x10000UL, c = 0xf7010000UL + m->ch * 0x1000000UL;
     unsigned o = (unsigned)(a - p);
@@ -47,8 +41,7 @@ static uint32_t rd(void *ctx, uintptr_t a)
         return o == 0x254 ? 0 : 0x00e000d8;
     int isA = o >= 0x190 && o <= 0x1e4 && (o - 0x190) % 12 == 0,
         isB = o >= 0x614 && o <= 0x668 && (o - 0x614) % 12 == 0;
-    if (isA || isB)
-    {
+    if (isA || isB) {
         unsigned first = m->samples++ < 480;
         if (!m->model)
             return 0;
@@ -60,8 +53,7 @@ static uint32_t rd(void *ctx, uintptr_t a)
     }
     return v;
 }
-static void wr(void *ctx, uintptr_t a, uint32_t v)
-{
+static void wr(void *ctx, uintptr_t a, uint32_t v) {
     struct mock *m = ctx;
     set(m, a, v);
     m->nw++;
@@ -72,13 +64,11 @@ static void wr(void *ctx, uintptr_t a, uint32_t v)
     if (m->trace)
         printf("W %08x %08x\n", (unsigned)a, v);
 }
-static void delay(void *ctx, unsigned us)
-{
+static void delay(void *ctx, unsigned us) {
     (void)ctx;
     (void)us;
 }
-static void seed(struct mock *m)
-{
+static void seed(struct mock *m) {
     unsigned ch = m->ch;
     uintptr_t b = 0xf7000000UL + ch * 0x1000000UL, c = b + 0x10000,
               p = 0xfe0c0000UL + ch * 0x10000UL, g = ch < 2 ? 0xfd59c000UL : 0xfd59d000UL,
@@ -98,13 +88,11 @@ static void seed(struct mock *m)
     set(m, gc + 0x24, 0x2fff2fff);
     set(m, gs, 0x40004000);
 }
-int main(int argc, char **argv)
-{
+int main(int argc, char **argv) {
     static const uint32_t hash[2][4] = {{0x94b5c23a, 0xa2575f1b, 0xa4a69108, 0xec612251},
                                         {0xd6281ca2, 0xba775d63, 0x433f2c40, 0xfe37d799}};
     for (unsigned model = 0; model < 2; model++)
-        for (unsigned ch = 0; ch < 4; ch++)
-        {
+        for (unsigned ch = 0; ch < 4; ch++) {
             struct mock m = {.model = model,
                              .ch = ch,
                              .hash = 2166136261U,

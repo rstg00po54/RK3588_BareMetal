@@ -2,8 +2,7 @@
 #include <stddef.h>
 /* Model-observed address and direction only; not proof of hardware safety. */
 /* Packed read-only table; GCC -mstrict-align handles unaligned fields. */
-struct __attribute__((packed)) span
-{
+struct __attribute__((packed)) span {
     uint32_t lo, hi;
     uint8_t mask;
 };
@@ -70,22 +69,16 @@ static const struct span pll[] = {
     {0x300, 0x300, 0xf0},
     {0xa00, 0xa00, 0xf0},
 };
-static int allowed(const struct span *s, size_t n, uint32_t a, unsigned ch, unsigned wr)
-{
+static int allowed(const struct span *s, size_t n, uint32_t a, unsigned ch, unsigned wr) {
     unsigned mask = 1u << (ch + 4 * wr);
-    while (n)
-    {
+    while (n) {
         size_t i = n / 2;
-        if (a < s[i].lo)
-        {
+        if (a < s[i].lo) {
             n = i;
-        }
-        else if (a > s[i].hi)
-        {
+        } else if (a > s[i].hi) {
             s += i + 1;
             n -= i + 1;
-        }
-        else
+        } else
             return !!(s[i].mask & mask);
     }
     return 0;
@@ -93,25 +86,20 @@ static int allowed(const struct span *s, size_t n, uint32_t a, unsigned ch, unsi
 #define MATCH(t, base, shift)                                                                      \
     return allowed(t, sizeof(t) / sizeof(t[0]), (a - (base)) & ((1u << (shift)) - 1),              \
                    (a - (base)) >> (shift), write)
-int vendor1848_mmio_allowed(uint64_t addr, unsigned write)
-{
+int vendor1848_mmio_allowed(uint64_t addr, unsigned write) {
     if (addr > UINT32_MAX || (addr & 3) || write > 1)
         return 0;
     uint32_t a = (uint32_t)addr;
-    if (a >= 0xf7000000u && a < 0xfb000000u)
-    {
+    if (a >= 0xf7000000u && a < 0xfb000000u) {
         MATCH(ctl, 0xf7000000u, 24);
     }
-    if (a >= 0xfe0c0000u && a < 0xfe100000u)
-    {
+    if (a >= 0xfe0c0000u && a < 0xfe100000u) {
         MATCH(phy, 0xfe0c0000u, 16);
     }
-    if (a >= 0xfd800000u && a < 0xfd810000u)
-    {
+    if (a >= 0xfd800000u && a < 0xfd810000u) {
         MATCH(pll, 0xfd800000u, 14);
     }
-    if (a >= 0xfe000000u && a < 0xfe008000u)
-    {
+    if (a >= 0xfe000000u && a < 0xfe008000u) {
         MATCH(aux, 0xfe000000u, 13);
     }
     return allowed(other, sizeof(other) / sizeof(other[0]), a, 0, write);

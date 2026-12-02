@@ -2,12 +2,10 @@
  * Pure data decoder. No MMIO, no DRAM access. Inputs must come from
  * successful MRR transactions. These are vendor structure fields. */
 #include "lp4x_geometry.h"
-static unsigned rows(uint8_t mr8)
-{
+static unsigned rows(uint8_t mr8) {
     return 14 + ((((mr8 >> 2) & 15) + 1) >> 1);
 }
-int lp4x_geometry528(const struct lp4x_probe *p, struct lp4x_geo *out)
-{
+int lp4x_geometry528(const struct lp4x_probe *p, struct lp4x_geo *out) {
     if (!p || !out)
         return -1;
     struct lp4x_geo r = {0};
@@ -21,8 +19,7 @@ int lp4x_geometry528(const struct lp4x_probe *p, struct lp4x_geo *out)
     r.g[6] = rows(p->mr8_rank0) + (w0 == 1);
     r.g[10] = r.g[6];
     for (unsigned i = 0; i < 3; i++)
-        if (p->mr_rank0[i] != p->mr_rank1[i])
-        {
+        if (p->mr_rank0[i] != p->mr_rank1[i]) {
             *out = r;
             return 0;
         }

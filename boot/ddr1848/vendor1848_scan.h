@@ -6,8 +6,7 @@
  * single rank. Caller must already be in the original paused late state.
  * No PHY scan, final VREF application, controller resume or handoff.
  * Errors after MMIO begins require cold restart; no timeout rollback. */
-struct vendor1848_scan_result
-{
+struct vendor1848_scan_result {
     unsigned stage, count, measured, rejected;
     uint32_t original, low, high, restored;
     struct vendor1848_vref_result best;
@@ -17,8 +16,7 @@ int vendor1848_dram_scan(dfs_native *, uint64_t h, uint64_t r, unsigned ch,
                          struct vendor1848_scan_result *);
 /* Original a590..ad20, type8 single rank. Restore original voltage before
  * returning candidate. Reject empty window instead of applying voltage zero. */
-struct vendor1848_phy_result
-{
+struct vendor1848_phy_result {
     unsigned stage, attempted, retries, valid, stopped_early;
     uint32_t original, first, last, selected, restored;
 };

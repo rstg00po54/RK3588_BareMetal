@@ -1,23 +1,19 @@
 #include "post528_recovered.h"
 int lp4x_posttrain_grf(uint32_t, uint32_t, uint32_t *);
-static uint32_t rd(const struct cold_io *i, uintptr_t a)
-{
+static uint32_t rd(const struct cold_io *i, uintptr_t a) {
     return i->read(i->ctx, a);
 }
-static void wr(const struct cold_io *i, uintptr_t a, uint32_t v)
-{
+static void wr(const struct cold_io *i, uintptr_t a, uint32_t v) {
     i->write(i->ctx, a, v);
 }
-static int valid(const struct cold_io *i, unsigned ch)
-{
+static int valid(const struct cold_io *i, unsigned ch) {
     return i && i->read && i->write && ch < 4;
 }
 /* v1.18 2748..292c, type8 and fixed single-rank geometry, FSP0.
  * The original 0xdec computes density; for this geometry row14..18
  * is 256..4096 MiB. Preserve original OR semantics, including spill. */
 int post528_refresh_reference(const struct cold_io *i, unsigned ch, unsigned row, unsigned freq,
-                              unsigned polls)
-{
+                              unsigned polls) {
     if (!valid(i, ch) || !i->delay_us || row < 14 || row > 18 || freq < 24 || freq > 2400 || !polls)
         return COLD_BAD_ARG;
     uintptr_t b = 0xf7000000UL + ch * 0x1000000UL, c = b + 0x10000;
@@ -34,8 +30,7 @@ int post528_refresh_reference(const struct cold_io *i, unsigned ch, unsigned row
     wr(i, b + 0x38, (rd(i, b + 0x38) & 0xffffff00U) | t);
     wr(i, b + 0x608, (rd(i, b + 0x608) & 0xff00ffffU) | (z << 16));
     wr(i, c + 0xc80, 1);
-    while (polls--)
-    {
+    while (polls--) {
         if (rd(i, c + 0xc84) & 1)
             return COLD_OK;
         if (polls)
@@ -46,8 +41,7 @@ int post528_refresh_reference(const struct cold_io *i, unsigned ch, unsigned row
 /* v1.18 cb78..ccb0, fixed single rank, bank0. e8/ec are descriptor
  * words, not inferred boolean hardware capability. The first test
  * in cc1c reads them together as a 64-bit value. */
-int post528_cb78_reference(const struct cold_io *i, unsigned ch, uint32_t e8, uint32_t ec)
-{
+int post528_cb78_reference(const struct cold_io *i, unsigned ch, uint32_t e8, uint32_t ec) {
     if (!valid(i, ch))
         return COLD_BAD_ARG;
     uintptr_t b = 0xf7000000UL + ch * 0x1000000UL, c = b + 0x10000,

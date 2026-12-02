@@ -2,15 +2,13 @@
 #define RD(o) io->read(io->ctx, (o))
 #define WR(o, v) io->write(io->ctx, (o), (v))
 #define RM(o, m, v) WR(o, (RD(o) & (uint32_t)(m)) | (uint32_t)(v))
-static void pulse(const struct training_io *io, void (*delay)(void *, uint32_t))
-{
+static void pulse(const struct training_io *io, void (*delay)(void *, uint32_t)) {
     RM(0x50, ~0u, 0x01000000u);
     delay(io->ctx, 1);
     RM(0x50, ~0x01000000u, 0);
 }
 int training_mode8_after_dispatch(const struct training_io *io, void (*delay)(void *, uint32_t),
-                                  unsigned rank, unsigned polls)
-{
+                                  unsigned rank, unsigned polls) {
     if (!io || !io->read || !io->write || !delay || !polls || (rank != 0 && rank != 1 && rank != 3))
         return -1;
     RM(4, ~0u, 0x04000000);
@@ -24,8 +22,7 @@ int training_mode8_after_dispatch(const struct training_io *io, void (*delay)(vo
     RM(0xa24, ~0u, 0x40);
     RM(0xa24, ~0xc000u, rank == 3 ? 0xc000u : 0x4000u << rank);
     RM(0xa24, ~0u, 1);
-    while (!(RD(0xa24) & 2))
-    {
+    while (!(RD(0xa24) & 2)) {
         if (--polls == 0)
             return -3;
     }
@@ -46,8 +43,7 @@ int training_mode8_after_dispatch(const struct training_io *io, void (*delay)(vo
     RM(0x10, ~0x200u, 0);
     RM(0x14, ~0x3fu, 0x2f);
     RM(4, ~0x04000000u, 0);
-    for (unsigned i = 0; i < 10; i++)
-    {
+    for (unsigned i = 0; i < 10; i++) {
         WR(0x8b0 + 4 * i, 0);
         WR(0x910 + 4 * i, 0);
         WR(0x880 + 4 * i, 0);
@@ -64,8 +60,7 @@ int training_mode8_after_dispatch(const struct training_io *io, void (*delay)(vo
 }
 
 int training_mode8_inner(const struct training_io *io, void (*delay)(void *, uint32_t),
-                         unsigned rank, unsigned polls)
-{
+                         unsigned rank, unsigned polls) {
     if (!io || !io->read || !io->write || !delay || !polls || (rank != 0 && rank != 1 && rank != 3))
         return -1;
     if (io->read(io->ctx, 0xb8) >> 30)

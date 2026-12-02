@@ -3,12 +3,10 @@
  * (C) Copyright 2008-2017 Fuzhou Rockchip Electronics Co., Ltd.
  * Reference blob in docs/stage05_uboot.md. */
 #include "dsi2_uboot_plan.h"
-static uint64_t round_div(uint64_t n, uint64_t d)
-{
+static uint64_t round_div(uint64_t n, uint64_t d) {
     return (n + d / 2) / d;
 }
-int dsi2_uboot_manual_plan(const struct dsi2_uboot_config *c, struct dsi2_uboot_plan *p)
-{
+int dsi2_uboot_manual_plan(const struct dsi2_uboot_config *c, struct dsi2_uboot_plan *p) {
     if (!c || !p || c->lanes < 1 || c->lanes > 4 || c->vc > 3 || !c->sys_hz || !c->pixel_hz ||
         c->pixel_hz % 4 || c->lane_hz < 80000000u || c->lane_hz > 2500000000u || !c->lpx_ps ||
         !c->hs_prepare_ps || !c->hs_zero_ps || !c->hs_trail_ps || !c->hs_exit_ps)

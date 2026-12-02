@@ -1,8 +1,7 @@
 #ifndef ADJUST_FULL_H
 #define ADJUST_FULL_H
 #include "adjust_apply.h"
-typedef struct
-{
+typedef struct {
     adjust_io phy;
     unsigned (*enter)(void *);
     void (*leave)(void *, unsigned);

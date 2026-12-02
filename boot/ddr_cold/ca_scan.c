@@ -2,13 +2,11 @@
  * Passing mask is measured/scripted MR12 results, not guessed hardware data. */
 #include <stdint.h>
 #include <stddef.h>
-int cold_ca_select(unsigned base, uint32_t passing, unsigned *selected, unsigned *dfi)
-{
+int cold_ca_select(unsigned base, uint32_t passing, unsigned *selected, unsigned *dfi) {
     if (!selected || !dfi || base < 3 || base > 48)
         return -1;
     unsigned lo = 255, hi = 0;
-    for (unsigned d = (base & 1) ? 1 : 2; d <= 18; d += 2)
-    {
+    for (unsigned d = (base & 1) ? 1 : 2; d <= 18; d += 2) {
         if (!(passing & (UINT32_C(1) << d)))
             continue;
         if (d < lo)

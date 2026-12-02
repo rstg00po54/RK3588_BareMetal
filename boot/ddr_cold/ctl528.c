@@ -2,8 +2,7 @@
  * hypothetical single-rank second pass only. Host-injected IO; not a
  * complete initialization, not approved for target MMIO. */
 #include "cold_steps.h"
-struct op
-{
+struct op {
     uint32_t off, keep, bits;
 };
 static const struct op profile[] = {
@@ -64,13 +63,11 @@ static const struct op profile[] = {
 /* mode=0: initial two-rank probe. mode=1: hypothetical single-rank
  * width-category-1 second pass. All other P/T/H parameters fixed.
  * Caller must validate complete preconditions before use. */
-int cold_ctl528_profile(const struct cold_io *io, unsigned ch, unsigned mode)
-{
+int cold_ctl528_profile(const struct cold_io *io, unsigned ch, unsigned mode) {
     if (!io || !io->read || !io->write || ch >= 4 || mode > 1)
         return COLD_BAD_ARG;
     uintptr_t b = 0xf7000000UL + ch * 0x1000000UL;
-    for (unsigned i = 0; i < sizeof profile / sizeof profile[0]; i++)
-    {
+    for (unsigned i = 0; i < sizeof profile / sizeof profile[0]; i++) {
         struct op p = profile[i];
         if (mode && p.off == 0x10280)
             continue;

@@ -11,8 +11,7 @@ __asm__(".pushsection .text.entry,\"ax\",%progbits\n"
 static volatile uint32_t zeroed;
 typedef int (*reader)(uint64_t, uint32_t *);
 typedef void (*reporter)(const char *, uint64_t);
-uint32_t stage2_main(reader read, reporter report)
-{
+uint32_t stage2_main(reader read, reporter report) {
     /* Core capabilities, PHY, event ring and enabled endpoint commands.
   * Do not dereference inherited DMA pointers or acknowledge pending events. */
     static const uint16_t off[] = {0xc120, 0xc110, 0xc118, 0xc144, 0xc14c, 0xc200, 0xc2c0,
@@ -20,8 +19,7 @@ uint32_t stage2_main(reader read, reporter report)
                                    0xc70c, 0xc720, 0xc80c, 0xc81c, 0xc82c, 0xc83c};
     if (zeroed)
         return 1;
-    for (unsigned j = 0; j < sizeof off / sizeof off[0]; j++)
-    {
+    for (unsigned j = 0; j < sizeof off / sizeof off[0]; j++) {
         uint64_t a = 0xfc000000ull + off[j];
         uint32_t v = 0;
         int ok = read(a, &v);

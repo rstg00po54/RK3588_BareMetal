@@ -3,34 +3,23 @@
  * (C) Copyright 2008-2017 Fuzhou Rockchip Electronics Co., Ltd.
  * See docs/stage10.md. */
 #include "display_pipeline.h"
-enum
-{
-    PREP = 1,
-    HOST = 2,
-    PANEL = 4,
-    VOP = 8,
-    LIGHT = 16,
-    RUN = 32
-};
+enum { PREP = 1, HOST = 2, PANEL = 4, VOP = 8, LIGHT = 16, RUN = 32 };
 #define CFG_DONE 0x00048004u
 #define STANDBY (1u << 31)
-static int vupdate(const struct display_board *b, uint16_t off, uint32_t mask, uint32_t val)
-{
+static int vupdate(const struct display_board *b, uint16_t off, uint32_t mask, uint32_t val) {
     uint32_t old = 0;
     if (mask != UINT32_MAX && b->vop_read(b->ctx, off, &old))
         return -2;
     return b->vop_write(b->ctx, off, (old & ~mask) | (val & mask)) ? -2 : 0;
 }
-static int vapply(const struct display_board *b, const struct video_reg *r, size_t n)
-{
+static int vapply(const struct display_board *b, const struct video_reg *r, size_t n) {
     for (size_t i = 0; i < n; i++)
         if (vupdate(b, r[i].offset, r[i].mask, r[i].value))
             return -2;
     return 0;
 }
 static int video_start(struct dsi2_host *h, const struct vop2_video_plan *p, unsigned mode,
-                       unsigned blank)
-{
+                       unsigned blank) {
     const struct dsi2_io *io = h->io;
     uint32_t v;
     if (!h->ready)
@@ -38,20 +27,17 @@ static int video_start(struct dsi2_host *h, const struct vop2_video_plan *p, uns
     if (io->read(io->ctx, 0x104, &v) ||
         io->write(io->ctx, 0x104, (v & ~1u) | (h->noncontinuous ? 1u : 0u)))
         return -2;
-    for (size_t i = 0; i < p->dsi_count; i++)
-    {
+    for (size_t i = 0; i < p->dsi_count; i++) {
         const struct video_reg *r = &p->dsi[i];
         if (r->mask != UINT32_MAX || io->write(io->ctx, r->offset, r->value))
             return -2;
     }
     if (io->write(io->ctx, 0x20c, mode | blank) || io->write(io->ctx, 0x18, 3))
         return -2;
-    for (unsigned i = 0; i <= 20000; i++)
-    {
+    for (unsigned i = 0; i <= 20000; i++) {
         if (io->read(io->ctx, 0x1c, &v))
             return -2;
-        if (v == 3)
-        {
+        if (v == 3) {
             h->ready = 0;
             return 0;
         } /* no command API during video */
@@ -60,8 +46,7 @@ static int video_start(struct dsi2_host *h, const struct vop2_video_plan *p, uns
     }
     return -3;
 }
-int display_pipeline_stop(struct display_pipeline *p)
-{
+int display_pipeline_stop(struct display_pipeline *p) {
     if (!p || !p->board)
         return -1;
     const struct display_board *b = p->board;
@@ -69,8 +54,7 @@ int display_pipeline_stop(struct display_pipeline *p)
     if (p->phase & LIGHT)
         if (b->backlight(b->ctx, 0))
             bad = 1;
-    if (p->phase & VOP)
-    {
+    if (p->phase & VOP) {
         if (vupdate(b, 0xe00, STANDBY, STANDBY))
             bad = 1;
         if (vupdate(b, 0x1810, 1, 0))
@@ -96,8 +80,7 @@ int display_pipeline_stop(struct display_pipeline *p)
     return p->cleanup_error;
 }
 int display_pipeline_start(struct display_pipeline *p, const struct display_board *b,
-                           const struct display_config *c)
-{
+                           const struct display_config *c) {
     struct vop2_video_plan vp;
     struct esmart0_plan ep;
     struct dsi2_uboot_plan dp;
@@ -127,8 +110,7 @@ int display_pipeline_start(struct display_pipeline *p, const struct display_boar
     if (b->grf_rgb888(b->ctx, c->port))
         goto fail;
     rc = dsi2_host_start(&p->host, &b->host_io, &c->link, c->noncontinuous);
-    if (rc)
-    {
+    if (rc) {
         if (rc == -4)
             p->phase |= HOST;
         goto fail;

@@ -1,10 +1,8 @@
 #include "rk3588_display.h"
 
 int rk3588_dsi_snapshot(unsigned port, int ready, display_read32 read, display_report report,
-                        void *ctx)
-{
-    static const struct
-    {
+                        void *ctx) {
+    static const struct {
         const char *name;
         uint32_t offset;
     } regs[] = {
@@ -22,8 +20,7 @@ int rk3588_dsi_snapshot(unsigned port, int ready, display_read32 read, display_r
     if (!ready)
         return -2;
     base = port ? RK3588_DSI1_BASE : RK3588_DSI0_BASE;
-    for (size_t i = 0; i < sizeof(regs) / sizeof(regs[0]); ++i)
-    {
+    for (size_t i = 0; i < sizeof(regs) / sizeof(regs[0]); ++i) {
         uint32_t value = 0;
         uintptr_t addr = base + regs[i].offset;
         int rc = read(ctx, addr, &value);

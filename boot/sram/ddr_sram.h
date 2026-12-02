@@ -2,8 +2,7 @@
  * Register offsets: RK3588 TRM Part2, section 2.4.1.
  * No PHY scans, MR commands, clock changes, or writes.
  */
-struct ddr_reg
-{
+struct ddr_reg {
     unsigned offset;
     char name[32];
 };
@@ -33,8 +32,7 @@ static const struct ddr_reg ddr_timing_regs[] = {
     {0x0d04, "RANKTMG0_F0"},      {0x0d08, "RANKTMG1_F0"},      {0x0d0c, "PWRTMG_F0"},
 };
 
-static int ddr_read(const char *name, uintptr_t addr)
-{
+static int ddr_read(const char *name, uintptr_t addr) {
     uint32_t v;
 
     out(name);
@@ -46,8 +44,7 @@ static int ddr_read(const char *name, uintptr_t addr)
     for (unsigned i = 0; i < 1000000U; ++i)
         if (ur(0x14) & 0x40)
             break;
-    if (!probe32(addr, &v))
-    {
+    if (!probe32(addr, &v)) {
         out("ABORT\n");
         return 0;
     }
@@ -57,18 +54,15 @@ static int ddr_read(const char *name, uintptr_t addr)
     return 1;
 }
 
-static int ddr_regs(uintptr_t base, const struct ddr_reg *regs, unsigned count)
-{
-    for (unsigned i = 0; i < count; ++i)
-    {
+static int ddr_regs(uintptr_t base, const struct ddr_reg *regs, unsigned count) {
+    for (unsigned i = 0; i < count; ++i) {
         if (!ddr_read(regs[i].name, base + regs[i].offset))
             return 0;
     }
     return 1;
 }
 
-static void ddr_info(void)
-{
+static void ddr_info(void) {
     out("[DDR] PMU1_GRF scratch registers; read only\n");
 
     if (!ddr_read("OS_REG2", 0xfd58a208UL))
@@ -82,8 +76,7 @@ static void ddr_info(void)
     out("[DDR] Use ddr0/1/2/3 for individual channels\n");
 }
 
-static void ddr_channel(unsigned ch)
-{
+static void ddr_channel(unsigned ch) {
     if (ch >= 4)
         return;
 
@@ -116,8 +109,7 @@ static const struct ddr_reg ddr_pll_regs[] = {
     {0x0028, "BPLL_CON2"}, {0x0038, "BPLL_CON6"}, {0x0300, "CLKSEL_CON00"},
 };
 
-static void ddr_clock(unsigned ch)
-{
+static void ddr_clock(unsigned ch) {
     if (ch >= 4)
         return;
 
@@ -153,8 +145,7 @@ static const struct ddr_reg ddr_phy_regs[] = {
     {0x0610, "PHY_RD_B8_RAW"},     {0x0dc0, "PHY_WR_R0_LANE0_RAW"}, {0x0dc4, "PHY_WR_R0_LANE1_RAW"},
 };
 
-static void ddr_phy(unsigned ch)
-{
+static void ddr_phy(unsigned ch) {
     if (ch >= 4)
         return;
 
@@ -174,8 +165,7 @@ static void ddr_phy(unsigned ch)
  * the established PHY CRU snapshots, not inferred from DDR contents.
  * A successful read is not evidence that DRAM is usable.
  */
-static void ddr_preflight(void)
-{
+static void ddr_preflight(void) {
     out("[DDR PRE] read-only; no DDR writes or memory accesses\n");
     usb_val("image", (uintptr_t)_start, 8);
     usb_val("SCTLR_EL3", SYS(SCTLR_EL3), 16);
@@ -186,8 +176,7 @@ static void ddr_preflight(void)
     if (!ddr_read("HANDSHAKE_118", 0xfd8d8118UL) || !ddr_read("HANDSHAKE_120", 0xfd8d8120UL) ||
         !ddr_read("HANDSHAKE_184", 0xfd8d8184UL))
         return;
-    for (unsigned ch = 0; ch < 4; ++ch)
-    {
+    for (unsigned ch = 0; ch < 4; ++ch) {
         uintptr_t b = 0xfd800000UL + ch * 0x4000UL;
         usb_val("[DDR PRE] channel", ch, 1);
         if (!ddr_regs(b, ddr_pll_regs, sizeof(ddr_pll_regs) / sizeof(ddr_pll_regs[0])))
@@ -202,23 +191,20 @@ static void ddr_preflight(void)
  * The preceding message string at 0x10c17 is "pd/pu vd_ddr".
  * A truly cold start skips it. Never power-cycle live DDR from this shell.
  */
-static void ddr_stage0(void)
-{
+static void ddr_stage0(void) {
     uint32_t stat;
     out("[DDR S0] read-only; vendor cold/warm branch check\n");
     out("DDRCTL0 STAT @ 0xF7010014 = ");
     for (unsigned i = 0; i < 1000000U; ++i)
         if (ur(0x14) & 0x40)
             break;
-    if (!probe32(0xf7010014UL, &stat))
-    {
+    if (!probe32(0xf7010014UL, &stat)) {
         out("ABORT; cannot establish vendor branch\n");
         return;
     }
     usb_hex(stat, 8);
     out("\n");
-    if (stat & 7)
-    {
+    if (stat & 7) {
         out("[DDR S0] STAT[2:0] nonzero; vendor would power-cycle DDR\n");
         out("[DDR S0] REFUSE: independent cold state not established\n");
         return;
@@ -243,8 +229,7 @@ static void ddr_stage0(void)
  * Never execute on initialized DDR. No DDR address access.
  */
 static unsigned ddr_prefix_attempted;
-static void ddr_prefix_wr(uintptr_t a, uint32_t v)
-{
+static void ddr_prefix_wr(uintptr_t a, uint32_t v) {
     usb_val("[DDR S1] write address", a, 8);
     usb_val("[DDR S1] value", v, 8);
     for (unsigned i = 0; i < 1000000U; ++i)
@@ -254,8 +239,7 @@ static void ddr_prefix_wr(uintptr_t a, uint32_t v)
     __asm__ volatile("dsb sy" ::: "memory");
     out("[DDR S1] write complete\n");
 }
-static int ddr_prefix_delay(unsigned us)
-{
+static int ddr_prefix_delay(unsigned us) {
     uint64_t t = SYS(CNTPCT_EL0);
     for (unsigned i = 0; i < 1000000U; ++i)
         if (SYS(CNTPCT_EL0) - t >= 24ULL * us)
@@ -263,14 +247,12 @@ static int ddr_prefix_delay(unsigned us)
     out("[DDR S1] timer stalled\n");
     return 0;
 }
-static int ddr_prefix_guard(void)
-{
+static int ddr_prefix_guard(void) {
     uint32_t v;
     if (!alternate() || SYS(CurrentEL) != 12 || (SYS(SCTLR_EL3) & 5) || !timer_ok ||
         SYS(CNTFRQ_EL0) != 24000000 || !counter_moves())
         return 0;
-    for (unsigned i = 0; i < 4; ++i)
-    {
+    for (unsigned i = 0; i < 4; ++i) {
         if (!probe32(0xfd58a208UL + 4 * i, &v) || v)
             return 0;
     }
@@ -278,8 +260,7 @@ static int ddr_prefix_guard(void)
         return 0;
     if (!probe32(0xfd8d8110UL, &v) || v)
         return 0;
-    for (unsigned ch = 0; ch < 4; ++ch)
-    {
+    for (unsigned ch = 0; ch < 4; ++ch) {
         uintptr_t b = 0xfd800000UL + ch * 0x4000UL;
         if (!probe32(b, &v) || v != 0x8073U || !probe32(b + 4, &v) || v != 1U ||
             !probe32(b + 0x20, &v) || v != 0x8073U || !probe32(b + 0x24, &v) || v != 1U)
@@ -287,26 +268,22 @@ static int ddr_prefix_guard(void)
     }
     return 1;
 }
-static void ddr_stage1(void)
-{
+static void ddr_stage1(void) {
     const uintptr_t cru = 0xfd7c0000UL, phycru = 0xfd800000UL, grf = 0xfd59c000UL;
     uint32_t mode, sel;
     out("[DDR S1] experimental CH0 24MHz/reset prefix; cold only\n");
     if (ddr_prefix_attempted || upload_arm || upload_pending || upload_state == 1 || !usb_owned ||
-        !ddr_prefix_guard())
-    {
+        !ddr_prefix_guard()) {
         out("[DDR S1] guard failed; refuse writes\n");
         return;
     }
-    if (!probe32(cru + 0x280, &mode) || !probe32(cru + 0x304, &sel))
-    {
+    if (!probe32(cru + 0x280, &mode) || !probe32(cru + 0x304, &sel)) {
         out("[DDR S1] clock save ABORT\n");
         return;
     }
     usb_val("[DDR S1] saved MODE_CON", mode, 8);
     usb_val("[DDR S1] saved CLKSEL1", sel, 8);
-    if (!usb_stop_for_jump4())
-    {
+    if (!usb_stop_for_jump4()) {
         out("[DDR S1] USB halt failed\n");
         return;
     }

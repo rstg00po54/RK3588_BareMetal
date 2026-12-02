@@ -1,21 +1,18 @@
 /* Read-only preflight using existing SRAM Monitor ABI 1. No MMIO writes. */
 #include "../sram/app_abi.h"
 #include "../ddr_cold/cold528_guard.h"
-static void hex32(const struct sram_app_api *api, uint32_t v)
-{
+static void hex32(const struct sram_app_api *api, uint32_t v) {
     volatile char b[11] __attribute__((aligned(8)));
     b[0] = '0';
     b[1] = 'x';
-    for (unsigned j = 0; j < 8; j++)
-    {
+    for (unsigned j = 0; j < 8; j++) {
         unsigned x = (v >> (28 - 4 * j)) & 15;
         b[j + 2] = (char)(x < 10 ? '0' + x : 'A' + x - 10);
     }
     b[10] = 0;
     api->puts((const char *)b);
 }
-static uint32_t read32(void *ctx, uintptr_t a)
-{
+static uint32_t read32(void *ctx, uintptr_t a) {
     const struct sram_app_api *api = ctx;
     api->puts("[DDR528 PRE] R ");
     hex32(api, (uint32_t)a);
@@ -25,8 +22,7 @@ static uint32_t read32(void *ctx, uintptr_t a)
     api->puts("\n");
     return v;
 }
-uint32_t app_main(const struct sram_app_api *api)
-{
+uint32_t app_main(const struct sram_app_api *api) {
     if (!api || api->abi != SRAM_APP_ABI || api->size < sizeof(*api) || !api->puts || !api->ticks)
         return 0x528e00ff;
     uint64_t el, s, hz;

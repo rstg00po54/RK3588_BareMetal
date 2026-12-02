@@ -1,55 +1,45 @@
 #include "post528_scan_boundary.h"
 #include <assert.h>
 #include <stdio.h>
-struct pair
-{
+struct pair {
     uintptr_t a;
     uint32_t v;
 };
-struct mock
-{
+struct mock {
     struct pair r[64], w[64];
     unsigned n, nw, delays;
 };
-static void set(struct mock *m, uintptr_t a, uint32_t v)
-{
+static void set(struct mock *m, uintptr_t a, uint32_t v) {
     for (unsigned j = 0; j < m->n; j++)
-        if (m->r[j].a == a)
-        {
+        if (m->r[j].a == a) {
             m->r[j].v = v;
             return;
         }
     assert(m->n < 64);
     m->r[m->n++] = (struct pair){a, v};
 }
-static uint32_t rd(void *ctx, uintptr_t a)
-{
+static uint32_t rd(void *ctx, uintptr_t a) {
     struct mock *m = ctx;
     for (unsigned j = 0; j < m->n; j++)
         if (m->r[j].a == a)
             return m->r[j].v;
     return 0;
 }
-static void wr(void *ctx, uintptr_t a, uint32_t v)
-{
+static void wr(void *ctx, uintptr_t a, uint32_t v) {
     struct mock *m = ctx;
     assert(m->nw < 64);
     m->w[m->nw++] = (struct pair){a, v};
     set(m, a, v);
 }
-static void delay(void *ctx, unsigned us)
-{
+static void delay(void *ctx, unsigned us) {
     struct mock *m = ctx;
     m->delays += us;
 }
-static void check(struct mock *m, unsigned j, uintptr_t a, uint32_t v)
-{
+static void check(struct mock *m, unsigned j, uintptr_t a, uint32_t v) {
     assert(j < m->nw && m->w[j].a == a && m->w[j].v == v);
 }
-int main(void)
-{
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+int main(void) {
+    for (unsigned ch = 0; ch < 4; ch++) {
         uintptr_t b = 0xf7000000UL + ch * 0x1000000UL, c = b + 0x10000,
                   p = 0xfe0c0000UL + ch * 0x10000UL, g = ch < 2 ? 0xfd59c000UL : 0xfd59d000UL,
                   gc = g + 0x30 * (ch & 1), gs = g + 0x130 + 4 * (ch & 1);

@@ -1,36 +1,30 @@
 #include <assert.h>
 #include "display_pll_grf.h"
-struct fake
-{
+struct fake {
     uint32_t mode, con[4][7], grf;
     uintptr_t last;
     unsigned writes;
     int reject;
 };
-static int rd(void *p, uintptr_t a, uint32_t *v)
-{
+static int rd(void *p, uintptr_t a, uint32_t *v) {
     struct fake *f = p;
-    if (a == 0xfd7c0280u)
-    {
+    if (a == 0xfd7c0280u) {
         *v = f->mode;
         return 0;
     }
     const uintptr_t bases[] = {0xfd7c01c0u, 0xfd7c01a0u, 0xfd7c0160u, 0xfd7c0180u};
     for (unsigned i = 0; i < 4; i++)
-        if (a >= bases[i] && a <= bases[i] + 24)
-        {
+        if (a >= bases[i] && a <= bases[i] + 24) {
             *v = f->con[i][(a - bases[i]) / 4];
             return 0;
         }
-    if (a == f->last)
-    {
+    if (a == f->last) {
         *v = f->grf;
         return 0;
     }
     return -1;
 }
-static int wr(void *p, uintptr_t a, uint32_t v)
-{
+static int wr(void *p, uintptr_t a, uint32_t v) {
     struct fake *f = p;
     f->last = a;
     f->writes++;
@@ -38,8 +32,7 @@ static int wr(void *p, uintptr_t a, uint32_t v)
         f->grf = (f->grf & ~(v >> 16)) | (v & (v >> 16));
     return 0;
 }
-int main(void)
-{
+int main(void) {
     struct fake f = {.mode = (1u << 2) | (1u << 8) | (1u << 4) | (1u << 6)};
     struct display_cru_io io = {&f, rd, wr, 1};
     struct display_pll_rates r;

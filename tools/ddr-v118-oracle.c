@@ -29,33 +29,28 @@ static unsigned char blob[SIZE];
 static int bad;
 static uint64_t last_pc;
 
-static int check(uc_err e, const char *where)
-{
+static int check(uc_err e, const char *where) {
     if (e == UC_ERR_OK)
         return 1;
     fprintf(stderr, "%s: %s\n", where, uc_strerror(e));
     return 0;
 }
-static uint32_t le32(const unsigned char *p)
-{
+static uint32_t le32(const unsigned char *p) {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
-static void trace(uc_engine *uc, uint64_t addr, uint32_t size, void *user)
-{
+static void trace(uc_engine *uc, uint64_t addr, uint32_t size, void *user) {
     (void)size;
     (void)user;
     last_pc = addr;
     /* Do not execute data, return into scratch, or jump to BootROM. */
-    if (addr < BASE || addr >= BASE + 0x10530)
-    {
+    if (addr < BASE || addr >= BASE + 0x10530) {
         fprintf(stderr, "Unexpected instruction address 0x%08" PRIx64 "\n", addr);
         bad = 1;
         uc_emu_stop(uc);
     }
 }
 static bool invalid(uc_engine *uc, uc_mem_type type, uint64_t addr, int size, int64_t value,
-                    void *user)
-{
+                    void *user) {
     (void)uc;
     (void)value;
     (void)user;
@@ -66,23 +61,20 @@ static bool invalid(uc_engine *uc, uc_mem_type type, uint64_t addr, int size, in
     bad = 1;
     return false;
 }
-static void put32(unsigned char *p, uint32_t v)
-{
+static void put32(unsigned char *p, uint32_t v) {
     for (unsigned i = 0; i < 4; i++)
         p[i] = (unsigned char)(v >> (8 * i));
 }
-static void put64(unsigned char *p, uint64_t v)
-{
+static void put64(unsigned char *p, uint64_t v) {
     put32(p, (uint32_t)v);
     put32(p + 4, (uint32_t)(v >> 32));
 }
 static void ctl_trace(uc_engine *uc, uc_mem_type type, uint64_t addr, int size, int64_t value,
-                      void *user)
-{
+                      void *user) {
     (void)user;
     unsigned char old[4];
-    if (size != 4 || (addr & 3) || !check(uc_mem_read(uc, addr, old, 4), "synthetic register read"))
-    {
+    if (size != 4 || (addr & 3) ||
+        !check(uc_mem_read(uc, addr, old, 4), "synthetic register read")) {
         bad = 1;
         uc_emu_stop(uc);
         return;
@@ -95,8 +87,7 @@ static void ctl_trace(uc_engine *uc, uc_mem_type type, uint64_t addr, int size, 
         printf("R pc=%05" PRIx64 " addr=%08" PRIx64 " synthetic-value=%08" PRIx32 "\n",
                last_pc - BASE, addr, le32(old));
 }
-static int dump(uc_engine *uc, const char *name, uint64_t addr, unsigned n)
-{
+static int dump(uc_engine *uc, const char *name, uint64_t addr, unsigned n) {
     unsigned char b[0x358];
     if (n > sizeof b || !check(uc_mem_read(uc, addr, b, n), "read output"))
         return 0;
@@ -105,17 +96,14 @@ static int dump(uc_engine *uc, const char *name, uint64_t addr, unsigned n)
         printf("%s+%03x=%08" PRIx32 "\n", name, i, le32(b + i));
     return 1;
 }
-int main(int argc, char **argv)
-{
+int main(int argc, char **argv) {
     int controller = argc == 3 && !strcmp(argv[2], "--ctl");
-    if (argc != 2 && !controller)
-    {
+    if (argc != 2 && !controller) {
         fprintf(stderr, "Usage: %s exact-v1.18-ddr.bin [--ctl]\n", argv[0]);
         return 2;
     }
     FILE *f = fopen(argv[1], "rb");
-    if (!f)
-    {
+    if (!f) {
         perror(argv[1]);
         return 1;
     }
@@ -124,8 +112,7 @@ int main(int argc, char **argv)
     fclose(f);
     if (n != SIZE || extra != EOF || io_error || le32(blob + 0x115d0) != 0x12345678U ||
         le32(blob + 0x6dc4) != 0xa9bc7bfdU || le32(blob + 0xd9f0) != 0xa9b97bfdU ||
-        le32(blob + 0x11618) != 0x00005100U)
-    {
+        le32(blob + 0x11618) != 0x00005100U) {
         fputs("Unexpected binary layout; refusing to run\n", stderr);
         return 1;
     }
@@ -154,8 +141,7 @@ int main(int argc, char **argv)
     if (!check(err, "emulate generator") || bad ||
         !check(uc_reg_read(uc, UC_ARM64_REG_PC, &pc), "PC") ||
         !check(uc_reg_read(uc, UC_ARM64_REG_X0, &ret), "return") || pc != STOP ||
-        (uint32_t)ret != 0)
-    {
+        (uint32_t)ret != 0) {
         fprintf(stderr, "Generator not confirmed: PC=%08" PRIx64 " ret=%08" PRIx32 "\n", pc,
                 (uint32_t)ret);
         goto done;
@@ -167,8 +153,7 @@ int main(int argc, char **argv)
         goto done;
     if (le32(r + 0x1b0) != 528 || le32(r + 0x1b4) != 8 || le32(r + 0x228) != (uint32_t)P ||
         le32(r + 0x22c) != 0 || le32(r + 0x230) != (uint32_t)T || le32(r + 0x234) != 0 ||
-        le32(p + 0x28) != 8 || le32(p + 0x2c) != 528)
-    {
+        le32(p + 0x28) != 8 || le32(p + 0x2c) != 528) {
         fputs("Generator returned but output identity checks failed\n", stderr);
         goto done;
     }
@@ -177,8 +162,7 @@ int main(int argc, char **argv)
     static const uint32_t geometry[15] = {2, 11, 3, 1, 1, 0, 17, 17, 0, 0, 0, 0, 0, 0, 0};
     for (unsigned ch = 0; ch < 4; ++ch)
         for (unsigned i = 0; i < 15; ++i)
-            if (le32(r + ch * 0x6c + i * 4) != geometry[i])
-            {
+            if (le32(r + ch * 0x6c + i * 4) != geometry[i]) {
                 fprintf(stderr,
                         "Initial geometry mismatch: ch%u +%02x actual=%08" PRIx32
                         " expected=%08" PRIx32 "\n",
@@ -190,8 +174,7 @@ int main(int argc, char **argv)
            "\n",
            le32(t + 0x1e8), le32(t + 0x1ec), le32(t + 0x1f0), le32(t + 0x1f4));
     ok = dump(uc, "R", R, 0x358) && dump(uc, "P", P, 0x94) && dump(uc, "T", T, 0x2ac);
-    if (ok && controller)
-    {
+    if (ok && controller) {
         ok = 0;
         /* The selected header supplies H flags in 0x9a78..0x9aa8.
          * H is deliberately synthetic: only members used by this call

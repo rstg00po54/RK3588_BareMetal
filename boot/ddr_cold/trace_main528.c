@@ -14,13 +14,11 @@
 #else
 #define TRACE_EXTRA_WRITES 52U
 #endif
-struct reg
-{
+struct reg {
     uintptr_t a;
     uint32_t v;
 };
-struct mock
-{
+struct mock {
     struct reg r[2048];
     unsigned n, nw, phase;
     struct probe528_result *probe;
@@ -30,45 +28,38 @@ struct mock
     uint32_t memory[4][16];
 #endif
 };
-static uint32_t get(struct mock *m, uintptr_t a)
-{
+static uint32_t get(struct mock *m, uintptr_t a) {
     for (unsigned j = 0; j < m->n; j++)
         if (m->r[j].a == a)
             return m->r[j].v;
     return 0;
 }
-static void set(struct mock *m, uintptr_t a, uint32_t v)
-{
+static void set(struct mock *m, uintptr_t a, uint32_t v) {
     unsigned j = 0;
     while (j < m->n && m->r[j].a != a)
         j++;
-    if (j == m->n)
-    {
+    if (j == m->n) {
         assert(m->n < 2048);
         m->n++;
     }
     m->r[j] = (struct reg){a, v};
 }
-static uint32_t rd(void *ctx, uintptr_t a)
-{
+static uint32_t rd(void *ctx, uintptr_t a) {
     struct mock *m = ctx;
     uint32_t v = get(m, a);
 #ifdef DDR528_TRACE_FULL
-    if (m->phase == 5)
-    {
+    if (m->phase == 5) {
         /* Separate guarded-finalize model: board readback defaults, not raw
          * command words. The original interpreter omits these semantics. */
         if (a >= 0xf7000000UL && a < 0xfb000000UL && (a & 0xffffffUL) == 0x30004)
             return v & 0x3fU;
     }
-    if (m->phase == 4 && a >= 0xfe0c0000UL && a < 0xfe100000UL)
-    {
+    if (m->phase == 4 && a >= 0xfe0c0000UL && a < 0xfe100000UL) {
         uintptr_t p = 0xfe0c0000UL + m->ch * 0x10000UL;
         unsigned o = (unsigned)(a - p);
         int isA = o >= 0x190 && o <= 0x1e4 && (o - 0x190) % 12 == 0,
             isB = o >= 0x614 && o <= 0x668 && (o - 0x614) % 12 == 0;
-        if (isA || isB)
-        {
+        if (isA || isB) {
             unsigned first = m->samples++ < 480;
             if (!m->model)
                 return 0;
@@ -85,8 +76,7 @@ static uint32_t rd(void *ctx, uintptr_t a)
     enum first528_stage st = m->phase == 1 && m->probe->stage == P528_FIRST ? m->probe->first.stage
                              : m->phase == 2                                ? m->second->stage
                                                                             : F528_NONE;
-    if (a >= 0xf7000000UL && a < 0xfb000000UL)
-    {
+    if (a >= 0xf7000000UL && a < 0xfb000000UL) {
         unsigned ch = (a - 0xf7000000UL) / 0x1000000UL, o = (a - 0xf7000000UL) % 0x1000000UL;
         uintptr_t c = 0xf7010000UL + ch * 0x1000000UL, p = 0xfe0c0000UL + ch * 0x10000UL;
         if (o == 0x10c84)
@@ -99,8 +89,7 @@ static uint32_t rd(void *ctx, uintptr_t a)
             return st == F528_SWITCH ? !(get(m, c + 0x510) & 0x20) : 1;
         if (o == 0x10014)
             return 1;
-        if (o == 0x10094)
-        {
+        if (o == 0x10094) {
             unsigned mr = (get(m, c + 0x84) >> 8) & 255, rank = (get(m, c + 0x80) >> 4) & 3,
                      d = (get(m, p + 0xa2c) >> 6) & 31;
             if (mr == 12)
@@ -114,8 +103,7 @@ static uint32_t rd(void *ctx, uintptr_t a)
             return 0;
         }
     }
-    if (a >= 0xfe0c0000UL && a < 0xfe100000UL)
-    {
+    if (a >= 0xfe0c0000UL && a < 0xfe100000UL) {
         unsigned o = a & 65535;
         if (o == 0xb4)
             return 0x5dfc01ff;
@@ -130,8 +118,7 @@ static uint32_t rd(void *ctx, uintptr_t a)
         return 0x8000;
     return v;
 }
-static void wr(void *ctx, uintptr_t a, uint32_t v)
-{
+static void wr(void *ctx, uintptr_t a, uint32_t v) {
     struct mock *m = ctx;
     printf("%08" PRIxPTR " %08" PRIx32 "\n", a, v);
     m->nw++;
@@ -142,31 +129,27 @@ static void wr(void *ctx, uintptr_t a, uint32_t v)
 #endif
     set(m, a, v);
 }
-static void delay(void *ctx, unsigned us)
-{
+static void delay(void *ctx, unsigned us) {
     (void)ctx;
     (void)us;
 }
 #ifdef DDR528_TRACE_FULL
 /* Pure mock temporary-window I/O and handoff events. No physical backend. */
-static int memwrite(void *ctx, uint64_t a, uint32_t v)
-{
+static int memwrite(void *ctx, uint64_t a, uint32_t v) {
     struct mock *m = ctx;
     assert(a >> 33 < 4 && (a & 0x1ffffffffULL) < 64 && !(a & 3));
     m->memory[a >> 33][(a >> 2) & 15] = v;
     m->memops++;
     return 0;
 }
-static int memread(void *ctx, uint64_t a, uint32_t *v)
-{
+static int memread(void *ctx, uint64_t a, uint32_t *v) {
     struct mock *m = ctx;
     assert(a >> 33 < 4 && (a & 0x1ffffffffULL) < 64 && !(a & 3));
     *v = m->memory[a >> 33][(a >> 2) & 15];
     m->memops++;
     return 0;
 }
-static int publish(void *ctx, uintptr_t a, const uint8_t *p, size_t n)
-{
+static int publish(void *ctx, uintptr_t a, const uint8_t *p, size_t n) {
     struct mock *m = ctx;
     assert(p);
     unsigned j = m->publishes++;
@@ -177,11 +160,9 @@ static int publish(void *ctx, uintptr_t a, const uint8_t *p, size_t n)
         assert(a == 0x104000 && n == 320 && m->nw == 7640 + TRACE_EXTRA_WRITES);
     return 0;
 }
-int main(int argc, char **argv)
-{
+int main(int argc, char **argv) {
 #else
-int main(void)
-{
+int main(void) {
 #endif
     struct probe528_result p;
     struct first528_result s;
@@ -201,8 +182,7 @@ int main(void)
     if (rc)
         return 1;
     m.phase = 3;
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         struct cold_ca_result ca;
         struct cold_mode8_result m8;
         rc = cold_train528_ca_hold(&i, ch, 4, &ca);
@@ -238,8 +218,7 @@ int main(void)
     assert(m.memops == 256);
     m.phase = 4;
     m.model = argc > 1 && atoi(argv[1]) != 0;
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         struct post528_late_result late = {0};
         m.ch = ch;
         m.samples = 0;

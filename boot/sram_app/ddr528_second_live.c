@@ -36,42 +36,34 @@
         x;                                                                                         \
     })
 #define UART 0xfeb50000UL
-static uint32_t raw(uintptr_t a)
-{
+static uint32_t raw(uintptr_t a) {
     return *(volatile const uint32_t *)a;
 }
-static void tx(char c)
-{
+static void tx(char c) {
     for (unsigned j = 0; j < 1000000; j++)
-        if (raw(UART + 0x14) & 0x20)
-        {
+        if (raw(UART + 0x14) & 0x20) {
             *(volatile uint32_t *)UART = (unsigned char)c;
             return;
         }
 }
-static void puts1(const char *s)
-{
-    while (*s)
-    {
+static void puts1(const char *s) {
+    while (*s) {
         if (*s == '\n')
             tx('\r');
         tx(*s++);
     }
 }
-static void hex(uint64_t x)
-{
+static void hex(uint64_t x) {
     puts1("0x");
     for (int j = 60; j >= 0; j -= 4)
         tx("0123456789ABCDEF"[(x >> j) & 15]);
 }
-static void val(const char *s, uint64_t x)
-{
+static void val(const char *s, uint64_t x) {
     puts1(s);
     hex(x);
     puts1("\n");
 }
-static void flush(void)
-{
+static void flush(void) {
     for (unsigned j = 0; j < 1000000; j++)
         if (raw(UART + 0x14) & 0x40)
             return;
@@ -91,21 +83,17 @@ int post528_dsu_secure(const struct cold_io *, unsigned, int (*)(void));
 #include "../ddr_cold/ddr528_bitdiag.h"
 #endif
 extern int probe_store32(uintptr_t, uint32_t);
-static int pattern_addr(uintptr_t a)
-{
+static int pattern_addr(uintptr_t a) {
     return !(a & 3) && a >= DDR528_PATTERN_BASE && a < DDR528_PATTERN_BASE + DDR528_PATTERN_BYTES;
 }
-static int pattern_load(uintptr_t a, uint32_t *v)
-{
+static int pattern_load(uintptr_t a, uint32_t *v) {
     return pattern_addr(a) && probe32(a, v);
 }
-static int pattern_store(uintptr_t a, uint32_t v)
-{
+static int pattern_store(uintptr_t a, uint32_t v) {
     return pattern_addr(a) && probe_store32(a, v);
 }
 #ifdef DDR528_DSU_REPEAT_DIAG
-static void repeatdiag_report(const struct repeat528_result *r)
-{
+static void repeatdiag_report(const struct repeat528_result *r) {
     val("[REPEAT] mode ", r->mode);
     val("[REPEAT] pattern ", r->pattern);
     val("[REPEAT] address ", r->address);
@@ -115,8 +103,7 @@ static void repeatdiag_report(const struct repeat528_result *r)
     val("[REPEAT] groups ", r->groups);
     val("[REPEAT] stable wrong ", r->stable_bad);
     val("[REPEAT] variable ", r->variable);
-    if (r->bad)
-    {
+    if (r->bad) {
         val("[REPEAT] first bad ", r->first_bad);
         val("[REPEAT] 1->0 ", r->low);
         val("[REPEAT] 0->1 ", r->high);
@@ -126,8 +113,7 @@ static void repeatdiag_report(const struct repeat528_result *r)
         val("[REPEAT] abort ", r->abort);
     flush();
 }
-static int dsu_probe(void)
-{
+static int dsu_probe(void) {
     __asm__ volatile("dsb sy; isb" ::: "memory");
     if (!bus_reg(DDR528_PATTERN_BASE))
         return 0;
@@ -139,35 +125,30 @@ static int dsu_probe(void)
     return rc == 0;
 }
 #else
-static void bitdiag_report(const struct ddr528_bitstats *s)
-{
+static void bitdiag_report(const struct ddr528_bitstats *s) {
     val("[BITS] phase ", s->phase);
     val("[BITS] reads ", s->reads);
     val("[BITS] errors ", s->errors);
     val("[BITS] 1->0 ", s->low);
     val("[BITS] 0->1 ", s->high);
-    if (s->errors)
-    {
+    if (s->errors) {
         val("[BITS] first address ", s->first.address);
         val("[BITS] expected ", s->first.expected);
         val("[BITS] actual ", s->first.actual);
         for (unsigned i = 0; i < 32; i++)
-            if (s->bit[i])
-            {
+            if (s->bit[i]) {
                 val("[BITS] bit ", i);
                 val("[BITS] count ", s->bit[i]);
             }
         for (unsigned i = 0; i < 16; i++)
-            if (s->word[i])
-            {
+            if (s->word[i]) {
                 val("[BITS] word64 offset ", 4U * i);
                 val("[BITS] word errors ", s->word[i]);
             }
     }
     flush();
 }
-static int dsu_probe(void)
-{
+static int dsu_probe(void) {
     struct ddr528_pattern_result r;
     __asm__ volatile("dsb sy; isb" ::: "memory");
     if (!bus_reg(DDR528_PATTERN_BASE))
@@ -185,8 +166,7 @@ static int dsu_probe(void)
 }
 #endif
 #else
-static int dsu_probe(void)
-{
+static int dsu_probe(void) {
     __asm__ volatile("dsb sy; isb" ::: "memory");
     return bus_reg(0x02000000UL);
 }
@@ -199,22 +179,19 @@ int post528_late(const struct cold_io *, unsigned);
 int post528_grf(const struct cold_io *, unsigned);
 #endif
 #endif
-static __attribute__((noreturn)) void stop(const char *s)
-{
+static __attribute__((noreturn)) void stop(const char *s) {
     puts1(s);
     flush();
     for (;;)
         __asm__ volatile("wfe");
 }
-void ddr528_live_fatal(uint64_t e, uint64_t l, uint64_t f)
-{
+void ddr528_live_fatal(uint64_t e, uint64_t l, uint64_t f) {
     val("[DDR528] ESR ", e);
     val("ELR ", l);
     val("FAR ", f);
     stop("[DDR528] FATAL; cold reset required\n");
 }
-struct ctx
-{
+struct ctx {
     struct probe528_result state;
     struct first528_result second;
     uintptr_t last;
@@ -225,8 +202,7 @@ struct ctx
 };
 /* Restrict IO to the controller, timing-bank, PHY, reset and GRF regions
  * used by the first-pass code; this is not a silicon access guarantee. */
-static int allowed(const struct ctx *c, uintptr_t a)
-{
+static int allowed(const struct ctx *c, uintptr_t a) {
     if (a & 3)
         return 0;
 #if defined(DDR528_BUS_DIAG) && defined(DDR528_DSU_SECURE_DIAG)
@@ -251,8 +227,7 @@ static int allowed(const struct ctx *c, uintptr_t a)
     if (c->post_stage == 8 && a >= 0xfd7c0850UL && a <= 0xfd7c0864UL)
         return 1;
 #endif
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         uintptr_t b = 0xf7000000UL + ch * 0x1000000UL, p = 0xfe0c0000UL + ch * 0x10000UL,
                   pc = 0xfd800000UL + ch * 0x4000UL;
 #if defined(DDR528_BUS_DIAG) && defined(DDR528_LATE_DIAG)
@@ -282,13 +257,11 @@ static int allowed(const struct ctx *c, uintptr_t a)
     return 0;
 }
 /* Always print stage changes. Optional full MMIO trace for localization. */
-static void hex32(uint32_t x)
-{
+static void hex32(uint32_t x) {
     for (int j = 28; j >= 0; j -= 4)
         tx("0123456789ABCDEF"[(x >> j) & 15]);
 }
-static void trace_stage(const struct ctx *c)
-{
+static void trace_stage(const struct ctx *c) {
     static unsigned old = ~0U, oldch = ~0U;
     unsigned stage = c->post_stage                  ? (0x300U + c->post_stage)
                      : c->second_active             ? (0x200U + (unsigned)c->second.stage)
@@ -298,8 +271,7 @@ static void trace_stage(const struct ctx *c)
                   : c->second_active             ? c->second.ch
                   : c->state.stage == P528_FIRST ? c->state.first.ch
                                                  : c->state.ch;
-    if (stage != old || ch != oldch)
-    {
+    if (stage != old || ch != oldch) {
         puts1("S ");
         hex32(stage);
         puts1(" CH ");
@@ -310,19 +282,16 @@ static void trace_stage(const struct ctx *c)
         flush();
     }
 }
-static uint32_t rd(void *v, uintptr_t a)
-{
+static uint32_t rd(void *v, uintptr_t a) {
     struct ctx *c = v;
-    if (!allowed(c, a))
-    {
+    if (!allowed(c, a)) {
         val("[DDR528] invalid read ", a);
         stop("STOP\n");
     }
     trace_stage(c);
 #ifdef DDR528_COMPACT_TRACE
     unsigned same = c->have && c->last == a;
-    if (!same)
-    {
+    if (!same) {
         puts1("R ");
         hex32((uint32_t)a);
         puts1("\n");
@@ -331,8 +300,7 @@ static uint32_t rd(void *v, uintptr_t a)
 #endif
     uint32_t x = raw(a);
 #ifdef DDR528_COMPACT_TRACE
-    if (!same || x != c->previous)
-    {
+    if (!same || x != c->previous) {
         puts1("= ");
         hex32(x);
         puts1("\n");
@@ -344,14 +312,12 @@ static uint32_t rd(void *v, uintptr_t a)
     c->reads++;
     return x;
 }
-static void wr(void *v, uintptr_t a, uint32_t x)
-{
+static void wr(void *v, uintptr_t a, uint32_t x) {
     struct ctx *c = v;
     if (!c->write_enabled || !allowed(c, a))
         stop("[DDR528] WRITE BLOCKED\n");
 #ifdef DDR528_PHY_POST_COMPARE
-    if (c->post_stage == 10)
-    {
+    if (c->post_stage == 10) {
         uintptr_t p = 0xfe0c0000UL + c->post_ch * 0x10000UL;
 #ifdef DDR528_PHY_POST_PULSE_ONLY
         if (c->post_ch >= 4 || (a != p + 4 && a != p + 0x10 && a != p + 0x50))
@@ -363,8 +329,7 @@ static void wr(void *v, uintptr_t a, uint32_t x)
     }
 #endif
 #ifdef DDR528_DSU_GRF_COMPARE
-    if (c->post_stage == 7)
-    {
+    if (c->post_stage == 7) {
         unsigned ok = 0;
         for (unsigned ch = 0; ch < 4; ch++)
             if (a == (ch < 2 ? 0xfd59c000UL : 0xfd59d000UL) + 0x30 * (ch & 1) + 0x18)
@@ -398,8 +363,7 @@ static void wr(void *v, uintptr_t a, uint32_t x)
     c->writes++;
 }
 #ifdef DDR528_COLD_SIGNATURE
-static void stats(const struct ctx *c)
-{
+static void stats(const struct ctx *c) {
     val("MMIO reads ", c->reads);
     val("MMIO writes ", c->writes);
     val("last MMIO address ", c->last);
@@ -407,8 +371,7 @@ static void stats(const struct ctx *c)
     val("last write value ", c->last_write);
 }
 #endif
-static void delay(void *v, unsigned us)
-{
+static void delay(void *v, unsigned us) {
     (void)v;
     uint64_t t = SYS(CNTPCT_EL0);
     for (unsigned j = 0; j < 1000000; j++)
@@ -419,8 +382,7 @@ static void delay(void *v, unsigned us)
 #ifdef DDR528_COLD_SIGNATURE
 #include DDR528_COLD_SIGNATURE
 /* Header must define static const struct cold528_snapshot expected_cold. */
-static int matches(const struct cold528_snapshot *s)
-{
+static int matches(const struct cold528_snapshot *s) {
     if (s->mode != expected_cold.mode || s->sel != expected_cold.sel)
         return 0;
     for (unsigned i = 0; i < 4; i++)
@@ -435,12 +397,10 @@ int cold_mrr_fragment(const struct cold_io *, unsigned, unsigned, unsigned, unsi
 /* Fixed-board diagnostic, not a reimplementation of the combined 41b8
  * mask 0x18 call. Use already exercised CA and mode8 helpers separately,
  * validate MRs after CA and again after mode8; stop before system mapping. */
-static int check_mrs(const struct cold_io *io, unsigned ch)
-{
+static int check_mrs(const struct cold_io *io, unsigned ch) {
     static const unsigned mr[] = {5, 8, 12, 14};
     static const uint8_t want[] = {1, 0x12, 0x5c, 0x5c};
-    for (unsigned j = 0; j < 4; j++)
-    {
+    for (unsigned j = 0; j < 4; j++) {
         uint8_t v = 0;
         int rc = cold_mrr_fragment(io, ch, 1, mr[j], 1000, &v);
         val("MR ", mr[j]);
@@ -457,8 +417,7 @@ static int check_mrs(const struct cold_io *io, unsigned ch)
 /* v1.18 aa14..aa3c and aa78..aab0, fixed 528 MHz LPDDR4X.
  * 3af4 exits at 3d64 when frequency <=1599 and x4=x5=0.
  * 6da4 is not reproduced. Only this measured-state experiment. */
-static int phy_post_compare(const struct cold_io *io, unsigned ch)
-{
+static int phy_post_compare(const struct cold_io *io, unsigned ch) {
     uintptr_t p = 0xfe0c0000UL + ch * 0x10000UL;
     uint32_t a = io->read(io->ctx, p + 4), b = io->read(io->ctx, p + 0x10);
     uint32_t ready = io->read(io->ctx, p + 0xb4), old = io->read(io->ctx, p + 0xafc);
@@ -500,11 +459,9 @@ static int phy_post_compare(const struct cold_io *io, unsigned ch)
 #endif
 }
 #endif
-static void post_second(const struct cold_io *io, struct ctx *c)
-{
+static void post_second(const struct cold_io *io, struct ctx *c) {
     unsigned mask = 0;
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         struct cold_ca_result ca = {0};
         struct cold_mode8_result m8 = {0};
         int rc;
@@ -518,8 +475,7 @@ static void post_second(const struct cold_io *io, struct ctx *c)
 #else
         rc = cold_train528_ca(io, ch, 1000, &ca);
 #endif
-        if (!rc)
-        {
+        if (!rc) {
             val("[POST] CA passing ", ca.passing);
             val("[POST] CA selected ", ca.selected);
             val("[POST] CA DFI ", ca.dfi);
@@ -528,8 +484,7 @@ static void post_second(const struct cold_io *io, struct ctx *c)
             rc = check_mrs(io, ch);
 #endif
         }
-        if (!rc)
-        {
+        if (!rc) {
             c->post_stage = 3;
 #ifdef DDR528_COMBINED18_DIAG
             rc = cold_train528_mode8_held(io, ch, 1000, &m8);
@@ -537,12 +492,10 @@ static void post_second(const struct cold_io *io, struct ctx *c)
             rc = cold_train528_mode8(io, ch, 1000, &m8);
 #endif
         }
-        if (!rc)
-        {
+        if (!rc) {
             val("[POST] mode8 period ", m8.period);
 #ifdef DDR528_DSU_REPEAT_DIAG
-            for (unsigned j = 0; j < 10; j++)
-            {
+            for (unsigned j = 0; j < 10; j++) {
                 val("[POST] mode8 sample ", j);
                 val("[POST] mode8 raw ", m8.raw[j]);
                 val("[POST] mode8 fine ", m8.fine[j]);
@@ -553,8 +506,7 @@ static void post_second(const struct cold_io *io, struct ctx *c)
             c->post_stage = 4;
             rc = check_mrs(io, ch);
         }
-        if (rc)
-        {
+        if (rc) {
             val("[POST] rc ", (uint32_t)rc);
             val("[POST] stage ", c->post_stage);
             val("[POST] channel ", ch);
@@ -587,8 +539,7 @@ static void post_second(const struct cold_io *io, struct ctx *c)
     rc = map528_publish(io, &c->state, &c->second, mask, &r);
     val("[MAP] rc ", (uint32_t)rc);
     val("[MAP] step ", r.step);
-    if (rc)
-    {
+    if (rc) {
         val("address ", r.addr);
         val("expected ", r.expected);
         val("actual ", r.actual);
@@ -614,8 +565,7 @@ static void post_second(const struct cold_io *io, struct ctx *c)
     val("[GRF] compare rc ", (uint32_t)rc);
     if (rc)
         stop("[GRF] COMPARE FAIL; cold reset required\n");
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         val("[GRF] compare channel ", ch);
         val("[GRF] compare latency ",
             rd(c, (ch < 2 ? 0xfd59c000UL : 0xfd59d000UL) + 0x30 * (ch & 1) + 0x18) & 0xffffU);
@@ -699,8 +649,7 @@ static void post_second(const struct cold_io *io, struct ctx *c)
     c->dram_enabled = 0;
     val("[RAM] rc ", (uint32_t)rc);
     val("[RAM] step ", r.step);
-    if (rc)
-    {
+    if (rc) {
         val("address ", r.addr);
         val("expected ", r.expected);
         val("actual ", r.actual);
@@ -718,15 +667,13 @@ static void post_second(const struct cold_io *io, struct ctx *c)
  * MRR issues controller commands, never MRW or DRAM address accesses.
  * Stop at the first timeout; never resume initialization. */
 int cold_mrr_fragment(const struct cold_io *, unsigned, unsigned, unsigned, unsigned, uint8_t *);
-static void mr14_diag(const struct cold_io *io, const struct probe528_result *r)
-{
+static void mr14_diag(const struct cold_io *io, const struct probe528_result *r) {
     static const unsigned mrs[] = {14, 12, 5, 8, 14, 12, 14};
     puts1("[DDR528] MR14 DIAG; CH0 rank selector 1; no MRW\n");
     val("CA passing ", r->channel[0].ca.passing);
     val("CA selected ", r->channel[0].ca.selected);
     val("CA DFI ", r->channel[0].ca.dfi);
-    for (unsigned j = 0; j < sizeof(mrs) / sizeof(mrs[0]); j++)
-    {
+    for (unsigned j = 0; j < sizeof(mrs) / sizeof(mrs[0]); j++) {
         uint8_t v = 0;
         val("MR index ", mrs[j]);
         int rc = cold_mrr_fragment(io, 0, 1, mrs[j], 1000, &v);
@@ -738,8 +685,7 @@ static void mr14_diag(const struct cold_io *io, const struct probe528_result *r)
     stop("[DDR528] MR14 DIAG complete; original rejection retained; cold reset required\n");
 }
 #endif
-void ddr528_live_main(void)
-{
+void ddr528_live_main(void) {
     puts1("[DDR528 SECOND LIVE] standalone SRAM; USB must be halted by Monitor run\n");
 #ifdef DDR528_COMPACT_TRACE
     puts1("[DDR528] compact trace v1; W then OK\n");
@@ -753,8 +699,7 @@ void ddr528_live_main(void)
     struct ctx c = {0};
     struct cold_io io = {&c, rd, wr, delay};
     struct cold528_snapshot snap;
-    if (cold528_snapshot(&io, &snap))
-    {
+    if (cold528_snapshot(&io, &snap)) {
         val("[DDR528] faults ", snap.faults);
         stop("[DDR528] REFUSE; cold reset required\n");
     }
@@ -776,8 +721,7 @@ void ddr528_live_main(void)
     if (rc == -5 && c.state.stage == P528_MR14_CHECK && c.state.ch == 0)
         mr14_diag(&io, &c.state);
 #endif
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         if (!(c.state.candidate_mask & (1U << ch)))
             continue;
         struct probe528_channel *r = &c.state.channel[ch];
@@ -788,14 +732,12 @@ void ddr528_live_main(void)
         val("mode8 period ", r->mode8.period);
         val("MR8 rank0 ", r->mr.mr8_rank0);
         val("rank comparisons ", r->compared);
-        for (unsigned j = 0; j < 12; j++)
-        {
+        for (unsigned j = 0; j < 12; j++) {
             val("geometry index ", j);
             val("geometry value ", r->geometry.g[j]);
         }
     }
-    if (rc)
-    {
+    if (rc) {
         stats(&c);
         stop("[DDR528] PROBE FAIL; cold reset required\n");
     }
@@ -807,16 +749,14 @@ void ddr528_live_main(void)
     val("[DDR528] second rc ", (uint32_t)rc);
     val("second stage ", c.second.stage);
     val("second channel ", c.second.ch);
-    if (rc)
-    {
+    if (rc) {
         stats(&c);
         stop("[DDR528] SECOND FAIL; cold reset required\n");
     }
     /* Read back only the controller/PHY registers already used in both
      * passes. No global system-map writes or accesses to DRAM addresses. */
     unsigned bad = 0;
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         uintptr_t b = 0xf7000000UL + ch * 0x1000000UL, p = 0xfe0c0000UL + ch * 0x10000UL;
         val("second CH ", ch);
         uint32_t mstr = rd(&c, b + 0x10000), stat = rd(&c, b + 0x10014);
@@ -834,8 +774,7 @@ void ddr528_live_main(void)
             bad |= 1U << ch;
     }
     val("second readback faults ", bad);
-    if (bad)
-    {
+    if (bad) {
         stats(&c);
         stop("[DDR528] SECOND READBACK MISMATCH; cold reset required\n");
     }

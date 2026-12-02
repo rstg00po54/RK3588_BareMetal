@@ -5,23 +5,18 @@
 #include <stddef.h>
 #define P(o) p[(o) / 4]
 #define T(o) t[(o) / 4]
-static uint32_t max(uint32_t a, uint32_t b)
-{
+static uint32_t max(uint32_t a, uint32_t b) {
     return a > b ? a : b;
 }
-static uint32_t min(uint32_t a, uint32_t b)
-{
+static uint32_t min(uint32_t a, uint32_t b) {
     return a < b ? a : b;
 }
 /* Original AArch64 uses W-register arithmetic (wrap before divide). */
-static uint32_t cyc(uint32_t f, uint32_t ns)
-{
+static uint32_t cyc(uint32_t f, uint32_t ns) {
     return (f * ns + 999u) / 1000u;
 }
-static uint32_t enc(uint32_t x)
-{
-    switch (x)
-    {
+static uint32_t enc(uint32_t x) {
+    switch (x) {
         case 0:
             return 0;
         case 240:
@@ -39,20 +34,16 @@ static uint32_t enc(uint32_t x)
     }
 }
 static uint32_t override;
-void timing_set_override(uint32_t x)
-{
+void timing_set_override(uint32_t x) {
     override = x;
 }
-int timing_lp4(const uint32_t *p, uint32_t *t, uint32_t type, uint32_t g)
-{
+int timing_lp4(const uint32_t *p, uint32_t *t, uint32_t type, uint32_t g) {
     if (!p || !t || P(0x30) > 4)
         return -1; /* host guard, not in vendor */
     uint32_t f = P(0x2c), x = P(0x10) == 8, wide = P(0x34) == 32, flag = P(0x44) != 0, cap = 0;
-    for (uint32_t i = 0; i < P(0x30); i++)
-    {
+    for (uint32_t i = 0; i < P(0x30); i++) {
         uint32_t j = 1 + 5 * i;
-        if (p[j])
-        {
+        if (p[j]) {
             cap = max(cap, p[j + 1]);
             if (p[j] > 1)
                 cap = max(cap, p[j + 2]);
@@ -63,34 +54,27 @@ int timing_lp4(const uint32_t *p, uint32_t *t, uint32_t type, uint32_t g)
     T(0) = f;
     T(0x1f0) = P(0x34);
     /* d0c4..d414: frequency and override bucket. */
-    if (f <= 266 && g <= 4)
-    {
+    if (f <= 266 && g <= 4) {
         T(0x1e8) = 6;
         T(0x1f4) = 6;
         T(0x1ec) = 4;
         T(0x38) = 8;
         T(0x134) = 4 | wide;
-    }
-    else if (f <= 533 && g <= 6)
-    {
+    } else if (f <= 533 && g <= 6) {
         T(0x138) = 9;
         T(0x1e8) = flag ? 12 : 10;
         T(0x1ec) = 6;
         T(0x1f4) = 2 * (x + 5);
         T(0x38) = 8;
         T(0x134) = 20 | wide;
-    }
-    else if (f <= 800 && g <= 8)
-    {
+    } else if (f <= 800 && g <= 8) {
         T(0x138) = 18;
         T(0x1e8) = 2 * (x + 7 + flag);
         T(0x1f4) = 16;
         T(0x1ec) = 8;
         T(0x38) = 8;
         T(0x134) = 36 | wide;
-    }
-    else if (f <= 1066 && g <= 10)
-    {
+    } else if (f <= 1066 && g <= 10) {
         T(0x138) = 27;
         T(0x1e8) = 2 * (x + 10 + flag);
         T(0x1ec) = 10;
@@ -99,9 +83,7 @@ int timing_lp4(const uint32_t *p, uint32_t *t, uint32_t type, uint32_t g)
         T(0xac) = 20;
         T(0x1f4) = 2 * (x + 10);
         T(0x134) = 52 | wide;
-    }
-    else if (f <= 1333 && g <= 12)
-    {
+    } else if (f <= 1333 && g <= 12) {
         T(0x138) = 36;
         T(0x1e8) = 2 * (x + (flag ? 14 : 12));
         T(0x1ec) = 12;
@@ -110,9 +92,7 @@ int timing_lp4(const uint32_t *p, uint32_t *t, uint32_t type, uint32_t g)
         T(0xac) = 22;
         T(0x1f4) = 4 * (x + 6);
         T(0x134) = 68 | wide;
-    }
-    else if (f <= 1600 && g <= 14)
-    {
+    } else if (f <= 1600 && g <= 14) {
         T(0x138) = 45;
         T(0x1e8) = 4 * (x + 7 + flag);
         T(0x1ec) = 14;
@@ -121,9 +101,7 @@ int timing_lp4(const uint32_t *p, uint32_t *t, uint32_t type, uint32_t g)
         T(0xac) = 24;
         T(0x1f4) = 2 * (x + 15);
         T(0x134) = 84 | wide;
-    }
-    else if (f <= 1866 && g <= 16)
-    {
+    } else if (f <= 1866 && g <= 16) {
         T(0x138) = 54;
         T(0x1e8) = 4 * (x + 8 + flag);
         T(0x1ec) = 16;
@@ -132,9 +110,7 @@ int timing_lp4(const uint32_t *p, uint32_t *t, uint32_t type, uint32_t g)
         T(0xac) = 26;
         T(0x1f4) = 4 * x + 34;
         T(0x134) = 100 | wide;
-    }
-    else
-    {
+    } else {
         T(0x138) = 63;
         T(0x1e8) = 4 * (x + 9 + flag);
         T(0x1ec) = 18;
@@ -170,29 +146,22 @@ int timing_lp4(const uint32_t *p, uint32_t *t, uint32_t type, uint32_t g)
     T(0x5c) = cyc(f, 40);
     T(0x54) = min(cyc(f, 70200), 9 * T(0x20));
     uint32_t z;
-    if (cap > 0x40000000u)
-    {
+    if (cap > 0x40000000u) {
         T(0x170) = cyc(f, 90);
         T(0x64) = cyc(f, 190);
         T(0x60) = cyc(f, 380);
         z = 387;
-    }
-    else if (cap > 0x20000000u)
-    {
+    } else if (cap > 0x20000000u) {
         T(0x170) = cyc(f, 90);
         T(0x64) = cyc(f, 140);
         T(0x60) = cyc(f, 280);
         z = 287;
-    }
-    else if (cap > 0x10000000u)
-    {
+    } else if (cap > 0x10000000u) {
         T(0x170) = cyc(f, 90);
         T(0x64) = cyc(f, 900);
         T(0x60) = cyc(f, 180);
         z = 187;
-    }
-    else
-    {
+    } else {
         T(0x170) = T(0x64) = cyc(f, 60);
         T(0x60) = cyc(f, 130);
         z = 137;
@@ -227,8 +196,7 @@ int timing_lp4(const uint32_t *p, uint32_t *t, uint32_t type, uint32_t g)
     T(0x1b8) = T(0x1bc) = max(4, k);
     return 0;
 }
-int timing_dispatch(const uint32_t *p, uint32_t *t)
-{
+int timing_dispatch(const uint32_t *p, uint32_t *t) {
     if (!p || !t)
         return -1;
     uint32_t type = P(0x28);

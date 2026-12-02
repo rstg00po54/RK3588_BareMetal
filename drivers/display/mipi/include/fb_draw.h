@@ -3,8 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 /* ARGB8888 surface, stride in bytes, caller-owned storage. */
-struct fb_surface
-{
+struct fb_surface {
     uint32_t *pixels;
     uint32_t width, height, stride;
     size_t bytes;

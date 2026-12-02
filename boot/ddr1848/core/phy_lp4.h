@@ -2,8 +2,7 @@
 #define PHY_LP4_H
 #include <stdint.h>
 /* Offline interface: register offsets, no physical backend supplied. */
-struct phy_io
-{
+struct phy_io {
     void *ctx;
     uint32_t (*read_phy)(void *, uint32_t);
     void (*write_phy)(void *, uint32_t, uint32_t);

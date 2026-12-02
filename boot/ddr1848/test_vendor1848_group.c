@@ -2,19 +2,16 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-struct mock
-{
+struct mock {
     uint32_t phy[1024];
     unsigned n, w, pulses, candidates, fail, mode;
 };
-static uint32_t rd(void *x, unsigned sp, uint32_t o)
-{
+static uint32_t rd(void *x, unsigned sp, uint32_t o) {
     struct mock *m = x;
     assert(sp == 1 && o < 4096 && !(o & 3));
     m->n++;
     if ((o >= 0x190 && o <= 0x1e4 && (o - 0x190) % 12 == 0) ||
-        (o >= 0x614 && o <= 0x668 && (o - 0x614) % 12 == 0))
-    {
+        (o >= 0x614 && o <= 0x668 && (o - 0x614) % 12 == 0)) {
         unsigned coarse = (m->phy[0xb48 / 4] >> 15) & 7, fine = (m->phy[0xb48 / 4] >> 11) & 7;
         if (o >= 0x614)
             return 100u | (100u << 16);
@@ -27,16 +24,14 @@ static uint32_t rd(void *x, unsigned sp, uint32_t o)
     }
     return m->phy[o / 4];
 }
-static void wr(void *x, unsigned sp, uint32_t o, uint32_t v)
-{
+static void wr(void *x, unsigned sp, uint32_t o, uint32_t v) {
     struct mock *m = x;
     assert(sp == 1 && o < 4096 && !(o & 3));
     m->n++;
     m->w++;
     m->phy[o / 4] = v;
 }
-static void delay(void *x, uint32_t us)
-{
+static void delay(void *x, uint32_t us) {
     struct mock *m = x;
     assert(us == 1);
     m->pulses++;
@@ -45,8 +40,7 @@ static void delay(void *x, uint32_t us)
  * The actual recovered dispatcher is tested separately by V36. */
 int training_high_dispatch_ex(const struct cold_io *io, unsigned f, unsigned rank, unsigned mode,
                               unsigned bank, unsigned op, unsigned polls, unsigned scan,
-                              uint32_t stored)
-{
+                              uint32_t stored) {
     struct mock *m = io->ctx;
     assert(f == 1848 && rank == 0 && mode == 0 && bank == 0 && op == 16 && polls == 8 && !scan &&
            !stored);
@@ -56,10 +50,8 @@ int training_high_dispatch_ex(const struct cold_io *io, unsigned f, unsigned ran
     assert(m->phy[0xb48 / 4] == m->phy[0xb4c / 4]);
     return m->fail == j + 1 ? -2 : 0;
 }
-int main(void)
-{
-    for (unsigned mode = 0; mode < 5; mode++)
-    {
+int main(void) {
+    for (unsigned mode = 0; mode < 5; mode++) {
         struct mock m = {.mode = mode, .fail = mode == 3 ? 6 : 0};
         m.phy[0xb8 / 4] = mode == 4 ? 528 : 1848;
         for (unsigned o = 0xb00; o <= 0xb4c; o += 4)
@@ -67,32 +59,27 @@ int main(void)
         struct cold_io io = {&m, rd, wr, delay};
         struct vendor1848_group_result r;
         int rc = vendor1848_group_scan(&io, 8, &r);
-        if (mode == 4)
-        {
+        if (mode == 4) {
             assert(rc == -1 && !r.stage && !m.w);
             continue;
         }
         for (unsigned o = 0xb00; o < 0xb48; o += 4)
             assert(m.phy[o / 4] == ((0xa5a5ffffu & 0xfffc45ffu) | 0x200u));
-        if (mode == 3)
-        {
+        if (mode == 3) {
             assert(rc == -2 && r.stage == 2 && r.candidates == 5 && m.candidates == 6 &&
                    m.pulses == 6 && m.w == 42);
             continue;
         }
         assert(!rc && r.stage == 4 && r.candidates == 15 && m.pulses == 16 && m.w == 82);
-        if (mode == 0)
-        {
+        if (mode == 0) {
             assert(r.score[0] == 241 && r.score[1] == 320 && r.coarse[0] == 5 && r.fine[0] == 0 &&
                    r.fine[1] == 3 && r.coarse[1] == 0);
         }
-        if (mode == 1)
-        {
+        if (mode == 1) {
             assert(r.score[0] == 1 && r.score[1] == 0 && !r.fine[0] && !r.coarse[0] && !r.fine[1] &&
                    !r.coarse[1]);
         }
-        if (mode == 2)
-        {
+        if (mode == 2) {
             assert(r.score[0] == 65529 && r.score[1] == 0 && !r.fine[0] && !r.coarse[0]);
         }
         for (unsigned g = 0; g < 2; g++)

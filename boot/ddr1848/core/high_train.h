@@ -1,8 +1,7 @@
 #ifndef HIGH_TRAIN_H
 #define HIGH_TRAIN_H
 #include <stdint.h>
-typedef struct
-{
+typedef struct {
     uint32_t (*read)(void *, uint32_t);
     void (*write)(void *, uint32_t, uint32_t);
     void *ctx;

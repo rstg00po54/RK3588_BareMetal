@@ -2,8 +2,7 @@
 /* RK3588 PLL and display GRF fields based on Rockchip U-Boot next-dev. */
 #include "display_pll_grf.h"
 #define MODE 0xfd7c0280u
-static int read_pll(const struct display_cru_io *io, uintptr_t base, unsigned shift, uint32_t *hz)
-{
+static int read_pll(const struct display_cru_io *io, uintptr_t base, unsigned shift, uint32_t *hz) {
     uint32_t mode, a, b, c, lock, end;
     *hz = 0;
     if (io->read(io->ctx, MODE, &mode))
@@ -31,8 +30,7 @@ static int read_pll(const struct display_cru_io *io, uintptr_t base, unsigned sh
     *hz = (uint32_t)(n / d);
     return 0;
 }
-int display_pll_read(const struct display_cru_io *io, struct display_pll_rates *out)
-{
+int display_pll_read(const struct display_cru_io *io, struct display_pll_rates *out) {
     if (!io || !io->authorized || !io->read || !out)
         return -1;
     struct display_pll_rates r = {0};
@@ -42,8 +40,7 @@ int display_pll_read(const struct display_cru_io *io, struct display_pll_rates *
     *out = r;
     return 0;
 }
-static int grf(const struct display_cru_io *io, uintptr_t addr, uint32_t mask, uint32_t value)
-{
+static int grf(const struct display_cru_io *io, uintptr_t addr, uint32_t mask, uint32_t value) {
     uint32_t v;
     if (!io || !io->authorized || !io->read || !io->write)
         return -1;
@@ -51,14 +48,12 @@ static int grf(const struct display_cru_io *io, uintptr_t addr, uint32_t mask, u
         return -2;
     return (v & mask) == value ? 0 : -3;
 }
-int display_grf_dphy(const struct display_cru_io *io, unsigned port)
-{
+int display_grf_dphy(const struct display_cru_io *io, unsigned port) {
     if (port > 1)
         return -1;
     return grf(io, port ? 0xfd5ec000u : 0xfd5e8000u, 1, 0);
 }
-int display_grf_rgb888(const struct display_cru_io *io, unsigned port)
-{
+int display_grf_rgb888(const struct display_cru_io *io, unsigned port) {
     if (port > 1)
         return -1;
     return grf(io, 0xfd5a4000u + 4 * port, 0xff, 0x50);

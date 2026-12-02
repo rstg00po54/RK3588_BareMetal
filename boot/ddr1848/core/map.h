@@ -1,14 +1,12 @@
 #ifndef DDR_MAP_H
 #define DDR_MAP_H
 #include <stdint.h>
-typedef struct
-{
+typedef struct {
     uint32_t (*read)(void *, uint64_t);
     void (*write)(void *, uint64_t, uint32_t);
     void *ctx;
 } map_io;
-typedef struct
-{
+typedef struct {
     uint32_t g[4][27];
     uint32_t active[4], type, selector, table[7];
     uint64_t grf0, grf1, grf2;

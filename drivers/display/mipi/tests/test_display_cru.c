@@ -1,14 +1,12 @@
 #include <assert.h>
 #include "display_cru.h"
-struct fake
-{
+struct fake {
     uintptr_t addr[32];
     uint32_t val[32];
     unsigned n, writes;
     int reject;
 };
-static unsigned slot(struct fake *f, uintptr_t a)
-{
+static unsigned slot(struct fake *f, uintptr_t a) {
     for (unsigned i = 0; i < f->n; i++)
         if (f->addr[i] == a)
             return i;
@@ -16,14 +14,12 @@ static unsigned slot(struct fake *f, uintptr_t a)
     f->addr[f->n] = a;
     return f->n++;
 }
-static int rd(void *p, uintptr_t a, uint32_t *v)
-{
+static int rd(void *p, uintptr_t a, uint32_t *v) {
     struct fake *f = p;
     *v = f->val[slot(f, a)];
     return 0;
 }
-static int wr(void *p, uintptr_t a, uint32_t v)
-{
+static int wr(void *p, uintptr_t a, uint32_t v) {
     struct fake *f = p;
     unsigned i = slot(f, a);
     uint32_t m = v >> 16;
@@ -33,8 +29,7 @@ static int wr(void *p, uintptr_t a, uint32_t v)
         f->val[i] = (f->val[i] & ~m) | (v & m);
     return 0;
 }
-int main(void)
-{
+int main(void) {
     const struct display_pll_rates r = {1200000000, 1000000000, 640000000, 0, 800000000};
     struct display_cru_plan p;
     assert(display_cru_make_plan(0, &r, 32000000, 80000000, &p) == 0);

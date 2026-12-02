@@ -3,20 +3,13 @@
 #define DISPLAY_PIPELINE_H
 #include "dsi2_host.h"
 #include "esmart0.h"
-enum display_video_mode
-{
-    DISPLAY_SYNC_PULSE = 0,
-    DISPLAY_SYNC_EVENT = 1,
-    DISPLAY_BURST = 2
-};
-enum display_blank_flags
-{
+enum display_video_mode { DISPLAY_SYNC_PULSE = 0, DISPLAY_SYNC_EVENT = 1, DISPLAY_BURST = 2 };
+enum display_blank_flags {
     DISPLAY_HSA_HS = 1u << 4,
     DISPLAY_HBP_HS = 1u << 5,
     DISPLAY_HFP_HS = 1u << 6
 };
-struct display_board
-{
+struct display_board {
     void *ctx;
     struct dsi2_io host_io;
     int (*prepare)(void *, unsigned port, uint32_t dclk_hz, uint32_t sys_hz);
@@ -29,8 +22,7 @@ struct display_board
     /* Must confirm all DMA stopped before returning success. */
     int (*quiesce)(void *);
 };
-struct display_config
-{
+struct display_config {
     unsigned port;
     struct display_mode mode;
     struct dsi2_uboot_config link;
@@ -42,8 +34,7 @@ struct display_config
     unsigned video_mode, blank_flags;
     int noncontinuous;
 };
-struct display_pipeline
-{
+struct display_pipeline {
     const struct display_board *board;
     struct dsi2_host host;
     unsigned port, phase;

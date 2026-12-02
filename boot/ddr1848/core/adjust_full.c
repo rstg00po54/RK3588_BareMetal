@@ -7,8 +7,7 @@
 #define PULSE() io->pulse(ctx)
 int adjust_3af4(const adjust_full_io *io, unsigned type, unsigned freq, unsigned n, uint32_t t44,
                 uint32_t t1ec, uint16_t *out0, uint16_t *out1, unsigned polls,
-                uint32_t *reject_mask)
-{
+                uint32_t *reject_mask) {
     if (reject_mask)
         *reject_mask = 0;
     if (!io || !io->phy.read || !io->phy.write || !io->enter || !io->leave || !io->delay ||
@@ -22,36 +21,30 @@ int adjust_3af4(const adjust_full_io *io, unsigned type, unsigned freq, unsigned
     if (bit)
         RM(4, ~0x400000u, 0);
     RM(0xb0, ~0u, 0x800000);
-    if (type == 9)
-    {
+    if (type == 9) {
         RM(0xa24, 0xffffff87u, 0);
         RM(0x684, ~0u, 0x10);
-    }
-    else
-    {
+    } else {
         RM(0xaec, ~0u, 0x8d000);
         RM(0x6a4, 0xffe0ffffu, t44 << 16);
         RM(0x6a4, 0x7fffffffu, 0);
         RM(0x688, 0xff03ffffu, t1ec << 18);
         RM(0x684, ~0x80u, 0);
     }
-    for (unsigned p = 0; p < 2; p++)
-    {
+    for (unsigned p = 0; p < 2; p++) {
         uint16_t *out = p ? out1 : out0;
         if ((out0 || out1) && !out)
             continue;
         uint32_t d[2] = {0, 0};
         unsigned ok = 1;
-        for (unsigned r = 0; r < n; r++)
-        {
+        for (unsigned r = 0; r < n; r++) {
             RM(0x688, 0xfcffffffu, 0x1000000u << r);
             if (type == 9)
                 RM(0xa24, ~0u, 1);
             uint32_t start = p ? 4 : 2;
             RM(0x684, ~0u, start);
             unsigned remaining = polls;
-            do
-            {
+            do {
                 if (!remaining--)
                     return -3;
             } while (!(RD(0x684) & 1));
@@ -60,22 +53,19 @@ int adjust_3af4(const adjust_full_io *io, unsigned type, unsigned freq, unsigned
             uint32_t a = RD(0x69c), b = RD(0x6a0);
             if (type == 9)
                 RM(0xa24, ~1u, 0);
-            if (!adjust_sample_valid(d[r], a, b, r, p))
-            {
+            if (!adjust_sample_valid(d[r], a, b, r, p)) {
                 ok = 0;
                 if (reject_mask)
                     *reject_mask |= 1u << (2 * p + r);
                 break;
             }
             PULSE();
-            if (out)
-            {
+            if (out) {
                 out[2 + 2 * r] = (a & 1023) + (b & 1023);
                 out[3 + 2 * r] = ((a >> 16) & 1023) + ((b >> 16) & 1023);
             }
         }
-        if (ok && !out0 && !out1)
-        {
+        if (ok && !out0 && !out1) {
             adjust_apply(&io->phy, n, p, d);
             RM(4, ~0u, p ? 0x20 : 8);
             RM(0x10, ~0u, p ? 0x200 : 0x100);

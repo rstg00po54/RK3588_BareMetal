@@ -2,26 +2,22 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-struct mock
-{
+struct mock {
     unsigned n, ch;
     uint32_t w[6];
 };
-static uint32_t rd(void *ctx, uintptr_t a)
-{
+static uint32_t rd(void *ctx, uintptr_t a) {
     struct mock *m = ctx;
     assert(a == 0xf7010000UL + m->ch * 0x1000000UL);
     return 0x01080002;
 }
-static void wr(void *ctx, uintptr_t a, uint32_t v)
-{
+static void wr(void *ctx, uintptr_t a, uint32_t v) {
     struct mock *m = ctx;
     static const unsigned o[] = {0x10, 0x14, 0x18, 0x20, 0x24, 0x1c};
     assert(m->n < 6 && a == 0xfe000000UL + m->ch * 0x2000UL + o[m->n]);
     m->w[m->n++] = v;
 }
-int main(void)
-{
+int main(void) {
     static const struct post528_sch_input input[] = {
         {10, 10, 10, 8, 33, 6, 8, 8, 22, 2, 0, 1, 10, 6, 16, 0, 5},
         {14, 11, 13, 10, 42, 9, 11, 12, 31, 18, 2, 3, 14, 8, 20, 0, 5}};
@@ -38,8 +34,7 @@ int main(void)
     for (unsigned flag = 0; flag < 2; flag++)
         for (unsigned seed = 0; seed < 2; seed++)
             for (unsigned variant = 0; variant < 2; variant++, k++)
-                for (unsigned ch = 0; ch < 4; ch++)
-                {
+                for (unsigned ch = 0; ch < 4; ch++) {
                     struct post528_sch_input t = input[variant];
                     t.param40 = flag;
                     uint8_t r[24];

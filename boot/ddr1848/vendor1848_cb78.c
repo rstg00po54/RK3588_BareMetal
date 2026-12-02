@@ -3,8 +3,7 @@
 #define R(a) io->read(io->ctx, (a))
 #define Q(a) io->read64(io->ctx, (a))
 #define W(a, v) io->write(io->ctx, (a), (v))
-int vendor1848_cb78(const dfs_prepare_io *io, uint64_t h, unsigned ch, uint64_t r)
-{
+int vendor1848_cb78(const dfs_prepare_io *io, uint64_t h, unsigned ch, uint64_t r) {
     if (!io || !io->read || !io->read64 || !io->write || !h || !r || ch >= 4)
         return -1;
     unsigned type = R(r + 0x1b4);

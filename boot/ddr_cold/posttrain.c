@@ -1,8 +1,7 @@
 /* Fixed LPDDR4/4X path of v1.18 0xb98c. Pure calculation; no MMIO.
  * Caller selects the active timing bank using DDRCTL MSTR2[1:0]. */
 #include <stdint.h>
-int lp4x_posttrain_grf(uint32_t tmg2, uint32_t dfitmg0, uint32_t *out)
-{
+int lp4x_posttrain_grf(uint32_t tmg2, uint32_t dfitmg0, uint32_t *out) {
     if (!out)
         return -1;
     unsigned a = (tmg2 >> 16) & 127, b = (tmg2 >> 24) & 127;

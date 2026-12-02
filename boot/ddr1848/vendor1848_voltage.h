@@ -1,8 +1,7 @@
 #ifndef VENDOR1848_VOLTAGE_H
 #define VENDOR1848_VOLTAGE_H
 #include <stdint.h>
-struct vendor1848_voltage
-{
+struct vendor1848_voltage {
     uint32_t min, max, current;
 };
 /* v1.18 9270, types 7/8 only. Caller supplies PHY+3ec and active bank MR14 shadow. */

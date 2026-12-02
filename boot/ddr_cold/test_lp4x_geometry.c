@@ -2,8 +2,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include "lp4x_geometry.c"
-int main(void)
-{
+int main(void) {
     struct lp4x_probe p = {.mr8_rank0 = 0x10,
                            .mr8_rank1 = 0x10,
                            .mr_rank0 = {0x5c, 1, 0x5c},
@@ -19,8 +18,7 @@ int main(void)
     assert(lp4x_geometry528(&p, &g) == 0 && g.g[4] == 0 && g.g[7] == 17);
     /* All raw MR8 bytes. These are formula tests, not JEDEC validity checks. */
     for (unsigned a = 0; a < 256; a++)
-        for (unsigned b = 0; b < 256; b++)
-        {
+        for (unsigned b = 0; b < 256; b++) {
             p.mr8_rank0 = a;
             p.mr8_rank1 = b;
             p.mr0_rank1 = 2;

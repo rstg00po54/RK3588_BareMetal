@@ -9,8 +9,7 @@
 #define M(o, mask, bits) W((o), (R(o) & (uint32_t)(mask)) | (uint32_t)(bits))
 int phy_lp4(const struct phy_io *io, const uint32_t p[37], const uint32_t t[171],
             const uint8_t row[21], unsigned ranks, unsigned row0, unsigned row1, unsigned mode,
-            unsigned bank, unsigned flag)
-{
+            unsigned bank, unsigned flag) {
     if (!io || !io->read_phy || !io->write_phy || !io->read_ctl || !p || !t || !row || mode > 2 ||
         bank > 3 || (P(0x28) != 7 && P(0x28) != 8))
         return -1;
@@ -30,8 +29,7 @@ int phy_lp4(const struct phy_io *io, const uint32_t p[37], const uint32_t t[171]
     M(0xa80, 0x00ffffff, mr << 24);
     mr = io->read_ctl(io->ctx, cb + 0x504);
     M(0xa84, 0xffffff00, mr & 0xffff);
-    if (mode == 0)
-    {
+    if (mode == 0) {
         W(0xa38, 0x80);
         M(0, 0xffffc0c0, T(0x1e8) | (T(0x1f0) == 16 ? 0x1000 : 0x2000));
         M(0xa1c, 0xffffffc0, T(0x1e8));
@@ -48,9 +46,7 @@ int phy_lp4(const struct phy_io *io, const uint32_t p[37], const uint32_t t[171]
         M(0x18, 0xfff3b9bc, B(11) | 0xc4440);
         M(0x10, 0xfffff7ff, B(15) << 11);
         M(0x400, 0xffffff00, B(16) | (B(16) << 4));
-    }
-    else
-    {
+    } else {
         uint32_t delta = mode == 1 ? 0 : 4;
         M(mode == 1 ? 0xa48 : 0xa58, 0xe07fffff, 8u << 23);
         W(0xc4 + delta, (B(0) << 30) | (B(1) << 31) | 0x30800000);

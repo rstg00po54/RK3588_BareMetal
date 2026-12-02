@@ -2,8 +2,7 @@
 #define DDR_MAIN528_ACCESS_H
 #include "main528_flow.h"
 /* Stage-specific observed-address policy. No physical permissions granted. */
-struct main528_access
-{
+struct main528_access {
     unsigned slot;
     unsigned rejected;
 };

@@ -10,8 +10,7 @@ int training_high_dispatch(const struct cold_io *io, unsigned freq, unsigned ran
 int training_high_dispatch_ex(const struct cold_io *io, unsigned freq, unsigned rank, unsigned mode,
                               unsigned bank, unsigned op, unsigned polls, unsigned scan_requested,
                               uint32_t stored);
-struct training_async_state
-{
+struct training_async_state {
     unsigned stage, changed;
 };
 int training_high_async(const struct cold_io *, unsigned freq, unsigned rank, unsigned mode,

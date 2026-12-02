@@ -4,16 +4,14 @@
 /* 75d8 slice 7a00..8224, LPDDR4/4X. Addresses supplied by caller.
  * cb2c/cb5c implement controller port gating and restoration; commit and mrw
  * are original helper ABIs, with checked negative return. No physical backend. */
-typedef struct
-{
+typedef struct {
     void *ctx;
     uint32_t (*read)(void *, uint64_t);
     void (*write)(void *, uint64_t, uint32_t);
     void (*delay)(void *, uint32_t);
     int (*helper)(void *, uint32_t, const uint64_t[4], uint32_t *);
 } dfs_transition_io;
-typedef struct
-{
+typedef struct {
     uint64_t ctl, phy, phycru, grf;
     uint32_t ch, bank, selector, pllbank, row_byte1;
 } dfs_transition_cfg;

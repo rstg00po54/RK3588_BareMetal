@@ -2,18 +2,13 @@
 #define TRAINING_COLD_H
 #include <stdint.h>
 /* Abstract per-channel IO, offsets from controller B or PHY. No physical backend. */
-struct cold_io
-{
+struct cold_io {
     void *ctx;
     uint32_t (*read)(void *, unsigned, uint32_t);
     void (*write)(void *, unsigned, uint32_t, uint32_t);
     void (*delay)(void *, uint32_t);
 };
-enum
-{
-    COLD_CTL = 0,
-    COLD_PHY = 1
-};
+enum { COLD_CTL = 0, COLD_PHY = 1 };
 /* 528MHz, type7/8, synchronous flag ff, mode=bank=0, scan rank selector 0.
  * -1 empty window, -2 invalid argument, -3 polling timeout, -4 chosen gap
  * if recheck enabled. Any failure after writes requires cold restart. */

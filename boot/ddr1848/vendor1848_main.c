@@ -1,7 +1,6 @@
 #include "vendor1848_main.h"
 #define STEP(st, expr)                                                                             \
-    do                                                                                             \
-    {                                                                                              \
+    do {                                                                                           \
         out->stage = (st);                                                                         \
         out->error = (expr);                                                                       \
         if (out->error)                                                                            \
@@ -10,8 +9,7 @@
 #define R(a) io->read(io->ctx, (a))
 #define Q(a) io->read64(io->ctx, (a))
 int vendor1848_main(dfs_native *s, uint64_t w, unsigned size, const dfs_prepare_io *dram,
-                    vendor1848_map_approve approve, void *ctx, struct vendor1848_main_result *out)
-{
+                    vendor1848_map_approve approve, void *ctx, struct vendor1848_main_result *out) {
     if (!out)
         return -1;
     *out = (struct vendor1848_main_result){.ch = 4};
@@ -46,8 +44,7 @@ int vendor1848_main(dfs_native *s, uint64_t w, unsigned size, const dfs_prepare_
         return out->error = -2;
     /* a23c stores R in an original global pointer; relocated native modules
   * receive R explicitly. No absolute vendor scratch-pointer writes. */
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         out->ch = ch;
         STEP(V1848_MAIN_LATE, vendor1848_late_channel(s, h, r, ch, out->gates, &out->late[ch]));
         if (out->late[ch].stage != V1848_DONE)

@@ -1,13 +1,11 @@
 #include "dfs_finish.h"
 int dfs_save_training_tail(const dfs_io *io, const uint64_t phy[4], const uint32_t active[4],
-                           const uint32_t work[214], unsigned bank, uint32_t records[4][532])
-{
+                           const uint32_t work[214], unsigned bank, uint32_t records[4][532]) {
     if (!io || !io->read || !io->write || !phy || !active || !work || !records || bank > 3 ||
         !phy[0])
         return -2;
     unsigned used = 0;
-    for (unsigned i = 0; i < 4; i++)
-    {
+    for (unsigned i = 0; i < 4; i++) {
         unsigned c = active[i];
         if (c == 15)
             continue;
@@ -24,8 +22,7 @@ int dfs_save_training_tail(const dfs_io *io, const uint64_t phy[4], const uint32
         d[0x140 / 4 + i] = work[0x1c4 / 4 + i];
     for (unsigned i = 0; i < 20; i++)
         d[0x150 / 4 + i] = work[0x1d4 / 4 + i];
-    for (unsigned i = 0; i < 4; i++)
-    {
+    for (unsigned i = 0; i < 4; i++) {
         unsigned c = active[i];
         if (c == 15)
             continue;
@@ -41,14 +38,12 @@ int dfs_save_training_tail(const dfs_io *io, const uint64_t phy[4], const uint32
 }
 int dfs_finalize_record(const dfs_io *io, const uint64_t phy[4], uint64_t pll0, uint64_t cru,
                         uint32_t ref_hz, const uint32_t active[4], const uint32_t work[214],
-                        unsigned bank, uint32_t records[4][532])
-{
+                        unsigned bank, uint32_t records[4][532]) {
     if (!io || !io->read || !io->write || !phy || !active || !work || !records || bank > 3 ||
         !phy[0] || !pll0 || !cru || !ref_hz)
         return -2;
     unsigned used = 0;
-    for (unsigned i = 0; i < 4; i++)
-    {
+    for (unsigned i = 0; i < 4; i++) {
         unsigned c = active[i];
         if (c == 15)
             continue;

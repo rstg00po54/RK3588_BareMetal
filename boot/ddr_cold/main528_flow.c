@@ -2,25 +2,21 @@
 #include "post528_50bc.h"
 int cold_mrr_fragment(const struct cold_io *, unsigned, unsigned, unsigned, unsigned, uint8_t *);
 static int enter(const struct main528_platform *p, struct main528_result *r, enum main528_stage s,
-                 unsigned ch)
-{
+                 unsigned ch) {
     r->stage = s;
     r->ch = ch;
     return p->gate(p->ctx, r);
 }
 #define TRY(expr)                                                                                  \
-    do                                                                                             \
-    {                                                                                              \
+    do {                                                                                           \
         int e = (expr);                                                                            \
-        if (e)                                                                                     \
-        {                                                                                          \
+        if (e) {                                                                                   \
             r->rc = e;                                                                             \
             return e;                                                                              \
         }                                                                                          \
     } while (0)
 #define ST(s, ch) TRY(enter(p, r, s, ch))
-int main528_flow(const struct main528_platform *p, unsigned polls, struct main528_result *r)
-{
+int main528_flow(const struct main528_platform *p, unsigned polls, struct main528_result *r) {
     if (!r)
         return COLD_BAD_ARG;
     *r = (struct main528_result){.ch = 4, .rc = COLD_BAD_ARG};
@@ -38,8 +34,7 @@ int main528_flow(const struct main528_platform *p, unsigned polls, struct main52
     TRY(cold_probe528(i, polls, &r->probe));
     ST(MAIN528_SECOND, 4);
     TRY(cold_second528(i, polls, &r->probe, &r->second));
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         ST(MAIN528_TRAIN, ch);
         TRY(cold_train528_ca_hold(i, ch, polls, &r->ca));
         TRY(cold_train528_mode8_held(i, ch, polls, &r->mode8));
@@ -55,8 +50,7 @@ int main528_flow(const struct main528_platform *p, unsigned polls, struct main52
     ST(MAIN528_POST50, 4);
     uint8_t mr5;
     TRY(cold_mrr_fragment(i, 0, 1, 5, polls, &mr5));
-    if (mr5 != 1)
-    {
+    if (mr5 != 1) {
         r->rc = -5;
         return -5;
     }
@@ -66,11 +60,9 @@ int main528_flow(const struct main528_platform *p, unsigned polls, struct main52
     TRY(post528_50bc_reference(i, geo, polls));
     ST(MAIN528_WALK, 4);
     TRY(post528_walk_reference(&p->memory, &r->walk));
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         ST(MAIN528_LATE, ch);
-        if (p->skip_late_training)
-        {
+        if (p->skip_late_training) {
             r->bypassed_mask |= 1U << ch;
             continue;
         }

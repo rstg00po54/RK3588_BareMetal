@@ -2,8 +2,7 @@
  * Register offsets: RK3588 TRM Part2, section 2.4.1.
  * No PHY scans, MR commands, clock changes, or writes.
  */
-struct ddr_reg
-{
+struct ddr_reg {
     unsigned offset;
     const char *name;
 };
@@ -33,8 +32,7 @@ static const struct ddr_reg ddr_timing_regs[] = {
     {0x0d04, "RANKTMG0_F0"},      {0x0d08, "RANKTMG1_F0"},      {0x0d0c, "PWRTMG_F0"},
 };
 
-static int ddr_read(const char *name, uintptr_t addr)
-{
+static int ddr_read(const char *name, uintptr_t addr) {
     uint32_t v;
 
     puts0(name);
@@ -42,8 +40,7 @@ static int ddr_read(const char *name, uintptr_t addr)
     hex(addr, 8);
     puts0(" = ");
 
-    if (!probe32(addr, &v))
-    {
+    if (!probe32(addr, &v)) {
         puts0("ABORT\n");
         return 0;
     }
@@ -53,18 +50,15 @@ static int ddr_read(const char *name, uintptr_t addr)
     return 1;
 }
 
-static int ddr_regs(uintptr_t base, const struct ddr_reg *regs, unsigned count)
-{
-    for (unsigned i = 0; i < count; ++i)
-    {
+static int ddr_regs(uintptr_t base, const struct ddr_reg *regs, unsigned count) {
+    for (unsigned i = 0; i < count; ++i) {
         if (!ddr_read(regs[i].name, base + regs[i].offset))
             return 0;
     }
     return 1;
 }
 
-static void ddr_info(void)
-{
+static void ddr_info(void) {
     puts0("[DDR] PMU1_GRF scratch registers; read only\n");
 
     if (!ddr_read("OS_REG2", 0xfd58a208UL))
@@ -78,8 +72,7 @@ static void ddr_info(void)
     puts0("[DDR] Use ddr0/1/2/3 for individual channels\n");
 }
 
-static void ddr_channel(unsigned ch)
-{
+static void ddr_channel(unsigned ch) {
     if (ch >= 4)
         return;
 

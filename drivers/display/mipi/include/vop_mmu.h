@@ -2,21 +2,18 @@
 #ifndef VOP_MMU_H
 #define VOP_MMU_H
 #include "display_cru.h"
-enum vop_mmu_bits
-{
+enum vop_mmu_bits {
     VOP_MMU_PAGING = 1u,
     VOP_MMU_FAULT = 2u,
     VOP_MMU_STALL = 4u,
     VOP_MMU_IDLE = 8u,
     VOP_MMU_REPLAY_EMPTY = 16u
 };
-struct vop_mmu_snapshot
-{
+struct vop_mmu_snapshot {
     uint32_t vp_ctrl[4], status[2], fault_addr[2];
     unsigned active_vps, unsafe_mmus;
 };
-struct vop_mmu_io
-{
+struct vop_mmu_io {
     struct display_cru_io bus;
     void (*delay_us)(void *, unsigned);
     /* Must verify all scanout and writeback producers stopped, not just standby bits. */

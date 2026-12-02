@@ -5,14 +5,12 @@
 #define H 0x100000ull
 #define R 0x102000ull
 #define T 0x104000ull
-struct mock
-{
+struct mock {
     uint64_t ctl, phy;
     unsigned ch, bank, mode, code, mr14, mr15, measure, writes, reads, delays;
     uint32_t regs[1024], c80, c84, c208, c280;
 };
-static uint32_t rd(void *x, uint64_t a)
-{
+static uint32_t rd(void *x, uint64_t a) {
     struct mock *m = x;
     m->reads++;
     if (a == R + 108 * m->ch)
@@ -35,8 +33,7 @@ static uint32_t rd(void *x, uint64_t a)
         return m->c208;
     if (a == m->ctl + 0x10280)
         return m->c280;
-    if (a >= m->phy && a < m->phy + 4096)
-    {
+    if (a >= m->phy && a < m->phy + 4096) {
         unsigned o = a - m->phy;
         if (o == 0x684)
             return m->regs[o / 4] | (m->mode == 2 ? 0 : 1);
@@ -51,8 +48,7 @@ static uint32_t rd(void *x, uint64_t a)
     assert(0);
     return 0;
 }
-static uint64_t rq(void *x, uint64_t a)
-{
+static uint64_t rq(void *x, uint64_t a) {
     struct mock *m = x;
     if (a == H + 32 * m->ch)
         return m->ctl;
@@ -63,41 +59,34 @@ static uint64_t rq(void *x, uint64_t a)
     assert(0);
     return 0;
 }
-static void wr(void *x, uint64_t a, uint32_t v)
-{
+static void wr(void *x, uint64_t a, uint32_t v) {
     struct mock *m = x;
     m->writes++;
-    if (a == m->ctl + 0x10080)
-    {
+    if (a == m->ctl + 0x10080) {
         m->c80 = v;
         return;
     }
-    if (a == m->ctl + 0x10084)
-    {
+    if (a == m->ctl + 0x10084) {
         m->c84 = v;
         unsigned mr = v >> 8;
         m->code = v & 255;
         if (mr == 14)
             m->mr14++;
-        else
-        {
+        else {
             assert(mr == 15);
             m->mr15++;
         }
         return;
     }
-    if (a == m->ctl + 0x10208)
-    {
+    if (a == m->ctl + 0x10208) {
         m->c208 = v;
         return;
     }
-    if (a == m->ctl + 0x10280)
-    {
+    if (a == m->ctl + 0x10280) {
         m->c280 = v;
         return;
     }
-    if (a >= m->phy && a < m->phy + 4096)
-    {
+    if (a >= m->phy && a < m->phy + 4096) {
         unsigned o = a - m->phy;
         if (o == 0x684 && (v & 4) && !(m->regs[o / 4] & 4))
             m->measure++;
@@ -106,19 +95,16 @@ static void wr(void *x, uint64_t a, uint32_t v)
     }
     assert(0);
 }
-static void delay(void *x, uint32_t n)
-{
+static void delay(void *x, uint32_t n) {
     struct mock *m = x;
     assert(n == 1);
     m->delays++;
 }
-int main(void)
-{
+int main(void) {
     unsigned reads = 0, writes = 0;
     for (unsigned ch = 0; ch < 4; ch++)
         for (unsigned bank = 0; bank < 4; bank++)
-            for (unsigned mode = 0; mode < 3; mode++)
-            {
+            for (unsigned mode = 0; mode < 3; mode++) {
                 struct mock m = {.ctl = 0xf7000000ull + ch * 0x1000000ull,
                                  .phy = 0xfe0c0000ull + ch * 0x10000ull,
                                  .ch = ch,
@@ -129,13 +115,10 @@ int main(void)
                 struct vendor1848_scan_result o;
                 int rc = vendor1848_dram_scan(&s, H, R, ch, &o);
                 assert(o.original == 420 && o.low == 320 && o.high == 520 && o.count == 21);
-                if (mode == 2)
-                {
+                if (mode == 2) {
                     assert(rc == -3 && o.stage == 1 && o.measured == 0 && m.mr14 == 1 &&
                            m.mr15 == 1);
-                }
-                else
-                {
+                } else {
                     assert(o.restored == 420 && m.code == 45 && m.mr14 == 22 && m.mr15 == 22 &&
                            m.measure == 21 && o.measured == 21 && m.c208 == 0 && m.c280 == 0);
                     if (mode == 0)

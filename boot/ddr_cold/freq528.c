@@ -2,22 +2,17 @@
  * Injected IO only. NOT safe to invoke before the DFI/MR/PHY prerequisites.
  * A timeout leaves partial hardware state; do not retry or continue. */
 #include "cold_steps.h"
-static uint32_t rd(const struct cold_io *i, uintptr_t a)
-{
+static uint32_t rd(const struct cold_io *i, uintptr_t a) {
     return i->read(i->ctx, a);
 }
-static void wr(const struct cold_io *i, uintptr_t a, uint32_t v)
-{
+static void wr(const struct cold_io *i, uintptr_t a, uint32_t v) {
     i->write(i->ctx, a, v);
 }
-static void rmw(const struct cold_io *i, uintptr_t a, uint32_t clear, uint32_t set)
-{
+static void rmw(const struct cold_io *i, uintptr_t a, uint32_t clear, uint32_t set) {
     wr(i, a, (rd(i, a) & ~clear) | set);
 }
-static int wait(const struct cold_io *i, uintptr_t a, uint32_t mask, uint32_t expect, unsigned n)
-{
-    while (n--)
-    {
+static int wait(const struct cold_io *i, uintptr_t a, uint32_t mask, uint32_t expect, unsigned n) {
+    while (n--) {
         if ((rd(i, a) & mask) == expect)
             return COLD_OK;
         if (n)
@@ -25,13 +20,11 @@ static int wait(const struct cold_io *i, uintptr_t a, uint32_t mask, uint32_t ex
     }
     return COLD_TIMEOUT;
 }
-static int commit(const struct cold_io *i, uintptr_t c, unsigned n)
-{
+static int commit(const struct cold_io *i, uintptr_t c, unsigned n) {
     wr(i, c + 0xc80, 1);
     return wait(i, c + 0xc84, 1, 1, n);
 }
-int cold_switch528_fragment(const struct cold_io *i, unsigned ch, unsigned polls)
-{
+int cold_switch528_fragment(const struct cold_io *i, unsigned ch, unsigned polls) {
     if (!i || !i->read || !i->write || !i->delay_us || ch >= 4 || !polls)
         return COLD_BAD_ARG;
     uintptr_t c = 0xf7010000UL + ch * 0x1000000UL;
@@ -58,8 +51,7 @@ int cold_switch528_fragment(const struct cold_io *i, unsigned ch, unsigned polls
     wr(i, p + 8, 0xffff0000);
     wr(i, p + 4, 0x20000000);
     i->delay_us(i->ctx, 1);
-    if (wait(i, p + 0x18, 0x8000, 0x8000, polls))
-    {
+    if (wait(i, p + 0x18, 0x8000, 0x8000, polls)) {
         /* Deliberate departure from vendor: do NOT un-bypass unlocked PLL. */
         wr(i, route, 0x00c00000 | (saved & 0xc0));
         return COLD_TIMEOUT;

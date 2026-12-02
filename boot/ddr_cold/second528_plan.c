@@ -1,13 +1,11 @@
 #include "second528_plan.h"
 int second528_plan(const struct lp4x_geo geo[4], const uint8_t mr8[4], unsigned candidate_mask,
-                   struct second528_plan *out)
-{
+                   struct second528_plan *out) {
     if (!geo || !mr8 || !out || candidate_mask != 15)
         return -1;
     /* Exact geometry from the four physical probe results; no fallback. */
     static const uint32_t expected[] = {1, 10, 3, 1, 1, 0, 16, 0, 0, 0, 16, 0};
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         if (mr8[ch] != 0x12)
             return -2;
         for (unsigned j = 0; j < 12; j++)

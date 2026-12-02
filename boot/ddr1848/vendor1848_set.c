@@ -1,8 +1,7 @@
 #include "vendor1848_set.h"
 #include "vendor1848_voltage.h"
 int vendor1848_set_voltage(dfs_native *s, unsigned type, unsigned ch, unsigned rank, unsigned dram,
-                           uint32_t value, uint32_t *actual)
-{
+                           uint32_t value, uint32_t *actual) {
     if (!s || !s->base || !s->base->read || !s->base->write || !s->base->read64 || !s->delay ||
         !s->header || !s->polls || s->ref_hz != 24000000u || !actual || (type != 7 && type != 8) ||
         ch >= 4 || dram > 1 || (rank != 0 && rank != 1 && rank != 3))
@@ -10,16 +9,14 @@ int vendor1848_set_voltage(dfs_native *s, unsigned type, unsigned ch, unsigned r
     const dfs_prepare_io *i = s->base;
     uint64_t ret = 0;
     uint64_t ctl = 0xf7000000ull + ch * 0x1000000ull, phy = 0xfe0c0000ull + ch * 0x10000ull;
-    if (!dram)
-    {
+    if (!dram) {
         if (value < 166)
             value = 166;
         if (value > 699)
             value = 699;
         struct vendor1848_voltage v;
         unsigned code;
-        for (code = 0; code < 64; code++)
-        {
+        for (code = 0; code < 64; code++) {
             if (vendor1848_voltage_bounds(type, 0, code, 0, &v))
                 return -1;
             if (value <= v.current)

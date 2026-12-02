@@ -3,15 +3,13 @@
 #include "training_high_dispatch.h"
 #include "dfs_dispatch.h"
 /* Four independent I/O contexts; mode and bank refer to original w4/w5 respectively. */
-struct dfs_training_channel
-{
+struct dfs_training_channel {
     struct cold_io io;
     unsigned rank_count;
     uint32_t stored;
     struct training_async_state state;
 };
-struct dfs_training_result
-{
+struct dfs_training_result {
     unsigned phase, channel;
     int error;
 };

@@ -2,8 +2,7 @@
 #ifndef VOP_PMU_H
 #define VOP_PMU_H
 #include <stdint.h>
-enum vop_pmu_step
-{
+enum vop_pmu_step {
     VOP_PMU_CHECK,
     VOP_PMU_REQUEST,
     VOP_PMU_CHAIN,
@@ -16,8 +15,7 @@ enum vop_pmu_step
     VOP_PMU_FINAL,
     VOP_PMU_DONE
 };
-struct vop_pmu_io
-{
+struct vop_pmu_io {
     void *ctx;
     int (*read)(void *, uintptr_t, uint32_t *);
     int (*write)(void *, uintptr_t, uint32_t);
@@ -26,8 +24,7 @@ struct vop_pmu_io
     no active DMA, no suspend/DVFS/firmware race, PMU access and known QoS. */
     int authorized;
 };
-struct vop_pmu_result
-{
+struct vop_pmu_result {
     enum vop_pmu_step step;
     uintptr_t address;
     uint32_t value;

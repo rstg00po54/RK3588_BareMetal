@@ -8,13 +8,11 @@
 #define RESET(n) (CRU + 0xa00u + 4u * (n))
 #define B(n) (1u << (n))
 int rk_display_reset_plan(unsigned port, enum rk_display_reset line, int asserted,
-                          struct rk_display_write *out)
-{
+                          struct rk_display_write *out) {
     unsigned id;
     if (port > 1 || !out)
         return -1;
-    switch (line)
-    {
+    switch (line) {
         case RK_DSI_APB:
             id = 852 + port;
             break;
@@ -45,15 +43,13 @@ int rk_display_reset_plan(unsigned port, enum rk_display_reset line, int asserte
     return 0;
 }
 int rk_display_preflight(unsigned port, const uint32_t rates[4], rk_display_read read, void *ctx,
-                         struct rk_display_snapshot *out)
-{
+                         struct rk_display_snapshot *out) {
     if (port > 1 || !rates || !read || !out)
         return -1;
     struct rk_display_snapshot s = {0};
     unsigned bank = port ? 4 : 3, phybit = port ? 3 : 14;
 #define GET(field, addr)                                                                           \
-    do                                                                                             \
-    {                                                                                              \
+    do {                                                                                           \
         if (read(ctx, (addr), &s.field))                                                           \
             return -2;                                                                             \
     } while (0)

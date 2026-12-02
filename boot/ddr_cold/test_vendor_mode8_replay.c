@@ -20,14 +20,12 @@ static const char fixture[] =
     "fe0c0050:0 fe0c0050:1000000 fe0c0010:200 fe0c0014:0 fe0c0004:4000020 fe0c0050:0 "
     "fe0c0050:1000000 fe0c00e8:0 fe0c00ec:0 fe0c00b0:82ef61 fe0c0160:0 fe0c0050:0 fe0c0050:1000000 "
     "f7010280:a0000000 f7010208:11 f7010208:10";
-struct replay
-{
+struct replay {
     const char *p;
     unsigned reads, writes, delays;
     uint32_t hash;
 };
-static uint32_t rd(void *ctx, uintptr_t a)
-{
+static uint32_t rd(void *ctx, uintptr_t a) {
     struct replay *r = ctx;
     uint32_t want, v;
     int n = 0;
@@ -39,21 +37,18 @@ static uint32_t rd(void *ctx, uintptr_t a)
     r->reads++;
     return v;
 }
-static void wr(void *ctx, uintptr_t a, uint32_t v)
-{
+static void wr(void *ctx, uintptr_t a, uint32_t v) {
     struct replay *r = ctx;
     r->hash = (r->hash ^ (uint32_t)a) * 0x01000193U;
     r->hash = (r->hash ^ v) * 0x01000193U;
     r->writes++;
 }
-static void delay(void *ctx, unsigned us)
-{
+static void delay(void *ctx, unsigned us) {
     struct replay *r = ctx;
     assert(us == 1);
     r->delays++;
 }
-int main(void)
-{
+int main(void) {
     struct replay r = {.p = fixture, .hash = 0x811c9dc5};
     struct cold_io i = {&r, rd, wr, delay};
     struct cold_mode8_result v;

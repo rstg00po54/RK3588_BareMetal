@@ -1,7 +1,6 @@
 #include <assert.h>
 #include "dcphy.h"
-int main(void)
-{
+int main(void) {
     struct dcphy_pll p;
     struct dcphy_reg regs[10];
     assert(dcphy_pll_solve(24000000, 960000000, &p) == 0);

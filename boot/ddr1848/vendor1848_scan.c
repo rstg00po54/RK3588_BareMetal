@@ -2,36 +2,29 @@
 #include "vendor1848_set.h"
 #include "vendor1848_voltage.h"
 #include "adjust_full.h"
-struct measure_ctx
-{
+struct measure_ctx {
     dfs_native *s;
     uint64_t ctl, phy;
 };
-static uint32_t rd(struct measure_ctx *c, uint64_t a)
-{
+static uint32_t rd(struct measure_ctx *c, uint64_t a) {
     return c->s->base->read(c->s->base->ctx, a);
 }
-static void wr(struct measure_ctx *c, uint64_t a, uint32_t v)
-{
+static void wr(struct measure_ctx *c, uint64_t a, uint32_t v) {
     c->s->base->write(c->s->base->ctx, a, v);
 }
-static uint32_t pr(void *x, uint32_t o)
-{
+static uint32_t pr(void *x, uint32_t o) {
     struct measure_ctx *c = x;
     return rd(c, c->phy + o);
 }
-static void pw(void *x, uint32_t o, uint32_t v)
-{
+static void pw(void *x, uint32_t o, uint32_t v) {
     struct measure_ctx *c = x;
     wr(c, c->phy + o, v);
 }
-static void delay(void *x, uint32_t us)
-{
+static void delay(void *x, uint32_t us) {
     struct measure_ctx *c = x;
     c->s->delay(c->s->base->ctx, us);
 }
-static unsigned enter(void *x)
-{
+static unsigned enter(void *x) {
     struct measure_ctx *c = x;
     uint64_t b = c->ctl + 0x10000;
     unsigned changed = !(rd(c, b + 0x280) & 0x80000000u);
@@ -41,8 +34,7 @@ static unsigned enter(void *x)
     wr(c, b + 0x208, rd(c, b + 0x208) ^ 16u);
     return changed;
 }
-static void leave(void *x, unsigned changed)
-{
+static void leave(void *x, unsigned changed) {
     struct measure_ctx *c = x;
     uint64_t b = c->ctl + 0x10000;
     if (changed)
@@ -50,16 +42,14 @@ static void leave(void *x, unsigned changed)
     wr(c, b + 0x208, rd(c, b + 0x208) & ~1u);
     wr(c, b + 0x208, rd(c, b + 0x208) ^ 16u);
 }
-static void pulse(void *x)
-{
+static void pulse(void *x) {
     struct measure_ctx *c = x;
     pw(c, 0x50, pr(c, 0x50) | 0x1000000u);
     delay(c, 1);
     pw(c, 0x50, pr(c, 0x50) & ~0x1000000u);
 }
 int vendor1848_dram_scan(dfs_native *s, uint64_t h, uint64_t r, unsigned ch,
-                         struct vendor1848_scan_result *out)
-{
+                         struct vendor1848_scan_result *out) {
     if (!out)
         return -1;
     *out = (struct vendor1848_scan_result){0};
@@ -87,8 +77,7 @@ int vendor1848_dram_scan(dfs_native *s, uint64_t h, uint64_t r, unsigned ch,
         return -1;
     adjust_full_io io = {{pr, pw, &c}, enter, leave, pulse, delay};
     out->stage = 1;
-    for (unsigned j = 0; j < out->count; j++)
-    {
+    for (unsigned j = 0; j < out->count; j++) {
         uint32_t actual, rej = 0;
         uint16_t samples[6] = {0};
         uint32_t requested = out->high - 10 * j;
@@ -120,8 +109,7 @@ int vendor1848_dram_scan(dfs_native *s, uint64_t h, uint64_t r, unsigned ch,
 }
 /* Validate narrow descriptor before any physical writes. */
 static int late_ctx(dfs_native *s, uint64_t h, uint64_t r, unsigned ch, struct measure_ctx *c,
-                    uint64_t *t)
-{
+                    uint64_t *t) {
     if (!s || !s->base || !s->base->read || !s->base->write || !s->base->read64 || !s->delay ||
         !s->header || s->ref_hz != 24000000 || !s->polls || !h || !r || ch >= 4)
         return -1;
@@ -137,8 +125,7 @@ static int late_ctx(dfs_native *s, uint64_t h, uint64_t r, unsigned ch, struct m
     return 0;
 }
 int vendor1848_phy_scan(dfs_native *s, uint64_t h, uint64_t r, unsigned ch,
-                        struct vendor1848_phy_result *out)
-{
+                        struct vendor1848_phy_result *out) {
     if (!out)
         return -1;
     *out = (struct vendor1848_phy_result){0};
@@ -153,8 +140,7 @@ int vendor1848_phy_scan(dfs_native *s, uint64_t h, uint64_t r, unsigned ch,
     out->stage = 1;
     adjust_full_io io = {{pr, pw, &c}, enter, leave, pulse, delay};
     unsigned bad = 0;
-    for (unsigned j = 0; j < 64; j++)
-    {
+    for (unsigned j = 0; j < 64; j++) {
         uint32_t actual, rej = 0;
         uint16_t samples[6] = {0};
         if (vendor1848_voltage_bounds(8, 0, j, 0, &v))
@@ -167,24 +153,20 @@ int vendor1848_phy_scan(dfs_native *s, uint64_t h, uint64_t r, unsigned ch,
                          &rej);
         if (rc)
             return rc;
-        if (!samples[2] || !samples[3])
-        {
+        if (!samples[2] || !samples[3]) {
             out->retries++;
             rc = adjust_3af4(&io, 8, 1848, 1, rd(&c, t + 0x44), rd(&c, t + 0x1ec), samples, 0,
                              s->polls, &rej);
             if (rc)
                 return rc;
         }
-        if (samples[2] >= 33 && samples[3] >= 33)
-        {
+        if (samples[2] >= 33 && samples[3] >= 33) {
             if (!out->valid)
                 out->first = v.current;
             out->last = v.current;
             out->valid++;
             bad = 0;
-        }
-        else if (out->valid && ++bad > 2)
-        {
+        } else if (out->valid && ++bad > 2) {
             out->stopped_early = 1;
             break;
         }
@@ -201,8 +183,7 @@ int vendor1848_phy_scan(dfs_native *s, uint64_t h, uint64_t r, unsigned ch,
 }
 int vendor1848_apply_vref(dfs_native *s, uint64_t h, uint64_t r, unsigned ch,
                           const struct vendor1848_phy_result *p,
-                          const struct vendor1848_scan_result *d)
-{
+                          const struct vendor1848_scan_result *d) {
     struct measure_ctx c;
     uint64_t t;
     if (!p || !d || p->stage != 3 || !p->valid || p->first < 166 || p->last > 699 ||

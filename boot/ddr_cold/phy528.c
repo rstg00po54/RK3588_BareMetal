@@ -3,27 +3,21 @@
  * profile, original electrical parameters, FSP0 and probe geometry.
  * No physical IO backend. A failure leaves partial state; cold restart. */
 #include "cold_steps.h"
-static int valid(const struct cold_io *i, unsigned ch)
-{
+static int valid(const struct cold_io *i, unsigned ch) {
     return i && i->read && i->write && i->delay_us && ch < 4;
 }
-static uint32_t rd(const struct cold_io *i, uintptr_t a)
-{
+static uint32_t rd(const struct cold_io *i, uintptr_t a) {
     return i->read(i->ctx, a);
 }
-static void wr(const struct cold_io *i, uintptr_t a, uint32_t v)
-{
+static void wr(const struct cold_io *i, uintptr_t a, uint32_t v) {
     i->write(i->ctx, a, v);
 }
-static void rmw(const struct cold_io *i, uintptr_t a, uint32_t keep, uint32_t bits)
-{
+static void rmw(const struct cold_io *i, uintptr_t a, uint32_t keep, uint32_t bits) {
     wr(i, a, (rd(i, a) & keep) | bits);
 }
-static int commit(const struct cold_io *i, uintptr_t c, unsigned polls)
-{
+static int commit(const struct cold_io *i, uintptr_t c, unsigned polls) {
     wr(i, c + 0xc80, 1);
-    while (polls--)
-    {
+    while (polls--) {
         if (rd(i, c + 0xc84) & 1)
             return COLD_OK;
         if (polls)
@@ -31,8 +25,7 @@ static int commit(const struct cold_io *i, uintptr_t c, unsigned polls)
     }
     return COLD_TIMEOUT;
 }
-int cold_phy528_electrical(const struct cold_io *i, unsigned ch, unsigned polls)
-{
+int cold_phy528_electrical(const struct cold_io *i, unsigned ch, unsigned polls) {
     if (!valid(i, ch) || !polls)
         return COLD_BAD_ARG;
     uintptr_t p = 0xfe0c0000UL + ch * 0x10000UL, b = 0xf7000000UL + ch * 0x1000000UL,
@@ -57,8 +50,7 @@ int cold_phy528_electrical(const struct cold_io *i, unsigned ch, unsigned polls)
     rmw(i, b + 0x50c, 0xffff, mr22 << 16);
     return commit(i, c, polls);
 }
-static int timing528(const struct cold_io *i, unsigned ch, unsigned mode)
-{
+static int timing528(const struct cold_io *i, unsigned ch, unsigned mode) {
     if (!valid(i, ch))
         return COLD_BAD_ARG;
     uintptr_t p = 0xfe0c0000UL + ch * 0x10000UL, b = 0xf7000000UL + ch * 0x1000000UL;
@@ -91,12 +83,10 @@ static int timing528(const struct cold_io *i, unsigned ch, unsigned mode)
     return COLD_OK;
 }
 
-int cold_phy528_timing(const struct cold_io *i, unsigned ch)
-{
+int cold_phy528_timing(const struct cold_io *i, unsigned ch) {
     return timing528(i, ch, 0);
 }
 /* 6214 mode1: clear PHY+4[29:28], same fixed 528 parameters. */
-int cold_phy528_timing_second(const struct cold_io *i, unsigned ch)
-{
+int cold_phy528_timing_second(const struct cold_io *i, unsigned ch) {
     return timing528(i, ch, 1);
 }

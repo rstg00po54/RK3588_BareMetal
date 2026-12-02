@@ -3,15 +3,13 @@
 #define RD(a) s->base->read(s->base->ctx, (a))
 #define WR(a, v) s->base->write(s->base->ctx, (a), (v))
 #define TRY(expr)                                                                                  \
-    do                                                                                             \
-    {                                                                                              \
+    do {                                                                                           \
         int rc = (expr);                                                                           \
         if (rc)                                                                                    \
             return res->rc = rc;                                                                   \
     } while (0)
 /* Original v1.18 H at 9e24: narrow fixed-board descriptor fields. */
-int vendor1848_prefix(dfs_native *s, uint64_t w, unsigned size, vendor1848_result *res)
-{
+int vendor1848_prefix(dfs_native *s, uint64_t w, unsigned size, vendor1848_result *res) {
     if (!res)
         return -1;
     *res = (vendor1848_result){.ch = 4};
@@ -37,8 +35,7 @@ int vendor1848_prefix(dfs_native *s, uint64_t w, unsigned size, vendor1848_resul
     TRY(main_first_native(s, h, r, p, t, 8, &res->cold.first));
     if (res->cold.first.stage != 4 || RD(r + 0x1b0) != 528 || RD(r + 0x1b4) != 8)
         return res->rc = -4;
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         res->ch = ch;
         static const uint32_t want[] = {1, 10, 3, 1, 1, 0, 16, 0, 0, 0, 16, 0};
         for (unsigned j = 0; j < 12; j++)

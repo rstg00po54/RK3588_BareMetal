@@ -3,14 +3,12 @@
 #define R(a) s->base->read(s->base->ctx, (a))
 #define Q(a) s->base->read64(s->base->ctx, (a))
 #define W(a, v) s->base->write(s->base->ctx, (a), (v))
-static void le64(uint8_t *b, unsigned off, uint64_t v)
-{
+static void le64(uint8_t *b, unsigned off, uint64_t v) {
     for (unsigned i = 0; i < 8; i++)
         b[off + i] = (uint8_t)(v >> (8 * i));
 }
 int main_ddr_record_4g(dfs_native *s, uint64_t h, uint64_t r, unsigned flag, uint8_t *out,
-                       unsigned size)
-{
+                       unsigned size) {
     if (!s || !s->base || !s->base->read || !s->base->read64 || !s->base->write || !h || !r ||
         !out || size < DDR_RECORD_SIZE || flag > 1)
         return -1;
@@ -20,8 +18,7 @@ int main_ddr_record_4g(dfs_native *s, uint64_t h, uint64_t r, unsigned flag, uin
     if ((type != 7 && type != 8) || (rank != 1 && rank != 2))
         return -1;
     uint64_t aux[4];
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         uint32_t g[27];
         for (unsigned i = 0; i < 27; i++)
             g[i] = R(r + 108 * ch + 4 * i);
@@ -39,16 +36,14 @@ int main_ddr_record_4g(dfs_native *s, uint64_t h, uint64_t r, unsigned flag, uin
     for (unsigned i = 0; i < DDR_RECORD_SIZE; i++)
         out[i] = 0;
     le64(out, 0, flag ? 2 : 1);
-    if (flag)
-    {
+    if (flag) {
         if (dual)
             for (unsigned ch = 0; ch < 4; ch++)
                 W(aux[ch] + 0xc, 0x1010);
         le64(out, 0x10, 0x1f0000000ull);
         le64(out, 0x18, 0xf0000000ull);
         le64(out, 0x20, 0x10000000ull);
-    }
-    else
+    } else
         le64(out, 0x10, 0xf0000000ull);
     le64(out, 0xa8, 2);
     return 0;

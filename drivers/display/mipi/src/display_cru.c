@@ -6,24 +6,20 @@
 #define B(n) (1u << (n))
 #define ROOT_MASK (B(0) | B(1) | B(2) | B(3) | B(8) | B(9))
 static int choose(const uint32_t a[4], uint32_t target, unsigned max, unsigned *parent,
-                  unsigned *div)
-{
+                  unsigned *div) {
     for (unsigned i = 0; i < 4; i++)
-        if (a[i] && a[i] % target == 0 && a[i] / target >= 1 && a[i] / target <= max)
-        {
+        if (a[i] && a[i] % target == 0 && a[i] / target >= 1 && a[i] / target <= max) {
             *parent = i;
             *div = a[i] / target;
             return 0;
         }
     return -1;
 }
-static struct rk_display_write masked(uintptr_t a, uint32_t m, uint32_t v)
-{
+static struct rk_display_write masked(uintptr_t a, uint32_t m, uint32_t v) {
     return (struct rk_display_write){a, (m << 16) | (v & m)};
 }
 int display_cru_make_plan(unsigned port, const struct display_pll_rates *r, uint32_t pixel,
-                          uint32_t sys, struct display_cru_plan *out)
-{
+                          uint32_t sys, struct display_cru_plan *out) {
     if (!out || !r || port > 1 || !pixel || pixel % 4 || pixel > 600000000u || !sys ||
         sys % 40000000u || sys / 40000000u > 31)
         return -1;
@@ -47,26 +43,22 @@ int display_cru_make_plan(unsigned port, const struct display_pll_rates *r, uint
     *out = x;
     return 0;
 }
-static int valid(const struct display_cru_io *io)
-{
+static int valid(const struct display_cru_io *io) {
     return io && io->authorized && io->read && io->write;
 }
-static int expect(const struct display_cru_io *io, uintptr_t a, uint32_t mask, uint32_t want)
-{
+static int expect(const struct display_cru_io *io, uintptr_t a, uint32_t mask, uint32_t want) {
     uint32_t v;
     if (io->read(io->ctx, a, &v))
         return -2;
     return (v & mask) == want ? 0 : -3;
 }
-static int apply(const struct display_cru_io *io, struct rk_display_write w)
-{
+static int apply(const struct display_cru_io *io, struct rk_display_write w) {
     uint32_t mask = w.value >> 16;
     if (io->write(io->ctx, w.addr, w.value))
         return -2;
     return expect(io, w.addr, mask, w.value & mask);
 }
-int display_cru_enable_roots(const struct display_cru_io *io)
-{
+int display_cru_enable_roots(const struct display_cru_io *io) {
     if (!valid(io))
         return -1;
     /* First version accepts existing ACLK root path (not div2 branch).
@@ -77,8 +69,7 @@ int display_cru_enable_roots(const struct display_cru_io *io)
     return apply(io, masked(GATE(52), ROOT_MASK, 0));
 }
 int display_cru_enable_link(const struct display_cru_io *io, unsigned port,
-                            const struct display_pll_rates *r, uint32_t pixel, uint32_t sys)
-{
+                            const struct display_pll_rates *r, uint32_t pixel, uint32_t sys) {
     struct display_cru_plan p;
     int rc;
     if (!valid(io) || display_cru_make_plan(port, r, pixel, sys, &p))

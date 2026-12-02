@@ -7,19 +7,16 @@
 static const uint8_t data[] = {
 #include "param_data.inc"
 };
-static const uint8_t *at(unsigned off)
-{
+static const uint8_t *at(unsigned off) {
     return data + off - 0x115d0;
 }
-static uint32_t word(const uint8_t *p)
-{
+static uint32_t word(const uint8_t *p) {
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 #define P(o) p[(o) / 4]
 #define R(o) r[(o) / 4]
 #define T(o) t[(o) / 4]
-static void base_lp4(uint32_t *p, unsigned freq, unsigned type)
-{
+static void base_lp4(uint32_t *p, unsigned freq, unsigned type) {
     const uint8_t *b = at(0x11700);
     /* 1404: fixed LP4 template type 0x15, rank count 2. */
     P(0) = 21;
@@ -40,14 +37,11 @@ static void base_lp4(uint32_t *p, unsigned freq, unsigned type)
     P(0x4c) = b[2];
 }
 int params_lp4(uint32_t *r, uint32_t *p, uint32_t *t, unsigned freq, unsigned type,
-               unsigned preserve)
-{
+               unsigned preserve) {
     if (!r || !p || !t || (type != 7 && type != 8))
         return -1;
-    if (!preserve)
-    {
-        for (unsigned ch = 0; ch < 4; ch++)
-        {
+    if (!preserve) {
+        for (unsigned ch = 0; ch < 4; ch++) {
             static const uint32_t g[] = {2, 11, 3, 1, 1, 0, 17, 17, 0, 0, 0, 0, 0, 0, 0};
             for (unsigned j = 0; j < 15; j++)
                 r[ch * 27 + j] = g[j];
@@ -71,14 +65,11 @@ int params_lp4(uint32_t *r, uint32_t *p, uint32_t *t, unsigned freq, unsigned ty
                             : freq <= 1066 ? 0x1173a
                                            : 0x1174f);
     P(0x4c) = e[row[2] ? 0x13 : 0xf];
-    if (freq > (word(e + 0x18) & 0xfff))
-    {
+    if (freq > (word(e + 0x18) & 0xfff)) {
         P(0x40) = 1;
         P(0x50) = e[0x14];
         P(0x58) = R(0) == 1 ? 0 : e[0x2b];
-    }
-    else
-    {
+    } else {
         P(0x40) = P(0x50) = P(0x58) = 0;
     }
     P(0x54) = freq > (word(e + 0x24) & 0xfff) ? (word(e + 0x14) >> 18) & 255 : 0;

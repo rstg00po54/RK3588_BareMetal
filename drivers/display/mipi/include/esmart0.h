@@ -2,14 +2,12 @@
 #ifndef ESMART0_H
 #define ESMART0_H
 #include "vop2_video_plan.h"
-struct esmart0_fb
-{
+struct esmart0_fb {
     uint64_t dma;
     uint32_t width, height, stride_bytes;
     size_t allocation_bytes;
 };
-struct esmart0_plan
-{
+struct esmart0_plan {
     struct video_reg regs[24];
     size_t count, required_bytes;
 };

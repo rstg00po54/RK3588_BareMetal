@@ -4,8 +4,7 @@
 /* Original b004..b164, narrow single-rank LP4X 1848, bank zero.
  * Caller must have completed VREF and entered original paused state.
  * No physical backend or resume. Error requires cold restart. */
-struct vendor1848_delay_result
-{
+struct vendor1848_delay_result {
     unsigned stage, candidates, zero_scores;
     uint32_t lanes[16];
 };

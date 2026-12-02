@@ -3,8 +3,7 @@
 #define RK3588_DISPLAY_PLATFORM_H
 #include <stdint.h>
 #include <stddef.h>
-enum rk_display_reset
-{
+enum rk_display_reset {
     RK_DSI_APB,
     RK_DSI_SYS,
     RK_PHY_APB,
@@ -13,16 +12,14 @@ enum rk_display_reset
     RK_PHY_SLAVE,
     RK_PHY_DIGITAL
 };
-struct rk_display_write
-{
+struct rk_display_write {
     uintptr_t addr;
     uint32_t value;
 };
 /* U-Boot flat reset ID mapping; only listed display resets allowed. */
 int rk_display_reset_plan(unsigned port, enum rk_display_reset line, int assert_reset,
                           struct rk_display_write *out);
-enum rk_display_blocker
-{
+enum rk_display_blocker {
     RK_DISP_DOMAIN = 1u,
     RK_DISP_MEMORY = 2u,
     RK_DISP_IDLE = 4u,
@@ -35,8 +32,7 @@ enum rk_display_blocker
     RK_DISP_ROOT_CLOCK = 512u,
     RK_DISP_PHY_DIGITAL_RESET = 1024u
 };
-struct rk_display_snapshot
-{
+struct rk_display_snapshot {
     uint32_t power_gate, repair, memory, idle_req, idle_ack, idle_status;
     uint32_t host_gate, root_gate, top_gate, phy_gate, ref_gate, ref_sel, host_sel;
     uint32_t host_reset, phy_reset, master_reset;

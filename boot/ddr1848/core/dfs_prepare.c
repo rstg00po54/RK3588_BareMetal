@@ -3,20 +3,17 @@
 #define W(a, v) io->write(io->ctx, (a), (v))
 #define Q(a) io->read64(io->ctx, (a))
 #define CALL(fn, a, b, c, d, e, f)                                                                 \
-    do                                                                                             \
-    {                                                                                              \
+    do {                                                                                           \
         const uint64_t args[6] = {(a), (b), (c), (d), (e), (f)};                                   \
         if (io->helper(io->ctx, (fn), args, &ret) < 0)                                             \
             return -3;                                                                             \
     } while (0)
-static int valid(const dfs_prepare_io *io, const dfs_prepare_mem *m)
-{
+static int valid(const dfs_prepare_io *io, const dfs_prepare_mem *m) {
     return io && m && io->read && io->write && io->read64 && io->helper && m->h && m->active_r &&
            m->work_r && m->p && m->t && m->active_r != m->work_r;
 }
 int dfs_prepare_global(const dfs_prepare_io *io, const dfs_prepare_mem *m, uint32_t freq,
-                       uint32_t bank, dfs_prepare_plan *out)
-{
+                       uint32_t bank, dfs_prepare_plan *out) {
     if (!valid(io, m) || !out || bank > 3 || !freq)
         return -2;
     uint64_t h = m->h, r = m->work_r, ret = 0;
@@ -25,8 +22,7 @@ int dfs_prepare_global(const dfs_prepare_io *io, const dfs_prepare_mem *m, uint3
         return -2;
     uint64_t k = Q(h + 0x10), phy = Q(h + 8);
     unsigned pll = (R(k + 0x300) & 1) ^ 1, old = R(phy + 0xb8) >> 30, sel = 0;
-    if (bank)
-    {
+    if (bank) {
         if (old == 3)
             return -4;
         sel = old == 1 ? 2 : 1;
@@ -43,8 +39,7 @@ int dfs_prepare_global(const dfs_prepare_io *io, const dfs_prepare_mem *m, uint3
 }
 int dfs_prepare_channel(const dfs_prepare_io *io, const dfs_prepare_mem *m,
                         const dfs_prepare_plan *p, unsigned slot, dfs_transition_cfg *out,
-                        uint32_t *saved_phy)
-{
+                        uint32_t *saved_phy) {
     if (!valid(io, m) || !p || !out || !saved_phy || slot > 3 || p->bank > 3 || p->selector > 2 ||
         p->pllbank > 1 || (p->type != 7 && p->type != 8) || !p->row)
         return -2;
@@ -95,51 +90,43 @@ int dfs_prepare_channel(const dfs_prepare_io *io, const dfs_prepare_mem *m,
 }
 int dfs_switch_pretraining(const dfs_prepare_io *io, const dfs_prepare_mem *m,
                            void (*delay)(void *, uint32_t), uint32_t freq, uint32_t bank,
-                           unsigned polls, dfs_prepare_plan *plan, dfs_pretrain_result *res)
-{
+                           unsigned polls, dfs_prepare_plan *plan, dfs_pretrain_result *res) {
     if (!valid(io, m) || !delay || !polls || !plan || !res)
         return -2;
     *res = (dfs_pretrain_result){0, 15, 0};
     unsigned used = 0;
-    for (unsigned i = 0; i < 4; i++)
-    {
+    for (unsigned i = 0; i < 4; i++) {
         unsigned ch = R(m->h + 0xd8 + 4 * i);
         if (ch == 15)
             continue;
-        if (ch > 3 || (used & (1u << ch)))
-        {
+        if (ch > 3 || (used & (1u << ch))) {
             res->error = -2;
             return -2;
         }
         used |= 1u << ch;
     }
-    if (!used)
-    {
+    if (!used) {
         res->error = -2;
         return -2;
     }
     int rc = dfs_prepare_global(io, m, freq, bank, plan);
-    if (rc)
-    {
+    if (rc) {
         res->error = rc;
         return rc;
     }
     const dfs_transition_io tr = {io->ctx, io->read, io->write, delay, 0};
-    for (unsigned i = 0; i < 4; i++)
-    {
+    for (unsigned i = 0; i < 4; i++) {
         dfs_transition_cfg q;
         uint32_t saved;
         rc = dfs_prepare_channel(io, m, plan, i, &q, &saved);
         if (rc == 1)
             continue;
-        if (rc)
-        {
+        if (rc) {
             *res = (dfs_pretrain_result){1, i, rc};
             return rc;
         }
         rc = dfs_transition_direct(&tr, &q, polls);
-        if (rc)
-        {
+        if (rc) {
             *res = (dfs_pretrain_result){2, i, rc};
             return rc;
         }

@@ -3,17 +3,14 @@
  * dw_mipi_dsi2.c, (C) 2008-2017 Fuzhou Rockchip Electronics Co., Ltd. */
 #include "vop2_video_plan.h"
 #define FULL UINT32_MAX
-static void add(struct video_reg *r, size_t *n, uint16_t o, uint32_t m, uint32_t v)
-{
+static void add(struct video_reg *r, size_t *n, uint16_t o, uint32_t m, uint32_t v) {
     r[(*n)++] = (struct video_reg){o, m, v};
 }
-static uint64_t q16(uint32_t count, uint64_t hs, uint32_t pix)
-{
+static uint64_t q16(uint32_t count, uint64_t hs, uint32_t pix) {
     return (((uint64_t)count * hs << 16) + pix / 2) / pix;
 }
 int vop2_video_plan(unsigned port, const struct display_mode *m, uint32_t lane, unsigned lanes,
-                    struct vop2_video_plan *out)
-{
+                    struct vop2_video_plan *out) {
     if (!m || !out || port > 1 || lanes < 1 || lanes > 4 || !m->width || m->width > 4096 ||
         !m->height || m->height > 2304 || !m->hsync || !m->vsync || !m->pixel_hz ||
         m->pixel_hz % 4 || m->pixel_hz > 600000000u || lane < 80000000u || lane > 2500000000u)

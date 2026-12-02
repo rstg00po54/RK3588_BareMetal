@@ -8,8 +8,7 @@ __asm__(".pushsection .text.entry,\"ax\",%progbits\n"
         "2: bl stage2_main\nmov sp,x19\nldp x19,x30,[sp],#16\nret\n.popsection\n");
 static volatile uint32_t seed = 0x1848c001u;
 static volatile uint32_t zeroed;
-uint32_t stage2_main(void)
-{
+uint32_t stage2_main(void) {
     volatile uint32_t local[4];
     if (seed != 0x1848c001u || zeroed)
         return 1;
@@ -19,8 +18,7 @@ uint32_t stage2_main(void)
         return 2;
     zeroed = 0xdd061848u;
     volatile uint32_t *uart = (volatile uint32_t *)(uintptr_t)0xfeb50000ull;
-    for (const char *s = "DDR C STAGE2\r\n"; *s; s++)
-    {
+    for (const char *s = "DDR C STAGE2\r\n"; *s; s++) {
         unsigned n = 100000;
         while (!(uart[5] & 32u))
             if (!--n)

@@ -3,8 +3,7 @@
 #include "dfs_prepare.h"
 /* Original-address SRAM and MMIO backend. Header points to a mapped copy
  * of original table at 115d0. Caller owns remaining unresolved helpers. */
-typedef struct
-{
+typedef struct {
     const dfs_prepare_io *base;
     void (*delay)(void *, uint32_t);
     uint64_t header;
@@ -21,8 +20,7 @@ int dfs_native_pretraining(dfs_native *, const dfs_prepare_mem *, uint32_t freq,
  * No rollback. On error after stage 0, require cold restart.
  * stage 0 validation, 1 pretraining (channel field is slot), 2 training,
  * 3 post, 4 snapshot, 5 complete. Not a full original-function reproduction. */
-typedef struct
-{
+typedef struct {
     unsigned stage, channel;
     int error;
     uint32_t helper;

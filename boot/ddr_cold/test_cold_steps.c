@@ -1,24 +1,20 @@
 #include "cold_steps.h"
 #include <assert.h>
 #include <stdio.h>
-struct write_rec
-{
+struct write_rec {
     uintptr_t a;
     uint32_t v;
 };
-struct mock
-{
+struct mock {
     struct write_rec w[16];
     unsigned n, reads, delay, fail;
 };
-static void write_mock(void *ctx, uintptr_t a, uint32_t v)
-{
+static void write_mock(void *ctx, uintptr_t a, uint32_t v) {
     struct mock *m = ctx;
     assert(m->n < 16);
     m->w[m->n++] = (struct write_rec){a, v};
 }
-static uint32_t read_mock(void *ctx, uintptr_t a)
-{
+static uint32_t read_mock(void *ctx, uintptr_t a) {
     struct mock *m = ctx;
     ++m->reads;
     if (m->fail)
@@ -29,12 +25,10 @@ static uint32_t read_mock(void *ctx, uintptr_t a)
         return m->n == 3 ? 1 : 0;
     return 0x8000U;
 }
-static void delay_mock(void *ctx, unsigned us)
-{
+static void delay_mock(void *ctx, unsigned us) {
     ((struct mock *)ctx)->delay += us;
 }
-int main(void)
-{
+int main(void) {
     struct mock m = {0};
     struct cold_io io = {&m, read_mock, write_mock, delay_mock};
     assert(cold_global_handshake(&io, 4) == COLD_OK);
@@ -42,8 +36,7 @@ int main(void)
     const uintptr_t a[] = {0xfd8d8110UL, 0xfd8d8160UL, 0xfd8d8154UL,
                            0xfd8d8154UL, 0xfd8d8160UL, 0xfd8d8110UL};
     const uint32_t v[] = {0xf000f000U, 0x30003U, 0x30003U, 0x30000U, 0x30000U, 0xf0000000U};
-    for (unsigned i = 0; i < 6; i++)
-    {
+    for (unsigned i = 0; i < 6; i++) {
         assert(m.w[i].a == a[i]);
         assert(m.w[i].v == v[i]);
     }

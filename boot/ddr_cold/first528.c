@@ -9,22 +9,17 @@ int cold_dfi_complete_fragment(const struct cold_io *, unsigned, unsigned);
 int cold_mrw_fragment(const struct cold_io *, unsigned, unsigned, unsigned, unsigned, unsigned);
 int cold_phy_ack_fragment(const struct cold_io *, unsigned, unsigned);
 int cold_switch528_fragment(const struct cold_io *, unsigned, unsigned);
-static uint32_t rd(const struct cold_io *i, uintptr_t a)
-{
+static uint32_t rd(const struct cold_io *i, uintptr_t a) {
     return i->read(i->ctx, a);
 }
-static void wr(const struct cold_io *i, uintptr_t a, uint32_t v)
-{
+static void wr(const struct cold_io *i, uintptr_t a, uint32_t v) {
     i->write(i->ctx, a, v);
 }
-static void rmw(const struct cold_io *i, uintptr_t a, uint32_t keep, uint32_t bits)
-{
+static void rmw(const struct cold_io *i, uintptr_t a, uint32_t keep, uint32_t bits) {
     wr(i, a, (rd(i, a) & keep) | bits);
 }
-static int wait(const struct cold_io *i, uintptr_t a, uint32_t mask, uint32_t v, unsigned n)
-{
-    while (n--)
-    {
+static int wait(const struct cold_io *i, uintptr_t a, uint32_t mask, uint32_t v, unsigned n) {
+    while (n--) {
         if ((rd(i, a) & mask) == v)
             return 0;
         if (n)
@@ -32,28 +27,22 @@ static int wait(const struct cold_io *i, uintptr_t a, uint32_t mask, uint32_t v,
     }
     return COLD_TIMEOUT;
 }
-static uintptr_t b(unsigned ch)
-{
+static uintptr_t b(unsigned ch) {
     return 0xf7000000UL + ch * 0x1000000UL;
 }
-static uintptr_t p(unsigned ch)
-{
+static uintptr_t p(unsigned ch) {
     return 0xfe0c0000UL + ch * 0x10000UL;
 }
-static uintptr_t g(unsigned ch)
-{
+static uintptr_t g(unsigned ch) {
     return (ch < 2 ? 0xfd59c000UL : 0xfd59d000UL) + 0x130 + (ch & 1) * 4;
 }
-static uintptr_t reset(unsigned ch)
-{
+static uintptr_t reset(unsigned ch) {
     return 0xfd7c0000UL + 4 * (0x294 + ch + ch / 2);
 }
-static uint32_t reset_mask(unsigned ch)
-{
+static uint32_t reset_mask(unsigned ch) {
     return 0x1180U >> (4 * (ch & 1));
 }
-static void prefix(const struct cold_io *i, unsigned ch)
-{
+static void prefix(const struct cold_io *i, unsigned ch) {
     uintptr_t pc = 0xfd800000UL + ch * 0x4000UL, r = reset(ch), gr = g(ch), ph = p(ch);
     uint32_t sh = 4 * (ch & 1), bit = 0x40U >> sh, m = reset_mask(ch), last = 8U >> (3 * (ch & 1));
     wr(i, pc, 0x80008000); /* 17bc, 24 MHz bypass A */
@@ -82,8 +71,7 @@ static void prefix(const struct cold_io *i, unsigned ch)
     wr(i, r, last << 16);
     i->delay_us(i->ctx, 50);
 }
-static void map_initial(const struct cold_io *i, unsigned ch)
-{
+static void map_initial(const struct cold_io *i, unsigned ch) {
     /* Original 11530, row4, initial equal row17, two-rank candidate. */
     static const uint32_t words[] = {0x3f3f3f07, 0x00070707, 0x00003f3f, 0x1f000000, 0,
                                      0x1f080808, 0x08080808, 0x08080808, 0x08080808, 0x00000808};
@@ -94,23 +82,19 @@ static void map_initial(const struct cold_io *i, unsigned ch)
     rmw(i, a + 0x1c, ~0U, 0x1f000000); /* 91d4, disable row18 */
 }
 #define ST(s, n)                                                                                   \
-    do                                                                                             \
-    {                                                                                              \
+    do {                                                                                           \
         out->stage = (s);                                                                          \
         out->ch = (n);                                                                             \
     } while (0)
 #define TRY(expr)                                                                                  \
-    do                                                                                             \
-    {                                                                                              \
+    do {                                                                                           \
         int rc = (expr);                                                                           \
-        if (rc)                                                                                    \
-        {                                                                                          \
+        if (rc) {                                                                                  \
             out->rc = rc;                                                                          \
             return rc;                                                                             \
         }                                                                                          \
     } while (0)
-int cold_first528(const struct cold_io *i, unsigned polls, struct first528_result *out)
-{
+int cold_first528(const struct cold_io *i, unsigned polls, struct first528_result *out) {
     if (!out)
         return COLD_BAD_ARG;
     *out = (struct first528_result){.stage = F528_NONE, .ch = 4, .rc = COLD_BAD_ARG};
@@ -121,8 +105,7 @@ int cold_first528(const struct cold_io *i, unsigned polls, struct first528_resul
     uint32_t mode = rd(i, cru + 0x280), sel = rd(i, cru + 0x304);
     wr(i, cru + 0x280, 0x03000000);
     wr(i, cru + 0x304, 0x0fc009c0);
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         uintptr_t base = b(ch), c = base + 0x10000, a = base + 0x20000;
         ST(F528_RESET, ch);
         prefix(i, ch);
@@ -150,18 +133,15 @@ int cold_first528(const struct cold_io *i, unsigned polls, struct first528_resul
         TRY(cold_phy528_timing(i, ch));
     }
     /* 8e7c..8edc: ALL starts must finish before any completion. */
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         ST(F528_DFI_START, ch);
         TRY(cold_dfi_start_fragment(i, ch, polls));
     }
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         ST(F528_DFI_COMPLETE, ch);
         TRY(cold_dfi_complete_fragment(i, ch, polls));
     }
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         uintptr_t base = b(ch), c = base + 0x10000;
         ST(F528_NORMAL, ch);
         TRY(wait(i, c + 0x14, 7, 1, polls));
@@ -186,8 +166,7 @@ int cold_first528(const struct cold_io *i, unsigned polls, struct first528_resul
     ST(F528_RESTORE, 4);
     wr(i, cru + 0x280, mode | 0xffff0000U);
     wr(i, cru + 0x304, sel | 0xffff0000U);
-    for (unsigned ch = 0; ch < 4; ch++)
-    {
+    for (unsigned ch = 0; ch < 4; ch++) {
         uintptr_t gr = g(ch), ph = p(ch);
         ST(F528_PHY_READY, ch);
         wr(i, gr, 0x00200020);

@@ -1,7 +1,6 @@
 #include <assert.h>
 #include "dsi2_core.h"
-int main(void)
-{
+int main(void) {
     struct dsi2_packet p;
     struct dsi2_cru_plan c;
     const uint8_t a[] = {0x11}, b[] = {0x3a, 0x77}, d[] = {0xb0, 1, 2, 3, 4};

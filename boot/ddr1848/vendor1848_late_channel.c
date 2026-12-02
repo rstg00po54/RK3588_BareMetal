@@ -1,16 +1,14 @@
 #include "vendor1848_late_channel.h"
 #include "dfs_post.h"
 #define STEP(st, call)                                                                             \
-    do                                                                                             \
-    {                                                                                              \
+    do {                                                                                           \
         out->stage = (st);                                                                         \
         out->error = (call);                                                                       \
         if (out->error)                                                                            \
             return out->error;                                                                     \
     } while (0)
 int vendor1848_late_channel(dfs_native *s, uint64_t h, uint64_t r, unsigned ch, unsigned gates,
-                            struct vendor1848_late_result *out)
-{
+                            struct vendor1848_late_result *out) {
     if (!out)
         return -1;
     *out = (struct vendor1848_late_result){0};
@@ -21,8 +19,7 @@ int vendor1848_late_channel(dfs_native *s, uint64_t h, uint64_t r, unsigned ch, 
         return out->error = -1;
     /* Entry validates type/rank/frequency/bank/descriptors before MMIO. */
     STEP(V1848_ENTRY, vendor1848_late_entry(s, h, r, ch, &out->entry));
-    if (gates == 3)
-    {
+    if (gates == 3) {
         STEP(V1848_PHY_SCAN, vendor1848_phy_scan(s, h, r, ch, &out->phy));
         STEP(V1848_DRAM_SCAN, vendor1848_dram_scan(s, h, r, ch, &out->dram));
         STEP(V1848_APPLY, vendor1848_apply_vref(s, h, r, ch, &out->phy, &out->dram));

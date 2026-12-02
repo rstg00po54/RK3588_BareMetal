@@ -1,8 +1,7 @@
 #ifndef DDR_TRAIN528_MODE8_H
 #define DDR_TRAIN528_MODE8_H
 #include "cold_steps.h"
-struct cold_mode8_result
-{
+struct cold_mode8_result {
     uint32_t raw[10], fine[10], coarse_lo, coarse_hi;
     unsigned period;
 };

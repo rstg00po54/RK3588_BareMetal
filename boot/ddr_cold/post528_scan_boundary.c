@@ -1,37 +1,29 @@
 #include "post528_scan_boundary.h"
 int lp4x_posttrain_grf(uint32_t, uint32_t, uint32_t *);
-static int valid(const struct cold_io *i, unsigned ch)
-{
+static int valid(const struct cold_io *i, unsigned ch) {
     return i && i->read && i->write && i->delay_us && ch < 4;
 }
-static uint32_t rd(const struct cold_io *i, uintptr_t a)
-{
+static uint32_t rd(const struct cold_io *i, uintptr_t a) {
     return i->read(i->ctx, a);
 }
-static void wr(const struct cold_io *i, uintptr_t a, uint32_t v)
-{
+static void wr(const struct cold_io *i, uintptr_t a, uint32_t v) {
     i->write(i->ctx, a, v);
 }
-static void rmw(const struct cold_io *i, uintptr_t a, uint32_t keep, uint32_t set)
-{
+static void rmw(const struct cold_io *i, uintptr_t a, uint32_t keep, uint32_t set) {
     wr(i, a, (rd(i, a) & keep) | set);
 }
-static uintptr_t b(unsigned ch)
-{
+static uintptr_t b(unsigned ch) {
     return 0xf7000000UL + ch * 0x1000000UL;
 }
-static uintptr_t p(unsigned ch)
-{
+static uintptr_t p(unsigned ch) {
     return 0xfe0c0000UL + ch * 0x10000UL;
 }
-static uintptr_t g(unsigned ch)
-{
+static uintptr_t g(unsigned ch) {
     return ch < 2 ? 0xfd59c000UL : 0xfd59d000UL;
 }
 /* ccb4..cd74: save before masking; timeout requires cold reset. */
 int post528_scan_pause(const struct cold_io *i, unsigned ch, unsigned polls,
-                       struct post528_scan_saved *s)
-{
+                       struct post528_scan_saved *s) {
     if (!valid(i, ch) || !polls || !s || s->active)
         return COLD_BAD_ARG;
     uintptr_t c = b(ch) + 0x10000, gc = g(ch) + 0x30 * (ch & 1), gs = g(ch) + 0x130 + 4 * (ch & 1);
@@ -39,8 +31,7 @@ int post528_scan_pause(const struct cold_io *i, unsigned ch, unsigned polls,
     s->c180 = rd(i, c + 0x180);
     s->active = 1;
     rmw(i, c + 0x180, 0xfffbfd00U, 0);
-    while ((rd(i, c + 0x14) & 7) != 1)
-    {
+    while ((rd(i, c + 0x14) & 7) != 1) {
         if (!--polls)
             return COLD_TIMEOUT;
         i->delay_us(i->ctx, 1);
@@ -56,8 +47,7 @@ int post528_scan_pause(const struct cold_io *i, unsigned ch, unsigned polls,
     return COLD_OK;
 }
 /* cd78..ce20: recompute latency, restore saved fields in original order. */
-int post528_scan_resume(const struct cold_io *i, unsigned ch, struct post528_scan_saved *s)
-{
+int post528_scan_resume(const struct cold_io *i, unsigned ch, struct post528_scan_saved *s) {
     if (!valid(i, ch) || !s || s->active != 2 || s->ch != ch)
         return COLD_BAD_ARG;
     uintptr_t c = b(ch) + 0x10000, gc = g(ch) + 0x30 * (ch & 1), gs = g(ch) + 0x130 + 4 * (ch & 1);
@@ -75,8 +65,7 @@ int post528_scan_resume(const struct cold_io *i, unsigned ch, struct post528_sca
 }
 /* 41b8 mask10, final control argument 0, observed fixed 528 path.
  * Only public entry/exit; no CA measurement or result selection here. */
-int post528_scan_shell(const struct cold_io *i, unsigned ch)
-{
+int post528_scan_shell(const struct cold_io *i, unsigned ch) {
     if (!valid(i, ch))
         return COLD_BAD_ARG;
     uintptr_t c = b(ch) + 0x10000, h = p(ch);

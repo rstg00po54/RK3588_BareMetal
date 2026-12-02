@@ -5,8 +5,7 @@
  * the actual accessible header byte count, not an untrusted header field. */
 int vendor1848_vref_gates(const dfs_prepare_io *, uint64_t header, unsigned header_bytes,
                           uint32_t freq, unsigned *gates);
-struct vendor1848_walk_result
-{
+struct vendor1848_walk_result {
     unsigned stage, first_channel, first_phase, word, writes, reads, mismatches;
     uint32_t expected, observed;
     uint64_t first_bad;

@@ -1,37 +1,30 @@
 #include "vendor1848_delay.h"
 #include "training_high_dispatch.h"
-struct ctx
-{
+struct ctx {
     dfs_native *s;
     uint64_t ctl, phy;
 };
-static uint32_t rd(void *v, unsigned sp, uint32_t off)
-{
+static uint32_t rd(void *v, unsigned sp, uint32_t off) {
     struct ctx *c = v;
     return c->s->base->read(c->s->base->ctx, (sp ? c->phy : c->ctl) + off);
 }
-static void wr(void *v, unsigned sp, uint32_t off, uint32_t x)
-{
+static void wr(void *v, unsigned sp, uint32_t off, uint32_t x) {
     struct ctx *c = v;
     c->s->base->write(c->s->base->ctx, (sp ? c->phy : c->ctl) + off, x);
 }
-static void delay(void *v, uint32_t us)
-{
+static void delay(void *v, uint32_t us) {
     struct ctx *c = v;
     c->s->delay(c->s->base->ctx, us);
 }
-static void rm(struct ctx *c, uint32_t off, uint32_t mask, uint32_t bits)
-{
+static void rm(struct ctx *c, uint32_t off, uint32_t mask, uint32_t bits) {
     wr(c, 1, off, (rd(c, 1, off) & mask) | bits);
 }
-static int pulse(struct ctx *c)
-{
+static int pulse(struct ctx *c) {
     uint64_t a[6] = {c->phy}, ret;
     return dfs_native_call(c->s, 0x16c0, a, &ret);
 }
 int vendor1848_delay_scan(dfs_native *s, uint64_t h, uint64_t r, unsigned ch,
-                          struct vendor1848_delay_result *out)
-{
+                          struct vendor1848_delay_result *out) {
     if (!out)
         return -1;
     *out = (struct vendor1848_delay_result){0};
@@ -50,8 +43,7 @@ int vendor1848_delay_scan(dfs_native *s, uint64_t h, uint64_t r, unsigned ch,
     struct cold_io io = {&c, rd, wr, delay};
     out->stage = 1;
     for (unsigned fine = 0; fine < 8; fine++)
-        for (unsigned coarse = 0; coarse < 8; coarse++)
-        {
+        for (unsigned coarse = 0; coarse < 8; coarse++) {
             if (fine && coarse)
                 continue;
             uint32_t v = 0x200u | (fine << 11) | (coarse << 15);
@@ -63,8 +55,7 @@ int vendor1848_delay_scan(dfs_native *s, uint64_t h, uint64_t r, unsigned ch,
             rc = training_high_dispatch_ex(&io, 1848, 0, 0, 0, 16, s->polls, 0, 0);
             if (rc)
                 return rc;
-            for (unsigned j = 0; j < 16; j++)
-            {
+            for (unsigned j = 0; j < 16; j++) {
                 unsigned off = 12 * (j & 7), shift = 16 * (j / 8);
                 uint32_t a = rd(&c, 1, 0x190 + off), b = rd(&c, 1, 0x614 + off);
                 uint32_t score = (((a >> shift) & 1023u) - ((b >> shift) & 1023u)) * 2u;
@@ -74,8 +65,7 @@ int vendor1848_delay_scan(dfs_native *s, uint64_t h, uint64_t r, unsigned ch,
             out->candidates++;
         }
     out->stage = 2;
-    for (unsigned j = 0; j < 16; j++)
-    {
+    for (unsigned j = 0; j < 16; j++) {
         uint32_t v = out->lanes[j];
         if (!(v >> 16))
             out->zero_scores++;

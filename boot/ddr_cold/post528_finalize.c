@@ -7,8 +7,7 @@ int post528_finalize_reference(const struct cold_io *i, const struct probe528_re
                                post528_publish_bytes publish, void *ctx,
                                const uint8_t tags[POST528_ATAG_SIZE],
                                const uint8_t param[POST528_PARAM_SIZE],
-                               struct post528_finalize_result *r)
-{
+                               struct post528_finalize_result *r) {
     if (!i || !i->read || !i->write || !p || !s || late_mask != 15 || !publish || !tags || !param ||
         !r)
         return COLD_BAD_ARG;

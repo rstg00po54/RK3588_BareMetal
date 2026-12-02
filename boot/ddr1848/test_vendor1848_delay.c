@@ -4,21 +4,18 @@
 #define H 0x100000ull
 #define R 0x102000ull
 #define T 0x104000ull
-struct mock
-{
+struct mock {
     uint32_t phy[1024], ctl[0x20000 / 4], hash;
     unsigned n, w, delays, positive, points, timeout;
 };
-static void event(struct mock *m, unsigned w, uint64_t a, uint32_t v)
-{
+static void event(struct mock *m, unsigned w, uint64_t a, uint32_t v) {
     m->n++;
     m->w += w;
     m->hash = (m->hash ^ w) * 16777619u;
     m->hash = (m->hash ^ (uint32_t)a) * 16777619u;
     m->hash = (m->hash ^ v) * 16777619u;
 }
-static uint32_t rd(void *x, uint64_t a)
-{
+static uint32_t rd(void *x, uint64_t a) {
     struct mock *m = x;
     uint32_t v;
     if (a == R)
@@ -31,8 +28,7 @@ static uint32_t rd(void *x, uint64_t a)
         return 19;
     if (a == T + 0x1ec)
         return 16;
-    if (a >= 0xfe0c0000 && a < 0xfe0c1000)
-    {
+    if (a >= 0xfe0c0000 && a < 0xfe0c1000) {
         unsigned o = a - 0xfe0c0000;
         v = m->phy[o / 4];
         if (o == 0xa24 && (v & 1) && !m->timeout)
@@ -47,11 +43,9 @@ static uint32_t rd(void *x, uint64_t a)
             v = 0x20002;
         if (o >= 0x1f0 && o <= 0x254)
             v = o == 0x254 ? 0 : 0xe000d8;
-        if (m->positive && m->points <= 15)
-        {
+        if (m->positive && m->points <= 15) {
             unsigned base = o < 0x614 ? 0x190 : 0x614;
-            if (o >= base && o <= base + 84 && (o - base) % 12 == 0)
-            {
+            if (o >= base && o <= base + 84 && (o - base) % 12 == 0) {
                 int j = (o - base) / 12, k = (m->phy[0xb00 / 4] >> 15) & 7,
                     f = (m->phy[0xb00 / 4] >> 11) & 7;
                 int dl = k - (j + 2) % 8, df = f - (j + 3) % 8, dh = k - (j + 5) % 8,
@@ -68,33 +62,26 @@ static uint32_t rd(void *x, uint64_t a)
                     ((uint32_t)(120 + (base == 0x190 ? 40 - dh * 3 - dg * 2 : 0)) << 16);
             }
         }
-    }
-    else
-    {
+    } else {
         assert(a >= 0xf7000000 && a < 0xf7020000);
         v = m->ctl[(a - 0xf7000000) / 4];
     }
     event(m, 0, a, v);
     return v;
 }
-static void wr(void *x, uint64_t a, uint32_t v)
-{
+static void wr(void *x, uint64_t a, uint32_t v) {
     struct mock *m = x;
-    if (a >= 0xfe0c0000 && a < 0xfe0c1000)
-    {
+    if (a >= 0xfe0c0000 && a < 0xfe0c1000) {
         m->phy[(a - 0xfe0c0000) / 4] = v;
         if (a == 0xfe0c0b00)
             m->points++;
-    }
-    else
-    {
+    } else {
         assert(a >= 0xf7000000 && a < 0xf7020000);
         m->ctl[(a - 0xf7000000) / 4] = v;
     }
     event(m, 1, a, v);
 }
-static uint64_t rq(void *x, uint64_t a)
-{
+static uint64_t rq(void *x, uint64_t a) {
     (void)x;
     if (a == H)
         return 0xf7000000;
@@ -105,16 +92,13 @@ static uint64_t rq(void *x, uint64_t a)
     assert(0);
     return 0;
 }
-static void delay(void *x, uint32_t us)
-{
+static void delay(void *x, uint32_t us) {
     struct mock *m = x;
     assert(us == 1);
     m->delays++;
 }
-int main(void)
-{
-    for (unsigned mode = 0; mode < 3; mode++)
-    {
+int main(void) {
+    for (unsigned mode = 0; mode < 3; mode++) {
         struct mock m = {.hash = 2166136261u, .positive = mode == 1, .timeout = mode == 2};
         m.ctl[0x10280 / 4] = 0x20000000;
         const uint32_t seed[][2] = {{0xb8, 0x738},      {0xb0, 0x2ef60},   {4, 0x10420028},
@@ -131,8 +115,7 @@ int main(void)
         int rc = vendor1848_delay_scan(&s, H, R, 0, &o);
         printf("rc=%d stage=%u candidates=%u zero=%u events=%u writes=%u hash=%08x\n", rc, o.stage,
                o.candidates, o.zero_scores, m.n, m.w, m.hash);
-        if (mode == 2)
-        {
+        if (mode == 2) {
             assert(rc == -2 && o.stage == 1 && !o.candidates && m.points == 1);
             continue;
         }

@@ -3,15 +3,12 @@
 #include "post528_scan_sweep.h"
 /* Union of fields changed by both sweep implementations. The group
  * sweep uses keep=0x47ff and ORs bit9, hence includes high fields. */
-static uint32_t tap_mask(unsigned j)
-{
+static uint32_t tap_mask(unsigned j) {
     return j < 18 ? 0x0003ba00U : 0xffffba00U;
 }
 static int restore_taps(const struct cold_io *i, uintptr_t p, const uint32_t saved[20],
-                        struct post528_late_result *r)
-{
-    for (unsigned j = 0; j < 20; j++)
-    {
+                        struct post528_late_result *r) {
+    for (unsigned j = 0; j < 20; j++) {
         uintptr_t a = p + 0xb00 + 4 * j;
         uint32_t m = tap_mask(j);
         i->write(i->ctx, a, (i->read(i->ctx, a) & ~m) | (saved[j] & m));
@@ -33,8 +30,7 @@ static int restore_taps(const struct cold_io *i, uintptr_t p, const uint32_t sav
  * Default path remains unchanged; optional retention is a diagnostic
  * hypothesis, not a reconstruction of an additional vendor branch. */
 static int late_impl(const struct cold_io *i, unsigned ch, unsigned polls,
-                     struct post528_late_result *r, unsigned retain)
-{
+                     struct post528_late_result *r, unsigned retain) {
     if (!i || !i->read || !i->write || !i->delay_us || ch >= 4 || !polls || !r)
         return COLD_BAD_ARG;
     struct post528_scan_saved s = {0};
@@ -66,8 +62,7 @@ static int late_impl(const struct cold_io *i, unsigned ch, unsigned polls,
         r->zero_scores += !(r->groups[j] >> 16);
     for (unsigned j = 0; j < 16; j++)
         r->zero_scores += !(r->lanes[j] >> 16);
-    if (retain && r->zero_scores)
-    {
+    if (retain && r->zero_scores) {
         if (r->zero_scores != 18)
             return -11;
         rc = restore_taps(i, p, saved, r);
@@ -86,21 +81,18 @@ static int late_impl(const struct cold_io *i, unsigned ch, unsigned polls,
     return COLD_OK;
 }
 int post528_late_channel(const struct cold_io *i, unsigned ch, unsigned polls,
-                         struct post528_late_result *r)
-{
+                         struct post528_late_result *r) {
     return late_impl(i, ch, polls, r, 0);
 }
 int post528_late_channel_retain(const struct cold_io *i, unsigned ch, unsigned polls,
-                                struct post528_late_result *r)
-{
+                                struct post528_late_result *r) {
     return late_impl(i, ch, polls, r, 1);
 }
 
 /* Each channel gets one independent subset, using the same pause/resume
  * boundary. No memory accesses until resume succeeds. */
 int post528_late_subset(const struct cold_io *i, unsigned ch, unsigned polls, unsigned kind,
-                        struct post528_late_result *r)
-{
+                        struct post528_late_result *r) {
     if (!i || !i->read || !i->write || !i->delay_us || ch >= 4 || kind >= 4 || !polls || !r)
         return COLD_BAD_ARG;
     *r = (struct post528_late_result){0};
@@ -110,14 +102,12 @@ int post528_late_subset(const struct cold_io *i, unsigned ch, unsigned polls, un
     rc = post528_scan_pause(i, ch, polls, &s);
     if (rc)
         return rc;
-    if (kind == 1 || kind == 2)
-    {
+    if (kind == 1 || kind == 2) {
         r->stage = 2;
         rc = post528_scan_sweep_first(i, ch, r->groups);
         if (rc)
             return rc;
-        if (kind == 2)
-        {
+        if (kind == 2) {
             r->stage = 3;
             rc = post528_scan_shell(i, ch);
             if (rc)
@@ -127,9 +117,7 @@ int post528_late_subset(const struct cold_io *i, unsigned ch, unsigned polls, un
             if (rc)
                 return rc;
         }
-    }
-    else if (kind == 3)
-    {
+    } else if (kind == 3) {
         r->stage = 5;
         rc = cold_train528_mode8(i, ch, polls, &r->mode8);
         if (rc)
@@ -144,7 +132,6 @@ int post528_late_subset(const struct cold_io *i, unsigned ch, unsigned polls, un
 }
 
 int post528_late_split(const struct cold_io *i, unsigned ch, unsigned polls,
-                       struct post528_late_result *r)
-{
+                       struct post528_late_result *r) {
     return post528_late_subset(i, ch, polls, ch, r);
 }

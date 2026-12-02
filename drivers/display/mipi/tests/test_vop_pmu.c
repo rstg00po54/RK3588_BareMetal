@@ -2,16 +2,13 @@
 #include "vop_pmu.h"
 #define B(n) (1u << (n))
 #define BUS (B(13) | B(14))
-struct fake
-{
+struct fake {
     uint32_t pwr, mem, repair, chain, req, ack, idle, gates;
     unsigned writes, elapsed, stall;
 };
-static int rd(void *p, uintptr_t a, uint32_t *v)
-{
+static int rd(void *p, uintptr_t a, uint32_t *v) {
     struct fake *f = p;
-    switch (a)
-    {
+    switch (a) {
         case 0xfd8d8150:
             *v = f->pwr;
             break;
@@ -41,17 +38,14 @@ static int rd(void *p, uintptr_t a, uint32_t *v)
     }
     return 0;
 }
-static int wr(void *p, uintptr_t a, uint32_t v)
-{
+static int wr(void *p, uintptr_t a, uint32_t v) {
     struct fake *f = p;
     f->writes++;
-    switch (a)
-    {
+    switch (a) {
         case 0xfd8d8150:
             assert(v == 0x20000);
             f->pwr = 0;
-            if (f->stall != 1)
-            {
+            if (f->stall != 1) {
                 f->chain = B(25);
                 f->repair = B(16);
             }
@@ -73,17 +67,14 @@ static int wr(void *p, uintptr_t a, uint32_t v)
     }
     return 0;
 }
-static void delay(void *p, unsigned us)
-{
+static void delay(void *p, unsigned us) {
     ((struct fake *)p)->elapsed += us;
 }
-static struct fake cold(int retained)
-{
+static struct fake cold(int retained) {
     return (struct fake){
         .pwr = B(1), .mem = retained ? 0 : B(25), .req = BUS, .ack = BUS, .idle = BUS};
 }
-int main(void)
-{
+int main(void) {
     struct fake f = cold(0);
     struct vop_pmu_result r;
     struct vop_pmu_io io = {&f, rd, wr, delay, 1};

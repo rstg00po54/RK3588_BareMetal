@@ -2,16 +2,13 @@
 #define P(o) p[(o) / 4]
 #define T(o) t[(o) / 4]
 static uint32_t read_trace(const struct ctl_write *seed, unsigned seeds,
-                           const struct ctl_write *out, unsigned n, uint32_t o)
-{
-    while (n)
-    {
+                           const struct ctl_write *out, unsigned n, uint32_t o) {
+    while (n) {
         --n;
         if (out[n].offset == o)
             return out[n].value;
     }
-    while (seeds)
-    {
+    while (seeds) {
         --seeds;
         if (seed[seeds].offset == o)
             return seed[seeds].value;
@@ -20,23 +17,20 @@ static uint32_t read_trace(const struct ctl_write *seed, unsigned seeds,
 }
 #define RD(o) read_trace(seed, seeds, out, (unsigned)n, (o))
 #define W(o, v)                                                                                    \
-    do                                                                                             \
-    {                                                                                              \
+    do {                                                                                           \
         uint32_t val = (v);                                                                        \
         out[n++] = (struct ctl_write){(o), val};                                                   \
     } while (0)
 #define RMW(o, m, v) W((o), (RD(o) & (m)) | (v))
 #define CW(o, v) W(0x10000u + (o), (v))
 #define CRMW(o, m, v) RMW(0x10000u + (o), (m), (v))
-static uint32_t q(uint32_t x, uint32_t d)
-{
+static uint32_t q(uint32_t x, uint32_t d) {
     return ((d ? x / d : 0) + 1023u) / 1024u + 1u;
 }
 int ctl_init_lp4(const uint32_t *p, uint32_t *t, uint32_t h0, uint32_t h4, uint32_t freq,
                  uint32_t ranks, uint32_t geom_c, uint32_t geom10, uint32_t mode, uint32_t header14,
                  const uint8_t *row, const struct ctl_write *seed, unsigned seeds,
-                 struct ctl_write *out)
-{
+                 struct ctl_write *out) {
     if (!p || !t || !row || !out || (!seed && seeds) || (P(0x28) != 7 && P(0x28) != 8))
         return -1;
     int n = 0;
@@ -63,8 +57,7 @@ int ctl_init_lp4(const uint32_t *p, uint32_t *t, uint32_t h0, uint32_t h4, uint3
     CRMW(0x500, 0xffeefeeeu, 0x00100011u);
     CW(0x18c, 0);
     CRMW(0x510, ~0u, 4);
-    if (h0)
-    {
+    if (h0) {
         CW(0x104, 1);
         CW(0x108, 1);
         CRMW(0x118, ~1u, 0);

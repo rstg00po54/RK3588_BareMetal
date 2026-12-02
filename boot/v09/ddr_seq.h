@@ -4,18 +4,15 @@ static const struct ddr_reg ddr_seq_regs[] = {
     {0x120, "SEQ_STATUS_120"},
     {0x184, "SEQ_STATUS_184"},
 };
-static void ddr_seq(void)
-{
+static void ddr_seq(void) {
     puts0("[DDRSEQ] FD8D8000 raw status; no writes\n");
     if (ddr_regs(0xfd8d8000UL, ddr_seq_regs, sizeof(ddr_seq_regs) / sizeof(ddr_seq_regs[0])))
         puts0("[DDRSEQ] snapshot complete\n");
 }
 
 static volatile uint32_t mem_scratch[1024] __attribute__((aligned(64)));
-static uint32_t mem_pattern(unsigned pass, unsigned i)
-{
-    switch (pass)
-    {
+static uint32_t mem_pattern(unsigned pass, unsigned i) {
+    switch (pass) {
         case 0:
             return 0;
         case 1:
@@ -32,25 +29,20 @@ static uint32_t mem_pattern(unsigned pass, unsigned i)
             return 1U << (pass - 6);
     }
 }
-static void memtest(void)
-{
-    if (SYS(SCTLR_EL3) & 5)
-    {
+static void memtest(void) {
+    if (SYS(SCTLR_EL3) & 5) {
         puts0("[MEMTEST] requires MMU and D-cache off\n");
         return;
     }
     val("[MEMTEST] scratch", (uintptr_t)mem_scratch, 16);
     val("[MEMTEST] bytes", sizeof(mem_scratch), 8);
-    for (unsigned p = 0; p < 38; ++p)
-    {
+    for (unsigned p = 0; p < 38; ++p) {
         for (unsigned i = 0; i < 1024; ++i)
             mem_scratch[i] = mem_pattern(p, i);
         __asm__ volatile("dsb sy" ::: "memory");
-        for (unsigned i = 0; i < 1024; ++i)
-        {
+        for (unsigned i = 0; i < 1024; ++i) {
             uint32_t got = mem_scratch[i], want = mem_pattern(p, i);
-            if (got != want)
-            {
+            if (got != want) {
                 val("[MEMTEST] failing pass", p, 2);
                 val("address", (uintptr_t)&mem_scratch[i], 16);
                 val("expected", want, 8);

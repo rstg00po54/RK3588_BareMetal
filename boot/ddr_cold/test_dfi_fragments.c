@@ -6,22 +6,18 @@ int cold_dfi_complete_fragment(const struct cold_io *, unsigned, unsigned);
 int cold_mrw_fragment(const struct cold_io *, unsigned, unsigned, unsigned, unsigned, unsigned);
 int cold_phy_ack_fragment(const struct cold_io *, unsigned, unsigned);
 int cold_mrr_fragment(const struct cold_io *, unsigned, unsigned, unsigned, unsigned, uint8_t *);
-struct rec
-{
+struct rec {
     uintptr_t a;
     uint32_t v;
 };
-struct mock
-{
+struct mock {
     struct rec w[16];
     unsigned n, delay, fail, mrr;
 };
-static uint32_t read_mock(void *ctx, uintptr_t a)
-{
+static uint32_t read_mock(void *ctx, uintptr_t a) {
     struct mock *m = ctx;
     unsigned off = a & 0xfff;
-    if (m->mrr)
-    {
+    if (m->mrr) {
         if (off == 0x90)
             return m->n < 4 ? (m->fail == 7 ? 1 : 0) : (m->fail == 9 ? 0 : 0x10000);
         if (off == 0x80 && m->n >= 3)
@@ -52,22 +48,18 @@ static uint32_t read_mock(void *ctx, uintptr_t a)
         return 0xabcdef01;
     return 0;
 }
-static void write_mock(void *ctx, uintptr_t a, uint32_t v)
-{
+static void write_mock(void *ctx, uintptr_t a, uint32_t v) {
     struct mock *m = ctx;
     assert(m->n < 16);
     m->w[m->n++] = (struct rec){a, v};
 }
-static void delay_mock(void *ctx, unsigned us)
-{
+static void delay_mock(void *ctx, unsigned us) {
     ((struct mock *)ctx)->delay += us;
 }
-static void eq(struct mock *m, unsigned i, uintptr_t a, uint32_t v)
-{
+static void eq(struct mock *m, unsigned i, uintptr_t a, uint32_t v) {
     assert(i < m->n && m->w[i].a == a && m->w[i].v == v);
 }
-int main(void)
-{
+int main(void) {
     struct mock m = {0};
     struct cold_io io = {&m, read_mock, write_mock, delay_mock};
     assert(cold_dfi_start_fragment(&io, 0, 4) == COLD_OK && m.n == 4);
@@ -78,8 +70,7 @@ int main(void)
     assert(cold_dfi_complete_fragment(&io, 0, 4) == COLD_OK && m.n == 8);
     eq(&m, 5, 0xf7010510UL, 4);
     eq(&m, 6, 0xf7010510UL, 5);
-    for (unsigned f = 1; f <= 2; f++)
-    {
+    for (unsigned f = 1; f <= 2; f++) {
         m = (struct mock){.fail = f};
         assert(cold_dfi_start_fragment(&io, 0, 4) == COLD_TIMEOUT);
         assert(m.n == 4 && m.delay == 3);
@@ -89,8 +80,7 @@ int main(void)
     eq(&m, 0, 0xf9010080UL, 0x30);
     eq(&m, 1, 0xf9010084UL, 0xb5c);
     eq(&m, 2, 0xf9010080UL, 0x80000030);
-    for (unsigned f = 3; f <= 5; f++)
-    {
+    for (unsigned f = 3; f <= 5; f++) {
         m = (struct mock){.fail = f};
         assert(cold_mrw_fragment(&io, 0, 3, 11, 0, 4) == COLD_TIMEOUT);
         assert(m.n == (f == 3 ? 0 : 3) && m.delay == 3);
@@ -112,8 +102,7 @@ int main(void)
     eq(&m, 1, 0xf7010080UL, 0x11);
     eq(&m, 2, 0xf7010084UL, 0x800);
     eq(&m, 3, 0xf7010080UL, 0x80000011);
-    for (unsigned f = 7; f <= 9; f++)
-    {
+    for (unsigned f = 7; f <= 9; f++) {
         data = 0xa5;
         m = (struct mock){.mrr = 1, .fail = f};
         assert(cold_mrr_fragment(&io, 0, 1, 8, 4, &data) == COLD_TIMEOUT);

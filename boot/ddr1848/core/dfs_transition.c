@@ -4,25 +4,21 @@
 #define SET(a, m) W(a, R(a) | (m))
 #define CLR(a, m) W(a, R(a) & ~(uint32_t)(m))
 #define CALL(fn, a, b, c, d)                                                                       \
-    do                                                                                             \
-    {                                                                                              \
+    do {                                                                                           \
         const uint64_t args[4] = {(a), (b), (c), (d)};                                             \
         if (io->helper(io->ctx, (fn), args, &ret) < 0)                                             \
             return -3;                                                                             \
     } while (0)
 #define COMMIT() CALL(0x2730, B, 0, 0, 0)
 #define WAIT(a, m, v)                                                                              \
-    do                                                                                             \
-    {                                                                                              \
+    do {                                                                                           \
         unsigned n = polls;                                                                        \
-        while ((R(a) & (m)) != (v))                                                                \
-        {                                                                                          \
+        while ((R(a) & (m)) != (v)) {                                                              \
             if (--n == 0)                                                                          \
                 return -1;                                                                         \
         }                                                                                          \
     } while (0)
-int dfs_transition_lp4(const dfs_transition_io *io, const dfs_transition_cfg *q, unsigned polls)
-{
+int dfs_transition_lp4(const dfs_transition_io *io, const dfs_transition_cfg *q, unsigned polls) {
     if (!io || !q || !io->read || !io->write || !io->delay || !io->helper || !polls || q->ch > 3 ||
         q->bank > 3 || q->selector > 2 || q->pllbank > 1 || q->row_byte1 > 1)
         return -2;
@@ -35,15 +31,11 @@ int dfs_transition_lp4(const dfs_transition_io *io, const dfs_transition_cfg *q,
     gate = ret;
     SET(C + 0xb84, 2);
     WAIT(C + 0xb88, 0x36000000, 0x36000000);
-    if (R(C + 0x100) & 1)
-    {
-        if (R(C + 0x200) & 0x100)
-        {
+    if (R(C + 0x100) & 1) {
+        if (R(C + 0x200) & 0x100) {
             CLR(C + 0x100, 1);
             pwr = 1;
-        }
-        else
-        {
+        } else {
             SET(C + 0x100, 4);
             pwr = 2;
         }
@@ -81,8 +73,7 @@ int dfs_transition_lp4(const dfs_transition_io *io, const dfs_transition_cfg *q,
     CLR(C + 0x510, 1);
     COMMIT();
     keep15 = (R(C + 0x508) >> 15) & 1;
-    if (keep15)
-    {
+    if (keep15) {
         W(C + 0xc80, 0);
         CLR(C + 0x508, 0x8000);
         COMMIT();
@@ -107,8 +98,7 @@ int dfs_transition_lp4(const dfs_transition_io *io, const dfs_transition_cfg *q,
     W(C + 0xc80, 0);
     CLR(C + 0x510, 0x20);
     COMMIT();
-    if (keep15)
-    {
+    if (keep15) {
         W(C + 0xc80, 0);
         SET(C + 0x508, 0x8000);
         COMMIT();
@@ -121,8 +111,7 @@ int dfs_transition_lp4(const dfs_transition_io *io, const dfs_transition_cfg *q,
     CLR(C + 0x180, 0x800);
     {
         unsigned n = polls;
-        while ((R(C + 0x14) & 7) == 3)
-        {
+        while ((R(C + 0x14) & 7) == 3) {
             if (--n == 0)
                 return -1;
         }
@@ -134,15 +123,13 @@ int dfs_transition_lp4(const dfs_transition_io *io, const dfs_transition_cfg *q,
     io->delay(io->ctx, 1);
     CALL(0x2290, B, 3, 13, mr);
     CLR(C + 0xb84, 2);
-    if (pwr == 1)
-    {
+    if (pwr == 1) {
         SET(C + 0x100, 1);
         SET(C + 0x100, 4);
     }
     if (pwr)
         CLR(C + 0x100, 4);
-    if (!keep508)
-    {
+    if (!keep508) {
         W(C + 0xc80, 0);
         CLR(C + 0x508, 0x80000000u);
         COMMIT();
@@ -169,28 +156,23 @@ int dfs_transition_lp4(const dfs_transition_io *io, const dfs_transition_cfg *q,
     return 0;
 }
 /* Direct helper backend, kept separate so the outer hook trace remains testable. */
-struct direct_ctx
-{
+struct direct_ctx {
     const dfs_transition_io *parent;
     unsigned polls;
 };
-static uint32_t direct_r(void *v, uint64_t a)
-{
+static uint32_t direct_r(void *v, uint64_t a) {
     struct direct_ctx *d = v;
     return d->parent->read(d->parent->ctx, a);
 }
-static void direct_w(void *v, uint64_t a, uint32_t x)
-{
+static void direct_w(void *v, uint64_t a, uint32_t x) {
     struct direct_ctx *d = v;
     d->parent->write(d->parent->ctx, a, x);
 }
-static void direct_d(void *v, uint32_t x)
-{
+static void direct_d(void *v, uint32_t x) {
     struct direct_ctx *d = v;
     d->parent->delay(d->parent->ctx, x);
 }
-static int direct_wait(void *v, uint64_t a, uint32_t mask, uint32_t want)
-{
+static int direct_wait(void *v, uint64_t a, uint32_t mask, uint32_t want) {
     struct direct_ctx *d = v;
     unsigned n = d->polls;
     while (n--)
@@ -198,15 +180,12 @@ static int direct_wait(void *v, uint64_t a, uint32_t mask, uint32_t want)
             return 0;
     return -1;
 }
-static int direct_h(void *v, uint32_t fn, const uint64_t a[4], uint32_t *out)
-{
+static int direct_h(void *v, uint32_t fn, const uint64_t a[4], uint32_t *out) {
     uint64_t b = a[0], c = b + 0x10000, d = b + 0x20000;
     *out = 0;
-    switch (fn)
-    {
+    switch (fn) {
         case 0xcb2c:
-            if (direct_r(v, d + 0xe0) & 1)
-            {
+            if (direct_r(v, d + 0xe0) & 1) {
                 direct_w(v, d + 0xe0, direct_r(v, d + 0xe0) & ~1u);
                 if (direct_wait(v, d + 0xe4, 1, 0))
                     return -1;
@@ -233,8 +212,8 @@ static int direct_h(void *v, uint32_t fn, const uint64_t a[4], uint32_t *out)
             return -1;
     }
 }
-int dfs_transition_direct(const dfs_transition_io *io, const dfs_transition_cfg *q, unsigned polls)
-{
+int dfs_transition_direct(const dfs_transition_io *io, const dfs_transition_cfg *q,
+                          unsigned polls) {
     if (!io || !io->read || !io->write || !io->delay || !polls)
         return -2;
     struct direct_ctx d = {io, polls};
