@@ -674,14 +674,17 @@ static int rock_cbw(unsigned actual) {
     if (op == 0xdc && p[14] == 16 && p[12] == 0x80 && S.residue == 32) {
         const struct rk3588_mmc_card *ec = emmc_probe_card();
         unsigned group = emmc_probe_erase_group();
-        if (!storage_ready || !ec || !emmc_erase_window_ok(EMMC_ERASE_TEST_LBA,
-            ec->sectors, group, EMMC_ERASE_TEST_LBA, group)) return 0;
+        /* 即使不可擦除，也完整返回查询数据，不终止 USB。count=0
+         * 表示禁止操作；不把未知组或不可对齐组暴露成有效范围。 */
+        unsigned allowed = storage_ready && ec &&
+            emmc_erase_window_ok(EMMC_ERASE_TEST_LBA, ec->sectors, group,
+                                 EMMC_ERASE_TEST_LBA, group);
         volatile unsigned char *out = rock_in();
         put_le(out, 0x31524545u);
         put_le(out + 4, EMMC_ERASE_TEST_LBA);
-        put_le(out + 8, group);
-        put_le(out + 12, ec->sectors);
-        for (unsigned n = 0; n < 4; ++n) put_le(out + 16 + 4*n, ec->cid[n]);
+        put_le(out + 8, allowed ? group : 0);
+        put_le(out + 12, ec ? ec->sectors : 0);
+        for (unsigned n = 0; n < 4; ++n) put_le(out + 16 + 4*n, ec ? ec->cid[n] : 0);
         return rock_data(32);
     }
     if (op == 0x25) {

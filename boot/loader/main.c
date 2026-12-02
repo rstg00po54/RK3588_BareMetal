@@ -522,6 +522,44 @@ static int speed_test(void) {
 #if EMMC_WL_FAST_VERIFY
 static int write_verify_selftest(void);
 #endif
+#if EMMC_ERASE_TEST
+/* Linux mmc.c 同样在初始化时设置易失 ERASE_GROUP_DEF。
+ * 只设置 byte175=1，不改变分区、写保护或用户数据。 */
+static int emmc_enable_erase_group(void) {
+    uint8_t ext[512];
+    int rc = rk3588_sdhci_ext_csd(&host, ext, &card.status, POLLS);
+    if (rc) return rc;
+    dec("ERASE_GROUP_DEF: ", ext[175], "");
+    dec("HC_ERASE_GRP_SIZE: ", ext[224], " x 512 KiB");
+    dec("ERASE_TIMEOUT_MULT: ", ext[223], "");
+    if ((ext[179] & 7u) || ext[192] < 3u || !ext[224] || !ext[223]) {
+        puts("Erase unavailable: unsupported geometry\r\n");
+        return 0;
+    }
+    if (!(ext[175] & 1u)) {
+        struct rk3588_mmc_cmd cmd = {
+            .index = 6, .argument = 0x03af0100u, .response_type = RK_MMC_R1B
+        };
+        rc = rk3588_sdhci_command(&host, &cmd, POLLS);
+        if (rc || (cmd.response[0] & 0xffffa080u)) {
+            hex("ERASE_GROUP_DEF switch failed R1 ", cmd.response[0]);
+            return rc ? rc : -4;
+        }
+        if (speed_status()) return -4;
+        rc = rk3588_sdhci_ext_csd(&host, ext, &card.status, POLLS);
+        if (rc) return rc;
+    }
+    if ((ext[179] & 7u) || !(ext[175] & 1u) || !ext[224] || !ext[223] ||
+        ext[192] != card.ext_csd[192] || ext[196] != card.ext_csd[196]) return -4;
+    for (unsigned n = 212; n < 216; ++n)
+        if (ext[n] != card.ext_csd[n]) return -4;
+    card.ext_csd[175] = ext[175];
+    card.ext_csd[224] = ext[224];
+    card.ext_csd[223] = ext[223];
+    puts("ERASE_GROUP_DEF: enabled and verified\r\n");
+    return 0;
+}
+#endif
 unsigned emmc_probe_erase_group(void) {
     return card.stage == RK_CARD_COMPLETE ?
         emmc_erase_group(card.ext_csd[175], card.ext_csd[224]) : 0;
@@ -586,6 +624,10 @@ int emmc_probe_bus8(void) {
 #endif
 #if EMMC_WL_FAST_VERIFY
     rc = write_verify_selftest();
+    if (rc) goto failed;
+#endif
+#if EMMC_ERASE_TEST
+    rc = emmc_enable_erase_group();
     if (rc) goto failed;
 #endif
     emmc_log_summary();

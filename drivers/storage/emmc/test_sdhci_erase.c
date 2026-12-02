@@ -38,6 +38,10 @@ int main(void) {
         assert(rk3588_sdhci_erase(&io,65536,67583,1,&status,10,10)==(fail?-4:0));
         assert(m.calls==(fail?fail:4));
     }
+    /* 新增 CMD6 唯一允许参数，其它 byte175 值仍拒绝。 */
+    m=(struct model){0};
+    struct rk3588_mmc_cmd invalid = {.index=6,.argument=0x03af0200u,.response_type=RK_MMC_R1B};
+    assert(rk3588_sdhci_command(&io,&invalid,10)==-1 && !m.calls);
     m=(struct model){0};
     assert(rk3588_sdhci_erase(&io,67583,65536,1,&status,10,10)==-1 && !m.calls);
     puts("RK3588 SDHCI CMD35/CMD36/CMD38 ERASE MODEL PASS");

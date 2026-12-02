@@ -49,7 +49,11 @@ static int allowed(const struct rk3588_mmc_cmd *cmd) {
     case 1: return cmd->response_type == RK_MMC_R3;
     case 2: return cmd->response_type == RK_MMC_R2 && cmd->argument == 0;
     case 3: return cmd->response_type == RK_MMC_R1;
-    case 6: return cmd->response_type == RK_MMC_R1B && (cmd->argument == 0x03b70200u || cmd->argument == 0x03b90100u || cmd->argument == 0x03b90200u);
+    case 6: return cmd->response_type == RK_MMC_R1B && (cmd->argument == 0x03b70200u || cmd->argument == 0x03b90100u || cmd->argument == 0x03b90200u
+#if defined(EMMC_ERASE_TEST) && EMMC_ERASE_TEST
+        || cmd->argument == 0x03af0100u
+#endif
+        );
     case 7: return cmd->response_type == RK_MMC_R1B;
     case 9: return cmd->response_type == RK_MMC_R2;
     case 13: return cmd->response_type == RK_MMC_R1;

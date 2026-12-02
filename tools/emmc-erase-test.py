@@ -50,9 +50,16 @@ def main():
     try:
         t = hot.Transport(dev)
         magic, lba, count, capacity, *cid = struct.unpack("<8I", t.command(0xdc, read=32))
-        if magic != 0x31524545 or not 0 < count <= 65535 or lba % count or lba+count > capacity:
-            raise RuntimeError("invalid erase geometry or firmware")
+        if magic != 0x31524545:
+            raise RuntimeError("unexpected erase firmware")
         print(f"CID={cid}; capacity={capacity}; erase LBA={lba}; count={count}; bytes={count*512}", flush=True)
+        if not count:
+            print("Erase unavailable: geometry/window invalid; check UART", flush=True)
+            if a.info:
+                return
+            raise RuntimeError("erase disabled")
+        if count > 65535 or lba % count or lba+count > capacity:
+            raise RuntimeError("invalid erase geometry")
         if a.info:
             return
         if a.lba != lba:
