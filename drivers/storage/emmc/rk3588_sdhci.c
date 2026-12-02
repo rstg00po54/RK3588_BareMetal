@@ -42,13 +42,14 @@ int rk3588_sdhci_caps(const struct rk3588_sdhci_io *io, struct rk3588_sdhci_caps
     return 0;
 }
 
-/* 初期仅开放 eMMC 无数据识别命令；不包含 CMD6、块读写或擦除。 */
+/* 仅开放识别命令及易失 BUS_WIDTH 切换；禁止其他 CMD6 参数。 */
 static int allowed(const struct rk3588_mmc_cmd *cmd) {
     switch (cmd->index) {
     case 0: return cmd->response_type == RK_MMC_NONE && cmd->argument == 0;
     case 1: return cmd->response_type == RK_MMC_R3;
     case 2: return cmd->response_type == RK_MMC_R2 && cmd->argument == 0;
     case 3: return cmd->response_type == RK_MMC_R1;
+    case 6: return cmd->response_type == RK_MMC_R1B && cmd->argument == 0x03b70200u;
     case 7: return cmd->response_type == RK_MMC_R1B;
     case 9: return cmd->response_type == RK_MMC_R2;
     case 13: return cmd->response_type == RK_MMC_R1;
