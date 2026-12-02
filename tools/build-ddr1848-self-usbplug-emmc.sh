@@ -2,7 +2,9 @@
 # RAM-only self DDR -> BootROM -> RockUSB + eMMC read-only CODE472.
 set -eu
 cd "$(dirname "$0")/.."
-DDR_STAGE2=return sh tools/build-ddr1848-physical.sh
+if [ "${HOT_ONLY:-0}" != 1 ]; then
+    DDR_STAGE2=return sh tools/build-ddr1848-physical.sh
+fi
 O=out/self-usbplug-emmc
 D=boot/emmc_probe
 E=drivers/storage/emmc
@@ -21,6 +23,10 @@ done
 "$CC" -nostdlib -static -no-pie -Wl,--build-id=none,--no-undefined,-T,"$D/probe.ld",-Map,"$O/code472.map" "$obj"/*.o -o "$O/code472.elf"
 "$OBJCOPY" -O binary "$O/code472.elf" "$O/code472.bin"
 python3 -c 'import pathlib,sys; p=pathlib.Path(sys.argv[1]); b=p.read_bytes(); b+=bytes((-len(b))%4); p.write_bytes(b); assert 0<len(b)<=65536; print("CODE472 raw bytes",len(b))' "$O/code472.bin"
+if [ "${HOT_ONLY:-0}" = 1 ]; then
+    echo "Hotload raw image: $O/code472.bin"
+    exit 0
+fi
 sed -e 's@^Path1=bin/rk35/rk3588_ddr_.*@Path1=../../out/ddr1848-return/physical.bin@' \
     -e 's@^Path1=bin/rk35/rk3588_usbplug_.*@Path1=../../out/self-usbplug-emmc/code472.bin@' \
     -e 's@^FlashData=.*@FlashData=../../out/ddr1848-return/physical.bin@' \
@@ -33,4 +39,4 @@ grep -qx 'Path1=../../out/self-usbplug-emmc/code472.bin' "$O/probe.ini"
 rm -f "$O/rk3588-self-usbplug-emmc.bin"
 (cd "$R" && ./tools/boot_merger ../../"$O"/probe.ini)
 test -s "$O/rk3588-self-usbplug-emmc.bin"
-echo 'RAM ONLY: db, ld, td, rcb, rfi, rl (128 sectors per CBW). No write or erase.'
+echo 'RAM ONLY: db, ld, td, rcb, rfi, rl (128 sectors per CBW). V9 hotload: raw CODE472 only; no storage write or erase.'
