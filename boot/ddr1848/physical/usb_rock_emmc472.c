@@ -1,6 +1,6 @@
 /* 自研 DDR 后的 CODE472：DWC3 DDR DMA 事件环验证。
  * 组合已实测 eMMC 低速识别与 USB 驱动。
- * V8：只读 RockUSB，TD/RCB/RFI/1–128 扇区 RL；不写存储。
+ * V9：保留 V8 只读存储，新增开发用固定 DDR 槽热加载。
  */
 #include <stdint.h>
 #define USB 0xfc000000UL
@@ -28,6 +28,37 @@ static unsigned storage_ready;
 #define READ_PRE ((volatile uint32_t *)(READ_BUF_ADDR - 64))
 #define READ_POST ((volatile uint32_t *)(READ_BUF_ADDR + READ_MAX_SECTORS * 512u))
 static uint8_t sector_data[512];
+
+/* 仅允许可信物理 USB 调试连接。沿用 SRAM 上传的顺序写入、
+ * CRC32 校验、显式执行语义，不开放任意地址写入或 Flash 写入。 */
+#define HOT_BASE 0x05000000UL
+#define HOT_MAX 65536u
+#define HOT_CHUNK 512u
+#define HOT_PRE ((volatile uint32_t *)(HOT_BASE - 64))
+#define HOT_POST ((volatile uint32_t *)(HOT_BASE + HOT_MAX))
+static unsigned hot_state, hot_size, hot_done, hot_jump;
+static uint32_t hot_crc;
+
+static int hot_guards(void) {
+    for (unsigned i = 0; i < 16; ++i)
+        if (HOT_PRE[i] != MARK || HOT_POST[i] != MARK) return 0;
+    return 1;
+}
+static int hot_cpu_ok(void) {
+    uint64_t el, sctlr;
+    __asm__ volatile("mrs %0, CurrentEL; mrs %1, sctlr_el3" : "=r"(el), "=r"(sctlr));
+    return el == 12 && !(sctlr & 5u);
+}
+static uint32_t hot_checksum(void) {
+    const volatile uint8_t *p = (const volatile uint8_t *)HOT_BASE;
+    uint32_t crc = 0xffffffffu;
+    for (unsigned i = 0; i < hot_size; ++i) {
+        crc ^= p[i];
+        for (unsigned b = 0; b < 8; ++b)
+            crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u)));
+    }
+    return crc ^ 0xffffffffu;
+}
 
 static inline void barrier(void) {
     __asm__ volatile("dsb sy" ::: "memory");
@@ -237,6 +268,63 @@ static int rock_data(unsigned len) {
     S.in_len = len;
     return bulk_xfer(3, len);
 }
+/* 私有 CBW 命令 d0..d4，非原厂 rkdeveloptool 扩展。
+ * d0: size/crc32 (CDB+1/+5 LE); d1: offset LE + 512B OUT;
+ * d2: verify; d3: run after CSW; d4: 20B status IN.
+ * 状态 0 idle, 1 receiving, 2 verified, 3 invalid. */
+static int hot_command(const volatile unsigned char *p, unsigned op) {
+    if (p[14] != 16 || !hot_cpu_ok() || !hot_guards()) return 0;
+    if (op == 0xd4 && p[12] == 0x80 && S.residue == 20) {
+        volatile unsigned char *out = rock_in();
+        put_le(out, hot_state);
+        put_le(out + 4, hot_size);
+        put_le(out + 8, hot_done);
+        put_le(out + 12, hot_crc);
+        put_le(out + 16, (uint32_t)HOT_BASE);
+        return rock_data(20);
+    }
+    if (p[12] != 0) return 0;
+    if (op == 0xd1 && S.residue == HOT_CHUNK) {
+        unsigned offset = get_le(p + 16);
+        if (hot_state != 1 || offset != hot_done ||
+            hot_done > hot_size || HOT_CHUNK > hot_size - hot_done)
+            return 0;
+        S.bulk_phase = 4;
+        return bulk_xfer(2, HOT_CHUNK);
+    }
+    if (S.residue) return 0;
+    if (op == 0xd0) {
+        unsigned size = get_le(p + 16);
+        hot_state = 3;
+        hot_done = hot_size = 0;
+        if (size >= HOT_CHUNK && size <= HOT_MAX && !(size % HOT_CHUNK)) {
+            hot_size = size;
+            hot_crc = get_le(p + 20);
+            hot_state = 1;
+            S.csw_status = 0;
+            val("hot upload size ", hot_size);
+        }
+    } else if (op == 0xd2) {
+        if (hot_state == 1 && hot_done == hot_size) {
+            barrier();
+            uint32_t crc = hot_checksum();
+            val("hot crc32 ", crc);
+            hot_state = crc == hot_crc ? 2 : 3;
+            if (hot_state == 2) {
+                S.csw_status = 0;
+                msg("hot upload crc32 pass\n");
+            }
+        }
+    } else if (op == 0xd3) {
+        if (hot_state == 2 && hot_done == hot_size && hot_size &&
+            hot_checksum() == hot_crc) {
+            S.csw_status = 0;
+            hot_jump = 1;
+        }
+    }
+    return rock_csw();
+}
+
 static int rock_cbw(unsigned actual) {
     volatile const unsigned char *p = (volatile const unsigned char *)BULK_OUT;
     if (actual != 31 || get_le(p) != 0x43425355u || p[13] ||
@@ -251,6 +339,7 @@ static int rock_cbw(unsigned actual) {
     val("rockusb op ", op);
     val("rockusb tag ", S.tag);
     val("rockusb length ", S.residue);
+    if (op >= 0xd0 && op <= 0xd4) return hot_command(p, op);
     if (op == 0 && S.residue == 0 && p[14] == 6 && p[12] == 0x80) {
         S.csw_status = 0;
         return rock_csw();
@@ -324,11 +413,24 @@ static int bulk_event(unsigned ep, unsigned type, unsigned st, uint32_t e) {
     volatile uint32_t *trb = ep == 2 ? OUT_TRB : IN_TRB;
     barrier();
     unsigned remain = trb[2] & 0xffffffu;
-    if ((st & 1) || (trb[3] & 1) || !bulk_guards() || !read_guards()) {
+    if ((st & 1) || (trb[3] & 1) || !bulk_guards() || !read_guards() || !hot_guards()) {
         val("rockusb fail event ", e);
         val("rockusb trb size ", trb[2]);
         val("rockusb trb ctrl ", trb[3]);
         return 0;
+    }
+    if (ep == 2 && S.bulk_phase == 4) {
+        if (remain || hot_state != 1 || hot_done > hot_size ||
+            HOT_CHUNK > hot_size - hot_done || !hot_cpu_ok()) return 0;
+        volatile uint8_t *dst = (volatile uint8_t *)HOT_BASE + hot_done;
+        const volatile uint8_t *src = (const volatile uint8_t *)BULK_OUT;
+        for (unsigned i = 0; i < HOT_CHUNK; ++i) dst[i] = src[i];
+        barrier();
+        if (!hot_guards()) return 0;
+        hot_done += HOT_CHUNK;
+        S.residue = 0;
+        S.csw_status = 0;
+        return rock_csw();
     }
     if (ep == 2 && S.bulk_phase == 1 && remain <= BULK_LEN)
         return rock_cbw(BULK_LEN - remain);
@@ -337,6 +439,10 @@ static int bulk_event(unsigned ep, unsigned type, unsigned st, uint32_t e) {
         if (S.bulk_phase == 3) {
             ++S.rounds;
             val("rockusb csw complete ", S.rounds);
+            if (hot_jump) {
+                hot_jump = 2; /* host has received CSW; no new OUT DMA */
+                return 0;
+            }
             S.bulk_phase = 1;
             return bulk_xfer(2, BULK_LEN);
         }
@@ -359,7 +465,7 @@ static int reject4(void) {
     return cmd4(0, 4, 0, 0, 0) && arm4();
 }
 
-static const unsigned char dev4[] = {18, 1, 1, 2, 0, 0, 0, 64, 0x07, 0x22, 0x0b, 0x35, 0, 8, 0, 0, 0, 1};
+static const unsigned char dev4[] = {18, 1, 1, 2, 0, 0, 0, 64, 0x07, 0x22, 0x0b, 0x35, 0, 9, 0, 0, 0, 1};
 static const unsigned char cfg4[] = {
     9, 2, 32, 0, 1, 1, 0, 0x80, 50,
     9, 4, 0, 0, 2, 0xff, 6, 5, 0,
@@ -398,7 +504,7 @@ static int handle4(void) {
              idx = setup4[4] | (setup4[5] << 8), len = setup4[6] | (setup4[7] << 8);
     ++setups4;
     if (bm == 0xc0 && req == 0x51 && !v && !idx && len && config4) {
-        static const unsigned char pong[] = {'D','D','R','U','S','B','V','8'};
+        static const unsigned char pong[] = {'D','D','R','U','S','B','V','9'};
         return reply4(pong, sizeof(pong), len, 0);
     }
     if (setups4 <= 16)
@@ -532,7 +638,7 @@ void usb_main(void) {
     uint64_t hz, pc;
     __asm__ volatile("mrs %0,cntfrq_el0" : "=r"(hz));
     __asm__ volatile("adr %0,_start" : "=r"(pc));
-    msg("\nself usbplug rockusb emmc v8\n");
+    msg("\nself usbplug rockusb emmc v9\n");
     val("code472 base ", pc);
     val("cntfrq before ", hz);
     val("gsnpsid ", rd(0xc120));
@@ -627,10 +733,13 @@ void usb_main(void) {
     for (unsigned j = 0; j < 16; ++j) {
         READ_PRE[j] = MARK;
         READ_POST[j] = MARK;
+        HOT_PRE[j] = MARK;
+        HOT_POST[j] = MARK;
     }
     barrier();
-    if (!read_guards()) goto fail;
+    if (!read_guards() || !hot_guards()) goto fail;
     msg("read buffer guard pass\n");
+    msg("hot slot 0x05000000; 64 kib\n");
     if (!cmd4(0, 9, 0, 0, 0)) goto fail;
     for (unsigned ep = 0; ep < 2; ++ep) {
         if (!cmd4(ep, 1, 64 << 3, (ep << 25) | (1 << 8) | (1 << 10), 0) ||
@@ -644,6 +753,26 @@ void usb_main(void) {
     wr(DCTL, rd(DCTL) | RUN);
     msg("usb run; rockusb vid:pid 2207:350b\n");
     while (poll_ep()) {}
+    if (hot_jump == 2 && hot_state == 2 && hot_cpu_ok() && hot_guards() &&
+        hot_checksum() == hot_crc) {
+        /* ACK/CSW 已完成；确认 USB 停止后清除旧 DMA 配置，再跳转。
+         * 新 CODE472 的位置无关入口从 HOT_BASE 复制自身至链接地址，
+         * 清 BSS 并重新枚举，不调用 DDR CODE471。 */
+        msg("hot run: stopping usb\n");
+        delay(50);
+        if (halt_device() && reset_device()) {
+            wr(0xc720, 0);
+            wr(0xc408, 0x80000000u);
+            wr(0xc400, 0);
+            wr(0xc404, 0);
+            delay(300);
+            msg("hot run: usb halted; jumping\n");
+            uint64_t entry = HOT_BASE;
+            __asm__ volatile("dsb sy; ic iallu; dsb sy; isb; br %0" :: "r"(entry) : "memory");
+            __builtin_unreachable();
+        }
+        msg("hot run halt failed; no jump\n");
+    }
 fail:
     if (!halt_device() && !reset_device()) msg("final halt failed\n");
     else msg("final halt pass\n");
