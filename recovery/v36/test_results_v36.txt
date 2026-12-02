@@ -1,0 +1,47 @@
+{
+  "entry": "0xff001000",
+  "raw_bytes": 10901,
+  "loaded_bytes": 43008,
+  "footprint_bytes": 42800,
+  "slot_headroom": 22736,
+  "sha256": "c655efcffe82dcaea93f54f501208adfb62e0fac750b50ff4c94c26213489c7a",
+  "board_tested": false,
+  "mode": "UART + SRAM parameter selftest only",
+  "symbols": {
+    "_start": "0xff001000",
+    "workspace": "0xff003aa0",
+    "sram_status": "0xff0076b0",
+    "hw_fault_report": "0xff0076e8",
+    "__stack_bottom": "0xff007730",
+    "__stack_top": "0xff00b730"
+  }
+}
+PASS ELF LOAD reconstruction, 16 vectors, slot bounds, no DDR candidate/dispatcher symbols
+{
+  "entry": "0xff011000",
+  "raw_bytes": 10901,
+  "loaded_bytes": 43008,
+  "footprint_bytes": 42800,
+  "slot_headroom": 22736,
+  "sha256": "10a5807f8cd6ca16fd72ce41f01fde7900f1bd33d1db2fe50a321fce1a7f568d",
+  "board_tested": false,
+  "mode": "UART + SRAM parameter selftest only",
+  "symbols": {
+    "_start": "0xff011000",
+    "workspace": "0xff013aa0",
+    "sram_status": "0xff0176b0",
+    "hw_fault_report": "0xff0176e8",
+    "__stack_bottom": "0xff017730",
+    "__stack_top": "0xff01b730"
+  }
+}
+PASS ELF LOAD reconstruction, 16 vectors, slot bounds, no DDR candidate/dispatcher symbols
+PASS 128 valid and 128 corrupted-pointer comparisons: slim and full dispatcher preflight identical SRAM bytes and ordered access events; no out-of-workspace access or delay
+PASS synthetic valid RKBOOT structure and 12 mutation rejection cases; no real boot_merger run
+  Type:                              REL (Relocatable file)
+  Machine:                           AArch64
+PASS: no named undefined symbols
+PASS 128 relocated workspace preparations with poisoned memory, guard bytes, exact header, native pointer rebasing, and corrupted-pointer rejection; zero hardware events
+PASS 4 invalid workspace layout cases before writes
+PASS 32 BF80 record adapters after mapped cold model; original instruction trace and output match; 128 events
+PASS 32 blank relocated SRAM -> simulated handshake -> 528 -> 1848 -> 4GiB map cases; 217824 synthetic hardware events; no pre-seeded vendor SRAM
