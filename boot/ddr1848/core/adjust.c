@@ -61,6 +61,9 @@ int adjust_3af4(const adjust_full_io *io, unsigned type, unsigned freq, unsigned
     if (!io || !io->phy.read || !io->phy.write || !io->enter || !io->leave || !io->delay ||
         !io->pulse || n > 2 || !polls)
         return -2;
+#ifdef DDR_COLD_ONLY
+    if (type != 8) return -2;
+#endif
     if (freq <= 1599 && !out0 && !out1)
         return 0;
     void *ctx = io->phy.ctx;
