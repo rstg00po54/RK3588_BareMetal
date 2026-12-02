@@ -1,6 +1,6 @@
 /* 自研 DDR 后的 CODE472：DWC3 DDR DMA 事件环验证。
  * 组合已实测 eMMC 低速识别与 USB 驱动。
- * V7：只读 RockUSB，TD/RCB/RFI/单扇区 RL；不写存储。
+ * V8：只读 RockUSB，TD/RCB/RFI/1–128 扇区 RL；不写存储。
  */
 #include <stdint.h>
 #define USB 0xfc000000UL
@@ -21,6 +21,12 @@ int emmc_probe_identify(void);
 const struct rk3588_mmc_card *emmc_probe_card(void);
 int emmc_probe_read_lba(uint32_t lba, uint8_t data[512]);
 static unsigned storage_ready;
+/* 独立 64 KiB DDR 读缓冲；与低地址事件环、0x03001000 主体和栈不重叠。 */
+#define READ_MAX_SECTORS 128u
+#define READ_BUF_ADDR 0x02100000UL
+#define READ_BUF ((uint8_t *)READ_BUF_ADDR)
+#define READ_PRE ((volatile uint32_t *)(READ_BUF_ADDR - 64))
+#define READ_POST ((volatile uint32_t *)(READ_BUF_ADDR + READ_MAX_SECTORS * 512u))
 static uint8_t sector_data[512];
 
 static inline void barrier(void) {
@@ -162,9 +168,17 @@ static int bulk_guards(void) {
     }
     return 1;
 }
+static int read_guards(void) {
+    for (unsigned j = 0; j < 16; ++j)
+        if (READ_PRE[j] != MARK || READ_POST[j] != MARK) return 0;
+    return 1;
+}
 static int bulk_xfer(unsigned ep, unsigned len) {
+    if ((ep != 2 && ep != 3) || !len ||
+        len > (ep == 2 ? BULK_LEN : READ_MAX_SECTORS * 512u)) return 0;
     volatile uint32_t *trb = ep == 2 ? OUT_TRB : IN_TRB;
-    uintptr_t a = (uintptr_t)(ep == 2 ? BULK_OUT : BULK_IN);
+    uintptr_t a = ep == 3 && len > BULK_LEN ? READ_BUF_ADDR :
+                  (uintptr_t)(ep == 2 ? BULK_OUT : BULK_IN);
     uintptr_t t = (uintptr_t)trb;
     trb[0] = (uint32_t)a;
     trb[1] = (uint32_t)(a >> 32);
@@ -268,19 +282,34 @@ static int rock_cbw(unsigned actual) {
             out[10] = 1; /* one device */
             return rock_data(11);
         }
-        if (op == 0x14 && S.residue == 512 && p[14] == 10 &&
-            p[16] <= 1 && p[21] == 0 && p[22] == 0 && p[23] == 1) {
+        if (op == 0x14 && p[14] == 10 && p[16] <= 1 && p[21] == 0) {
             uint32_t lba = ((uint32_t)p[17] << 24) | ((uint32_t)p[18] << 16) |
                            ((uint32_t)p[19] << 8) | p[20];
-            val("read lba ", lba);
-            if (emmc_probe_read_lba(lba, sector_data)) {
-                storage_ready = 0;
-                msg("emmc read failed; power cycle\n");
+            unsigned count = ((unsigned)p[22] << 8) | p[23];
+            if (!count || count > READ_MAX_SECTORS || S.residue != count * 512u ||
+                lba >= card->sectors || count > card->sectors - lba ||
+                !read_guards()) {
+                msg("read request bounds fail\n");
                 return 0;
             }
-            for (unsigned i = 0; i < 512; ++i) rock_in()[i] = sector_data[i];
+            val("read lba ", lba);
+            val("read sectors ", count);
+            /* 先完成整个请求的 CMD17 PIO，再一次提交 USB IN TRB。
+             * 不在连续 IN 过程中覆盖 DMA 所有的缓冲区。 */
+            for (unsigned n = 0; n < count; ++n) {
+                uint8_t *dst = count == 1 ? sector_data : READ_BUF + n * 512u;
+                if (emmc_probe_read_lba(lba + n, dst)) {
+                    storage_ready = 0;
+                    msg("emmc read failed; power cycle\n");
+                    return 0;
+                }
+            }
+            if (count == 1)
+                for (unsigned n = 0; n < 512; ++n) rock_in()[n] = sector_data[n];
+            barrier();
+            if (!read_guards()) { msg("read buffer guard fail\n"); return 0; }
             msg("emmc read pass\n");
-            return rock_data(512);
+            return rock_data(count * 512u);
         }
     }
     /* 无数据的未知命令返回失败；有数据的未知命令终止连接，
@@ -295,7 +324,7 @@ static int bulk_event(unsigned ep, unsigned type, unsigned st, uint32_t e) {
     volatile uint32_t *trb = ep == 2 ? OUT_TRB : IN_TRB;
     barrier();
     unsigned remain = trb[2] & 0xffffffu;
-    if ((st & 1) || (trb[3] & 1) || !bulk_guards()) {
+    if ((st & 1) || (trb[3] & 1) || !bulk_guards() || !read_guards()) {
         val("rockusb fail event ", e);
         val("rockusb trb size ", trb[2]);
         val("rockusb trb ctrl ", trb[3]);
@@ -330,7 +359,7 @@ static int reject4(void) {
     return cmd4(0, 4, 0, 0, 0) && arm4();
 }
 
-static const unsigned char dev4[] = {18, 1, 1, 2, 0, 0, 0, 64, 0x07, 0x22, 0x0b, 0x35, 0, 7, 0, 0, 0, 1};
+static const unsigned char dev4[] = {18, 1, 1, 2, 0, 0, 0, 64, 0x07, 0x22, 0x0b, 0x35, 0, 8, 0, 0, 0, 1};
 static const unsigned char cfg4[] = {
     9, 2, 32, 0, 1, 1, 0, 0x80, 50,
     9, 4, 0, 0, 2, 0xff, 6, 5, 0,
@@ -369,7 +398,7 @@ static int handle4(void) {
              idx = setup4[4] | (setup4[5] << 8), len = setup4[6] | (setup4[7] << 8);
     ++setups4;
     if (bm == 0xc0 && req == 0x51 && !v && !idx && len && config4) {
-        static const unsigned char pong[] = {'D','D','R','U','S','B','V','7'};
+        static const unsigned char pong[] = {'D','D','R','U','S','B','V','8'};
         return reply4(pong, sizeof(pong), len, 0);
     }
     if (setups4 <= 16)
@@ -503,7 +532,7 @@ void usb_main(void) {
     uint64_t hz, pc;
     __asm__ volatile("mrs %0,cntfrq_el0" : "=r"(hz));
     __asm__ volatile("adr %0,_start" : "=r"(pc));
-    msg("\nself usbplug rockusb emmc v7\n");
+    msg("\nself usbplug rockusb emmc v8\n");
     val("code472 base ", pc);
     val("cntfrq before ", hz);
     val("gsnpsid ", rd(0xc120));
@@ -595,7 +624,13 @@ void usb_main(void) {
         ((volatile uint32_t *)0x02002bc0UL)[j] = MARK;
         ((volatile uint32_t *)0x02002e00UL)[j] = MARK;
     }
+    for (unsigned j = 0; j < 16; ++j) {
+        READ_PRE[j] = MARK;
+        READ_POST[j] = MARK;
+    }
     barrier();
+    if (!read_guards()) goto fail;
+    msg("read buffer guard pass\n");
     if (!cmd4(0, 9, 0, 0, 0)) goto fail;
     for (unsigned ep = 0; ep < 2; ++ep) {
         if (!cmd4(ep, 1, 64 << 3, (ep << 25) | (1 << 8) | (1 << 10), 0) ||
