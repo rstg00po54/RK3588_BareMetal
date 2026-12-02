@@ -235,6 +235,116 @@ int emmc_probe_read_lba(uint32_t lba, uint8_t data[512]) {
     return rc;
 }
 
+#ifndef EMMC_SPEED_TEST
+#define EMMC_SPEED_TEST 0
+#endif
+
+#if EMMC_SPEED_TEST
+/* 只读试验：不改变电压、分区、写保护或存储内容。失败时禁用数据访问。 */
+static int speed_clock(uint32_t hz, unsigned timing) {
+    struct rk3588_emmc_clock plan;
+    if (rk3588_emmc_clock_plan(hz, &plan) || (hr32(0, 0x24) & 3u))
+        return -1;
+    hw16(0, 0x2c, 0);
+    if (rk3588_emmc_clock_set(&soc, hz))
+        return -2;
+    uint32_t cru = r32(0, 0xfd7c0434u);
+    hex("speed cru ", cru);
+    if ((cru & 0xff00u) != (plan.cru_value & 0xff00u))
+        return -3;
+    hw16(0, 0x2c, 1);
+    unsigned i;
+    for (i = 0; i < 20000; ++i) {
+        if (hr16(0, 0x2c) & 2u)
+            break;
+        delay(0, 1);
+    }
+    if (i == 20000 || rk3588_emmc_phy_set(&soc, hz, timing, 20000))
+        return -4;
+    hw16(0, 0x2c, hr16(0, 0x2c) | 4u);
+    delay(0, 1000);
+    hex("speed host clock ", hr16(0, 0x2c));
+    return (hr16(0, 0x2c) & 7u) == 7u ? 0 : -5;
+}
+
+static int speed_status(void) {
+    struct rk3588_mmc_cmd cmd = {
+        .index = 13, .argument = (uint32_t)card.rca << 16,
+        .response_type = RK_MMC_R1
+    };
+    int rc = rk3588_sdhci_command(&host, &cmd, POLLS);
+    hex("speed cmd13 r1 ", cmd.response[0]);
+    return rc || (cmd.response[0] & 0xfdf94080u) ||
+        (cmd.response[0] & 0x1f00u) != 0x900u ? -1 : 0;
+}
+
+static int speed_verify(const uint8_t *reference, unsigned hs) {
+    uint8_t buf[512];
+    if (speed_status() || rk3588_sdhci_ext_csd(&host, buf, &card.status, POLLS))
+        return -1;
+    hex("hs_timing ", buf[185]);
+    if ((buf[185] & 15u) != hs || (buf[179] & 7u) ||
+        buf[192] != card.ext_csd[192] || buf[196] != card.ext_csd[196] ||
+        buf[226] != card.ext_csd[226])
+        return -2;
+    for (unsigned i = 212; i < 216; ++i)
+        if (buf[i] != card.ext_csd[i]) return -2;
+    for (unsigned n = 0; n < 8; ++n) {
+        if (rk3588_sdhci_read_lba(&host, n, buf, &card.status, POLLS))
+            return -3;
+        for (unsigned i = 0; i < 512; ++i)
+            if (buf[i] != reference[n * 512u + i]) {
+                hex("speed mismatch lba ", n);
+                hex("speed mismatch byte ", i);
+                return -4;
+            }
+    }
+    return 0;
+}
+
+static int speed_test(void) {
+    static uint8_t reference[4096];
+    if (card.sectors < 8 || (card.ext_csd[185] & 15u))
+        return -1;
+    for (unsigned n = 0; n < 8; ++n)
+        if (rk3588_sdhci_read_lba(&host, n, reference + n * 512u, &card.status, POLLS))
+            return -2;
+    puts("speed_test(): 375 khz reference pass\r\n");
+    if (speed_clock(24000000u, 0) || speed_verify(reference, 0))
+        return -3;
+    puts("speed_test(): 24 mhz legacy sdr readback pass\r\n");
+#if EMMC_SPEED_TEST == 2
+    /* source 0 对应已知 GPLL；只接受 594/600MHz 整数 PLL 配置。
+     * 除 12 后约 49.5/50MHz，低于卡的 52MHz HS 上限。 */
+    uint32_t m = r32(0, 0xfd7c01c0u) & 0x3ffu;
+    uint32_t ps = r32(0, 0xfd7c01c4u);
+    if (!(card.card_type & 2u) || !(hr32(0, 0x40) & (1u << 21)) ||
+        (r32(0, 0xfd7c0280u) & 0xcu) != 4u ||
+        (ps & 0x21ffu) != 0x82u || (m != 198u && m != 200u) ||
+        (r32(0, 0xfd7c01c8u) & 0xffffu) ||
+        !(r32(0, 0xfd7c01d8u) & 0x8000u))
+        return -4;
+    struct rk3588_mmc_cmd cmd = {
+        .index = 6, .argument = 0x03b90100u, .response_type = RK_MMC_R1B
+    };
+    puts("speed_test(): cmd6 hs_timing 1\r\n");
+    int rc = rk3588_sdhci_command(&host, &cmd, POLLS);
+    hex("hs cmd6 r1 ", cmd.response[0]);
+    if (rc || (cmd.response[0] & 0xfdf94080u))
+        return -5;
+    /* 只设置高速 SDR 位，不进入 HS200/DDR52，不修改信号电压。 */
+    hw8(0, 0x28, hr8(0, 0x28) | 4u);
+    if ((hr8(0, 0x28) & 0x26u) != 0x24u ||
+        speed_status() || speed_clock(50000000u, 1) ||
+        speed_verify(reference, 1))
+        return -6;
+    hex("hs estimated clock hz ", m * 250000u);
+    puts("speed_test(): hs sdr readback pass\r\n");
+#endif
+    return 0;
+}
+#endif
+
 /* V10：只切换易失 BUS_WIDTH[183]，保留 375 kHz SDR/PIO。
  * 此函数只在完整识别后调用；失败不继续数据访问。 */
 int emmc_probe_bus8(void) {
@@ -269,6 +379,13 @@ int emmc_probe_bus8(void) {
     for (unsigned i = 212; i < 216; ++i)
         if (check[i] != card.ext_csd[i]) goto failed;
     puts("emmc bus 8 bit sdr pass\r\n");
+#if EMMC_SPEED_TEST
+    rc = speed_test();
+    if (rc) {
+        puts("speed_test(): failed; storage disabled until cold restart\r\n");
+        goto failed;
+    }
+#endif
     return 0;
 failed:
     puts("emmc bus width fail\r\n");

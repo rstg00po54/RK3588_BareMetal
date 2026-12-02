@@ -67,3 +67,7 @@ sudo rkdeveloptool db build/rom-return/bin/rk3588-loader.bin
 MIPI 原生 C 版经板卡使用者确认实机正常，现统一生成 `mipi.bin`，复用公共 DAP1 入口。旧汇编及其专用诊断构建已删除，可从 `5ba481b` 恢复历史实验。仍仅支持指定面板冷启动后一次运行，重复初始化未验证。详见 [MIPI C 驱动](docs/mipi-c-port.md)。早期 SRAM Shell、SAP1 应用及无 USB 功能的旧 CODE472 测试已删除，历史记录可按 Git 提交查阅。后续重点为 eMMC 提速、多块读写安全验证和从存储自主启动，而非继续压缩 DDR。
 
 详见 [DDR 实机记录](drivers/ddr/README.md)、[维护边界](docs/repository-layout.md)、[MIPI 整合说明](docs/ddr-mipi-integration.md)。
+
+## eMMC 提速试验
+
+默认仍使用已验证 375 kHz。独立构建 `cmake -S . -B build/emmc24 -DEMMC_SPEED_TEST=1` 验证 24 MHz legacy SDR；`-DEMMC_SPEED_TEST=2` 进一步验证约 50 MHz HS SDR。两档均只读，失败禁用存储服务；详见 [提速验证](docs/emmc-speed-test.md)。

@@ -69,7 +69,14 @@ int main(void) {
     assert(rd16(&m, 0xe) == 0x0209);
     assert(cmd.response[0]==0x0f0e0d0c && cmd.response[1]==0x0b0a0908 &&
            cmd.response[2]==0x07060504 && cmd.response[3]==0x03020100);
+    m.completion=3;
+    cmd=(struct rk3588_mmc_cmd){.index=6,.argument=0x03b90100u,.response_type=RK_MMC_R1B};
+    put(&m,0x10,0x900,4);
+    assert(!rk3588_sdhci_command(&io,&cmd,4));
+    assert(rd16(&m,0xe)==0x061b && rd32(&m,8)==0x03b90100u);
     unsigned writes=m.writes;
+    cmd.argument=0x03b30100u; /* partition configuration is forbidden */
+    assert(rk3588_sdhci_command(&io,&cmd,4)==-1 && m.writes==writes);
     cmd.index=24;
     assert(rk3588_sdhci_command(&io, &cmd, 4)==-1 && m.writes==writes);
     cmd=(struct rk3588_mmc_cmd){.index=13,.response_type=RK_MMC_R1};
