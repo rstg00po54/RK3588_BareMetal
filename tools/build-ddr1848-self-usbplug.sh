@@ -16,6 +16,7 @@ SECTIONS {
  .rodata : ALIGN(8) { *(.rodata .rodata.*) }
  .data : ALIGN(8) { *(.data .data.*) }
  .bss : { *(.bss .bss.* COMMON) }
+ __image_end = .;
  /DISCARD/ : { *(.comment .note* .eh_frame*) }
 }
 ASSERT(_start == 0, "bad CODE472 entry")
