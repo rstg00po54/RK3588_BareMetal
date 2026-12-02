@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stddef.h>
 
+#ifndef DDR_TABLE_PARAMS
 static const uint8_t data[] = {
 #include "param_data.inc"
 };
@@ -16,9 +17,11 @@ static const uint8_t *at(unsigned off) {
 static uint32_t word(const uint8_t *p) {
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
+#endif
 #define P(o) p[(o) / 4]
 #define R(o) r[(o) / 4]
 #define T(o) t[(o) / 4]
+#ifndef DDR_TABLE_PARAMS
 static void base_lp4(uint32_t *p, unsigned freq, unsigned type) {
     const uint8_t *b = at(0x11700);
     /* 1404: fixed LP4 template type 0x15, rank count 2. */
@@ -39,9 +42,12 @@ static void base_lp4(uint32_t *p, unsigned freq, unsigned type) {
     P(0x54) = b[4];
     P(0x4c) = b[2];
 }
+#else
+#include "ddr_fixed_params.inc"
+#endif
 int params_lp4(uint32_t *r, uint32_t *p, uint32_t *t, unsigned freq, unsigned type,
                unsigned preserve) {
-#ifdef DDR_COLD_ONLY
+#if defined(DDR_COLD_ONLY) || defined(DDR_TABLE_PARAMS)
     if (type != 8 || (freq != 528 && freq != 1848)) return -1;
 #endif
     if (!r || !p || !t || (type != 7 && type != 8))
@@ -62,6 +68,24 @@ int params_lp4(uint32_t *r, uint32_t *p, uint32_t *t, unsigned freq, unsigned ty
     R(0x22c) = (uint32_t)((uint64_t)pp >> 32);
     R(0x230) = (uint32_t)tt;
     R(0x234) = (uint32_t)((uint64_t)tt >> 32);
+#ifdef DDR_TABLE_PARAMS
+    /* 只替换无 MMIO 的纯参数生成；R 几何、指针与动态训练不变。 */
+    unsigned profile = freq == 1848;
+    for (unsigned i = 0; i < 37; i++)
+        p[i] = cold_p[profile][i];
+    if (R(0) == 1)
+        P(0x58) = cold_single_p58[profile];
+    for (unsigned i = 0; i < 171; i++)
+        t[i] = 0;
+    const uint32_t *table = profile ? cold_t_1848 : cold_t_528;
+    unsigned count = profile ? sizeof(cold_t_1848) / sizeof(uint32_t)
+                             : sizeof(cold_t_528) / sizeof(uint32_t);
+    for (unsigned i = 0; i < count; i++) {
+        uint32_t entry = table[i];
+        t[entry >> 24] = entry & 0xffffffu;
+    }
+    timing_set_override(0);
+#else
     for (unsigned i = 0; i < 37; i++)
         p[i] = 0;
     base_lp4(p, freq, type);
@@ -92,6 +116,7 @@ int params_lp4(uint32_t *r, uint32_t *p, uint32_t *t, unsigned freq, unsigned ty
     T(0x188) += 2;
     T(0x190) += 2;
     T(0x84) += 2;
+#endif
     return 0;
 }
 #undef P
