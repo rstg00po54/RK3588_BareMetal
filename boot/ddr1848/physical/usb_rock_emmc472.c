@@ -84,9 +84,24 @@ static void put(char c) {
         }
     }
 }
+/* val() 分两次调用 msg，中间直接打印十六进制；每行只加一次前缀。 */
+static unsigned log_line_start = 1;
 static void msg(const char *s) {
     while (*s) {
-        if (*s == '\n') put('\r');
+        if (*s == '\n') {
+            put('\r');
+            put('\n');
+            ++s;
+            log_line_start = 1;
+            continue;
+        }
+        if (log_line_start) {
+            const char *prefix = (s[0] == 'h' && s[1] == 'o' &&
+                                  s[2] == 't' && s[3] == ' ') ?
+                                  "[hotload] " : "[loader v10.1] ";
+            while (*prefix) put(*prefix++);
+            log_line_start = 0;
+        }
         put(*s++);
     }
 }
@@ -145,7 +160,7 @@ struct epstate {
     unsigned setups, resets, connects, stalls;
     unsigned speed, bulk_phase, rounds;
     uint32_t tag, residue;
-    unsigned in_len, csw_status;
+    unsigned in_len, csw_status, opcode;
 };
 #define S (*(volatile struct epstate *)0x02002300UL)
 #define cursor4 S.cursor
@@ -337,9 +352,13 @@ static int rock_cbw(unsigned actual) {
     S.residue = get_le(p + 8);
     S.csw_status = 1;
     unsigned op = p[15];
-    val("rockusb op ", op);
-    val("rockusb tag ", S.tag);
-    val("rockusb length ", S.residue);
+    S.opcode = op;
+    /* 上传数据块正常完成时仅报告累计进度；错误仍打印完整信息。 */
+    if (op != 0xd1) {
+        val("rockusb op ", op);
+        val("rockusb tag ", S.tag);
+        val("rockusb length ", S.residue);
+    }
     if (op >= 0xd0 && op <= 0xd4) return hot_command(p, op);
     if (op == 0 && S.residue == 0 && p[14] == 6 && p[12] == 0x80) {
         S.csw_status = 0;
@@ -429,6 +448,8 @@ static int bulk_event(unsigned ep, unsigned type, unsigned st, uint32_t e) {
         barrier();
         if (!hot_guards()) return 0;
         hot_done += HOT_CHUNK;
+        if (hot_done == hot_size || !(hot_done % 4096u))
+            val("hot received bytes ", hot_done);
         S.residue = 0;
         S.csw_status = 0;
         return rock_csw();
@@ -439,7 +460,8 @@ static int bulk_event(unsigned ep, unsigned type, unsigned st, uint32_t e) {
         if (S.bulk_phase == 2) return rock_csw();
         if (S.bulk_phase == 3) {
             ++S.rounds;
-            val("rockusb csw complete ", S.rounds);
+            if (S.opcode != 0xd1 || S.csw_status)
+                val("rockusb csw complete ", S.rounds);
             if (hot_jump) {
                 hot_jump = 2; /* host has received CSW; no new OUT DMA */
                 return 0;
@@ -466,7 +488,7 @@ static int reject4(void) {
     return cmd4(0, 4, 0, 0, 0) && arm4();
 }
 
-static const unsigned char dev4[] = {18, 1, 1, 2, 0, 0, 0, 64, 0x07, 0x22, 0x0b, 0x35, 0, 10, 0, 0, 0, 1};
+static const unsigned char dev4[] = {18, 1, 1, 2, 0, 0, 0, 64, 0x07, 0x22, 0x0b, 0x35, 1, 10, 0, 0, 0, 1};
 static const unsigned char cfg4[] = {
     9, 2, 32, 0, 1, 1, 0, 0x80, 50,
     9, 4, 0, 0, 2, 0xff, 6, 5, 0,
@@ -639,7 +661,7 @@ void usb_main(void) {
     uint64_t hz, pc;
     __asm__ volatile("mrs %0,cntfrq_el0" : "=r"(hz));
     __asm__ volatile("adr %0,_start" : "=r"(pc));
-    msg("\nself usbplug rockusb emmc v10\n");
+    msg("\n========== code472 start: loader v10.1 ==========\n");
     val("code472 base ", pc);
     val("cntfrq before ", hz);
     val("gsnpsid ", rd(0xc120));
@@ -769,6 +791,8 @@ void usb_main(void) {
             wr(0xc404, 0);
             delay(300);
             msg("hot run: usb halted; jumping\n");
+            val("hot entry ", HOT_BASE);
+            msg("hot ========== old loader end / jump to new code472 ==========\n");
             uint64_t entry = HOT_BASE;
             __asm__ volatile("dsb sy; ic iallu; dsb sy; isb; br %0" :: "r"(entry) : "memory");
             __builtin_unreachable();
