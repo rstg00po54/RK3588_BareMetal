@@ -153,7 +153,7 @@ static int host_init(void) {
     return 0;
 }
 
-void emmc_probe_main(void) {
+int emmc_probe_identify(void) {
     puts("\r\nself code472 emmc probe v2 ram only\r\n");
     uint64_t f;
     __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f));
@@ -166,7 +166,7 @@ void emmc_probe_main(void) {
     hex("cntfrq after ", f);
     if (f != 24000000u) {
         puts("timer frequency fail\r\n");
-        return;
+        return -1;
     }
     uint64_t start = ticks();
     unsigned spin;
@@ -176,7 +176,7 @@ void emmc_probe_main(void) {
     }
     if (spin == 100000u) {
         puts("timer stopped; no emmc access\r\n");
-        return;
+        return -1;
     }
     puts("timer pass\r\n");
     int rc = host_init();
@@ -190,7 +190,7 @@ void emmc_probe_main(void) {
     if (rc) {
         hex("fail rc ", (uint64_t)(int64_t)rc);
         dump_host();
-        return;
+        return rc;
     }
     for (unsigned i = 0; i < 4; ++i)
         hex("cid ", card.cid[i]);
@@ -202,5 +202,14 @@ void emmc_probe_main(void) {
     hex("capacity bytes ", card.capacity_bytes);
     hex("boot part bytes ", card.boot_partition_bytes);
     puts("emmc identify pass\r\n");
-    puts("no storage data write; no usb service\r\n");
+    return 0;
+}
+
+const struct rk3588_mmc_card *emmc_probe_card(void) {
+    return card.stage == RK_CARD_COMPLETE ? &card : 0;
+}
+
+void emmc_probe_main(void) {
+    if (!emmc_probe_identify())
+        puts("no storage data write; no usb service\r\n");
 }
