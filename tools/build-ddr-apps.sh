@@ -23,7 +23,8 @@ defs='-DMIPI_DDR_APP -DMIPI_PMU_TEST -DMIPI_REG_PROBE -DMIPI_PLL_TEST -DMIPI_LAN
 "$CC" $defs -c "$M/diag/code472.S" -o "$O/mipi-entry.o"
 "$CC" $flags -ffixed-x18 -fno-tree-loop-distribute-patterns -I"$M/include" -c "$M/src/fb_draw.c" -o "$O/mipi-draw.o"
 "$CC" $flags -ffixed-x18 -I"$M/include" -c "$M/diag/fb_demo.c" -o "$O/mipi-demo.o"
-"$LD" -T "$M/diag/code472_c.ld" "$O/mipi-entry.o" "$O/mipi-draw.o" "$O/mipi-demo.o" -o "$O/mipi.elf"
+"$CC" $flags -ffixed-x18 -fno-tree-loop-distribute-patterns -c boot/ddr1848/physical/memops.c -o "$O/mipi-memops.o"
+"$LD" -T "$M/diag/code472_c.ld" "$O/mipi-entry.o" "$O/mipi-draw.o" "$O/mipi-demo.o" "$O/mipi-memops.o" -o "$O/mipi.elf"
 "$OBJCOPY" -O binary -j .text "$O/mipi.elf" "$O/mipi.bin"
 python3 - "$O" <<'PY'
 import pathlib, struct, sys
