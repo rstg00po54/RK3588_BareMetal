@@ -58,3 +58,10 @@ sram-app:
 	$(MAKE) -f boot/sram-app.mk all CROSS_COMPILE=$(CROSS_COMPILE)
 sram-probes:
 	$(MAKE) -f boot/sram-app.mk probes CROSS_COMPILE=$(CROSS_COMPILE)
+
+# 自研 CODE472：低速 eMMC 只读识别，独立于正式 USBPlug。
+.PHONY: ddr1848-emmc emmc-model
+ddr1848-emmc:
+	CROSS_COMPILE=$(CROSS_COMPILE) sh tools/build-ddr1848-emmc.sh
+emmc-model:
+	sh tools/test-emmc-model.sh

@@ -1,0 +1,68 @@
+/* CODE472 最小入口：PIC 复制到原厂主体使用的 DDR 地址。
+ * 不依赖 BootROM 栈，未开启 MMU 或数据缓存，不返回 BootROM。 */
+.section .text.boot,"ax",%progbits
+.global _start
+_start:
+    msr daifset, #0xf
+    mrs x0, CurrentEL
+    cmp x0, #0xc
+    b.ne bad
+    mrs x0, sctlr_el3
+    tbnz x0, #0, bad
+    tbnz x0, #2, bad
+
+    adr x0, _start
+    ldr x1, =_start
+    cmp x0, x1
+    b.eq enter
+    adr x2, __image_end
+1:
+    ldr w3, [x0], #4
+    str w3, [x1], #4
+    cmp x0, x2
+    b.lo 1b
+    dsb sy
+    ic iallu
+    dsb sy
+    isb
+    ldr x0, =enter
+    br x0
+enter:
+    movz x0, #0x1000
+    movk x0, #0x0400, lsl #16
+    msr spsel, #1
+    mov sp, x0
+    ldr x0, =__bss_start
+    ldr x1, =__bss_end
+2:
+    cmp x0, x1
+    b.hs 3f
+    str xzr, [x0], #8
+    b 2b
+3:
+    bl emmc_probe_main
+idle:
+    wfe
+    b idle
+
+/* 入口状态不符合预期，仅打印并停止。 */
+bad:
+    movz x1, #0xfeb5, lsl #16
+    adr x2, bad_msg
+4:
+    ldrb w0, [x2], #1
+    cbz w0, idle
+    mov w3, #0x8000
+5:
+    ldr w4, [x1, #0x14]
+    tbnz w4, #5, 6f
+    subs w3, w3, #1
+    b.ne 5b
+    b idle
+6:
+    str w0, [x1]
+    b 4b
+bad_msg:
+    .asciz "\r\nEMMC CODE472 ENTRY STATE FAIL\r\n"
+.balign 8
+.ltorg

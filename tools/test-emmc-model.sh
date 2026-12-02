@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+E=drivers/storage/emmc
+O=$(mktemp -d)
+trap 'rm -rf "$O"' EXIT
+CC=${HOST_CC:-cc}
+flags='-std=c11 -O2 -Wall -Wextra -Werror'
+"$CC" $flags -I"$E" "$E/rk3588_emmc.c" "$E/test_emmc_model.c" -o "$O/emmc"
+"$O/emmc"
+"$CC" $flags -I"$E" "$E/rk3588_sdhci.c" "$E/test_sdhci_model.c" -o "$O/sdhci"
+"$O/sdhci"
+"$CC" $flags -I"$E" "$E/rk3588_sdhci.c" "$E/rk3588_mmc_card.c" "$E/test_mmc_card_model.c" -o "$O/card"
+"$O/card"

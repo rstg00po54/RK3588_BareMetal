@@ -3,6 +3,9 @@ on:
   push:
     paths:
       - 'boot/ddr1848/**'
+      - 'boot/emmc_probe/**'
+      - 'drivers/storage/emmc/**'
+      - 'tools/test-emmc-model.sh'
       - 'tools/build-ddr1848-*.sh'
       - 'tools/pack-code471.py'
       - 'boot/sram/**'
@@ -14,6 +17,9 @@ on:
   pull_request:
     paths:
       - 'boot/ddr1848/**'
+      - 'boot/emmc_probe/**'
+      - 'drivers/storage/emmc/**'
+      - 'tools/test-emmc-model.sh'
       - 'tools/build-ddr1848-*.sh'
       - 'tools/pack-code471.py'
       - 'boot/sram/**'
@@ -42,6 +48,8 @@ jobs:
           sha256sum out/ddr1848-physical/physical.bin out/ddr1848-return/physical.bin
       - name: 原厂指令对照测试
         run: python3 boot/ddr1848/tests/test_vendor1848_tempmap.py
+      - name: eMMC 主机模型测试与探测镜像
+        run: make emmc-model ddr1848-emmc
       - name: SRAM 探测与 DDR 交接构建
         run: make ddr1848-sram-probe ddr1848-handoff
       - name: SRAM USB Monitor 与应用构建
