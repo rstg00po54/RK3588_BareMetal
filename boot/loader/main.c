@@ -885,13 +885,18 @@ static int write_policy_read_dma(void) {
     __asm__ volatile("mrs %0, CurrentEL; mrs %1, sctlr_el3" : "=r"(el), "=r"(sctlr));
     if (el != 12 || (sctlr & 5u) || adma_guard(VERIFY_DATA, ADMA_BYTES, 0) ||
         adma_guard(ADMA_DATA, ADMA_BYTES, 0)) return -6;
+    uint64_t start = ticks();
     for (unsigned n = 0; n < 128; ++n) dw[n] = 0xffffffffu;
     for (unsigned n = 128; n < 144; ++n) dw[n] = ADMA_MARK;
     adma_guard(ADMA_TABLE, 16, 1);
     if (rk3588_sdhci_adma_plan(desc, VERIFY_DATA, 1)) return -1;
     __asm__ volatile("dsb sy" ::: "memory");
+    write_timing.ext_prepare = ticks() - start;
+    start = ticks();
     int rc = rk3588_sdhci_adma_ext_csd(&host, ADMA_TABLE, &card.status, POLLS);
     __asm__ volatile("dsb sy" ::: "memory");
+    write_timing.ext_dma = ticks() - start;
+    start = ticks();
     if (rc) return rc;
     if (adma_guard(VERIFY_DATA, ADMA_BYTES, 0) ||
         adma_guard(ADMA_DATA, ADMA_BYTES, 0) || adma_guard(ADMA_TABLE, 16, 0)) return -6;
@@ -902,7 +907,11 @@ static int write_policy_read_dma(void) {
         d[226] != card.ext_csd[226]) return -6;
     for (unsigned n = 212; n < 216; ++n)
         if (d[n] != card.ext_csd[n]) return -6;
-    return speed_status();
+    write_timing.ext_compare = ticks() - start;
+    start = ticks();
+    rc = speed_status();
+    write_timing.policy_status = ticks() - start;
+    return rc;
 }
 #endif
 static int write_verify_selftest(void) {
@@ -1013,18 +1022,31 @@ static int emmc_write_verified(uint32_t lba, unsigned count) {
         adma_guard(ADMA_DATA, ADMA_BYTES, 0))
         return -1;
 #if EMMC_WL_SECTORS
+    uint64_t reset_start = ticks();
     write_timing = (struct emmc_write_timing){0};
     uint64_t mark = ticks();
+    write_timing.timing_reset = mark - reset_start;
 #endif
     uint8_t ext[512];
     int rc;
 #if EMMC_WL_TUNED_VERIFY
     if (write_policy_left) {
         --write_policy_left;
-        if (speed_status()) {
-            emmc_write_policy_invalidate();
-            puts("write refused: card not ready\r\n");
-            return -1;
+        /* CMD23 在 CMD25 之前已检查 R1 错误与 READY/TRAN；
+         * 多块复用配置时不重复 CMD13。单块没有 CMD23，仍检查。 */
+#if EMMC_WL_COMPACT_POLICY
+        if (count > 1) write_timing.policy_cmd23 = 1;
+        else
+#endif
+        {
+            uint64_t start = ticks();
+            int ready = speed_status();
+            write_timing.policy_status = ticks() - start;
+            if (ready) {
+                emmc_write_policy_invalidate();
+                puts("write refused: card not ready\r\n");
+                return -1;
+            }
         }
         write_timing.policy_cached = 1;
     } else
@@ -1034,7 +1056,13 @@ static int emmc_write_verified(uint32_t lba, unsigned count) {
         rc = write_policy_read_dma();
         if (rc) goto write_failed;
 #else
+#if EMMC_WL_SECTORS
+        uint64_t start = ticks();
+#endif
         rc = rk3588_sdhci_ext_csd(&host, ext, &card.status, POLLS);
+#if EMMC_WL_SECTORS
+        write_timing.ext_dma = ticks() - start;
+#endif
         if (rc || (ext[179] & 7u) || (ext[185] & 15u) != 2u || (ext[33] & 1u)) {
             puts("write test refused: EXT_CSD / cache / timing\r\n");
             return -1;

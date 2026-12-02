@@ -42,6 +42,8 @@ static unsigned wl_perf_bytes, wl_perf_pending;
 static struct {
     uint64_t requests, bytes, usb_out, prepare, program, ready, verify, storage, csw, total, first, last;
     uint64_t fill, readback, compare, policy_cached, policy, descriptor;
+    uint64_t fresh_policy, cached_policy, ext_prepare, ext_dma, ext_compare;
+    uint64_t policy_status, policy_cmd23, timing_reset, max_policy;
 } write_perf;
 #endif
 #if defined(RK3588_EMMC_WRITE_TEST) && RK3588_EMMC_WRITE_TEST
@@ -398,6 +400,16 @@ static void perf_write_show(void) {
     ms("USB data OUT: ", write_perf.usb_out);
     ms("Prepare: ", write_perf.prepare);
     ms("  Card policy checks: ", write_perf.policy);
+    ms("    Fresh policy: ", write_perf.fresh_policy);
+    ms("    Cached policy: ", write_perf.cached_policy);
+    ms("    EXT_CSD transfer: ", write_perf.ext_dma);
+#if EMMC_WL_DMA_EXT_CSD
+    ms("    EXT_CSD buffer/descriptor: ", write_perf.ext_prepare);
+    ms("    EXT_CSD field checks: ", write_perf.ext_compare);
+#endif
+    ms("    CMD13 pre-check: ", write_perf.policy_status);
+    ms("    Slowest policy check: ", write_perf.max_policy);
+    ms("  Timing reset (outside prepare): ", write_perf.timing_reset);
     ms("  DMA descriptor setup: ", write_perf.descriptor);
     ms("eMMC program (DMA + busy): ", write_perf.program);
     ms("Card ready check: ", write_perf.ready);
@@ -409,6 +421,9 @@ static void perf_write_show(void) {
 #endif
 #if EMMC_WL_TUNED_VERIFY
     dec("Reused EXT_CSD checks: ", write_perf.policy_cached, " requests");
+#if EMMC_WL_COMPACT_POLICY
+    dec("CMD23 replaces pre-CMD13: ", write_perf.policy_cmd23, " requests");
+#endif
 #endif
     ms("Storage total: ", write_perf.storage);
     ms("USB status (CSW): ", write_perf.csw);
@@ -827,6 +842,15 @@ static int bulk_event(unsigned ep, unsigned type, unsigned st, uint32_t e) {
                 write_perf.usb_out += wl_payload_done - wl_begin;
                 write_perf.prepare += w->prepare;
                 write_perf.policy += w->policy;
+                if (w->policy_cached) write_perf.cached_policy += w->policy;
+                else write_perf.fresh_policy += w->policy;
+                write_perf.ext_prepare += w->ext_prepare;
+                write_perf.ext_dma += w->ext_dma;
+                write_perf.ext_compare += w->ext_compare;
+                write_perf.policy_status += w->policy_status;
+                write_perf.policy_cmd23 += w->policy_cmd23;
+                write_perf.timing_reset += w->timing_reset;
+                if (w->policy > write_perf.max_policy) write_perf.max_policy = w->policy;
                 write_perf.descriptor += w->descriptor;
                 write_perf.program += w->program;
                 write_perf.ready += w->ready;
