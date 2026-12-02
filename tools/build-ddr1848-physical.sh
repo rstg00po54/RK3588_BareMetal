@@ -12,6 +12,7 @@ case "${DDR_STAGE2:-v6}" in
  return) O=out/ddr1848-return; STAGE2=stage2.c; extra="-DDDR_RETURN_ROM" ;;
  *) echo "Unknown DDR_STAGE2" >&2; exit 1 ;;
 esac
+if [ "${DDR_VERBOSE:-0}" = 1 ]; then extra="$extra -DDDR_VERBOSE"; fi
 CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
 CC=${AARCH64_CC:-${CROSS_COMPILE}gcc}
 OBJCOPY=${AARCH64_OBJCOPY:-${CROSS_COMPILE}objcopy}
