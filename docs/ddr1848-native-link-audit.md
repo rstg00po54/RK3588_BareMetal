@@ -10,7 +10,7 @@
 - 仅前缀 LTO 配合 4 KiB 栈：段总计 57,576 字节（仅链接；未确定栈峰值及实际入口/后端开销）。
 - LTO 分离布局可容纳：代码结束 0xff00e0c8，状态区起始 0xff011000，结束 0xff0193d0。保留 16 KiB 栈。这是**仅链接**审计，无实机入口、UART、异常向量、MMIO 策略或封装。
 
-现有 direct 和 monitor 槽在 physical528-link.ld 中各限 64 KiB。不可扩大打包限制，也不可将此审计 ELF 作为启动镜像加载。需要证明冷启动入口时两个 SRAM 区域可同时访问且不别名，再验证精确的实机 MMIO 与 DRAM 窗口策略、DSU 前置流程及 UART/异常报告。没有生成裸二进制。
+当时的 direct 和 monitor 槽各限 64 KiB（旧 physical528-link.ld 已移除）。不可扩大打包限制，也不可将此审计 ELF 作为启动镜像加载。需要证明冷启动入口时两个 SRAM 区域可同时访问且不别名，再验证精确的实机 MMIO 与 DRAM 窗口策略、DSU 前置流程及 UART/异常报告。没有生成裸二进制。
 
 使用 tools/import-v36-high.py 导入原始 V36 压缩包后复现（已导入则跳过）：
     sh tools/check-ddr1848-native.sh

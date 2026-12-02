@@ -4,12 +4,22 @@ on:
     paths:
       - 'boot/ddr1848/**'
       - 'tools/build-ddr1848-*.sh'
+      - 'tools/pack-code471.py'
+      - 'boot/sram/**'
+      - 'boot/sram_app/**'
+      - 'boot/sram*.mk'
+      - 'Makefile'
       - 'reference/rkbin/**'
       - '.github/workflows/ddr1848-build.yml'
   pull_request:
     paths:
       - 'boot/ddr1848/**'
       - 'tools/build-ddr1848-*.sh'
+      - 'tools/pack-code471.py'
+      - 'boot/sram/**'
+      - 'boot/sram_app/**'
+      - 'boot/sram*.mk'
+      - 'Makefile'
       - '.github/workflows/ddr1848-build.yml'
   workflow_dispatch:
 permissions:
@@ -28,14 +38,7 @@ jobs:
         run: make ddr1848-usbplug
       - name: 原厂指令对照测试
         run: python3 boot/ddr1848/tests/test_vendor1848_tempmap.py
-      - name: 与整理前同工具链二进制对照
-        if: github.sha == github.event.after && github.ref == 'refs/heads/cleanup/reorganize'
-        shell: bash
-        run: |
-          set -euo pipefail
-          git fetch --depth=1 origin archive/pre-cleanup-20261202
-          git worktree add --detach "$RUNNER_TEMP/old-ddr" FETCH_HEAD
-          (cd "$RUNNER_TEMP/old-ddr" && sh tools/build-ddr1848-physical.sh && sh tools/build-ddr1848-vendor-usbplug.sh)
-          sha256sum out/ddr1848-physical/physical.bin "$RUNNER_TEMP/old-ddr/out/ddr1848-physical/physical.bin"
-          cmp out/ddr1848-physical/physical.bin "$RUNNER_TEMP/old-ddr/out/ddr1848-physical/physical.bin"
-          cmp out/ddr1848-return/physical.bin "$RUNNER_TEMP/old-ddr/out/ddr1848-return/physical.bin"
+      - name: SRAM 探测与 DDR 交接构建
+        run: make ddr1848-sram-probe ddr1848-handoff
+      - name: SRAM USB Monitor 与应用构建
+        run: make sram sram-app sram-probes

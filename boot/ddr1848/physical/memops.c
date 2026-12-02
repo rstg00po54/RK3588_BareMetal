@@ -1,4 +1,4 @@
-/* Freestanding C runtime used by the dry-run app only. */
+/* Freestanding C runtime used by the DDR1848 physical build. */
 #include <stddef.h>
 void *memset(void *dst, int val, size_t n) {
     volatile unsigned char *d = dst;

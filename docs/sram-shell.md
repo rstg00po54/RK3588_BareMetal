@@ -1,10 +1,10 @@
 # 独立 SRAM Shell v0.1 与 UART 热更新
 
-独立 CODE471 探测在目标板 FF001000、EL3 通过，scratch PASS。主机 cold_steps 模拟通过。本 Shell 不初始化 DDR。
+早期独立 CODE471 探测在目标板 FF001000、EL3 通过，scratch PASS。该早期实验已移除。本 Shell 不初始化 DDR。
 
 使用板卡 UART2 M0、1500000 8N1。入口代码采用已验证 UART 设置、私有栈、BSS 清零、EL3 异常向量表、有界接收和 CRC32。
 
-SDK reference/linux-6.1/rockchip/rk3588s.dtsi 声明系统 SRAM 为 FF001000 + EF000。选择两个不重叠的 64 KiB 槽：A FF001000..FF010FFF，B FF011000..FF020FFF。第二槽尚未在冷启动验证。Loader 不写这些槽之外的地址。不返回 ROM、不写存储、不初始化 DDR。
+Linux SDK 的 rk3588s.dtsi 声明系统 SRAM 为 FF001000 + EF000。选择两个不重叠的 64 KiB 槽：A FF001000..FF010FFF，B FF011000..FF020FFF。第二槽尚未在冷启动验证。Loader 不写这些槽之外的地址。不返回 ROM、不写存储、不初始化 DDR。
 仅使用 boot/sram.mk 构建的可信二进制；CRC 不是身份认证。镜像必须位置无关，包括栈/BSS 和异常向量。接收器拒绝 MMU 或数据 Cache 已启用的状态。跳转前使 I-cache 失效。UART 超时依赖 24MHz 架构计数器持续运行。尚未完成全 SRAM 容量及复位模式测试。
 
 首次加载：

@@ -37,7 +37,8 @@
 
 - `boot/ddr1848/`：当前自研 DDR 驱动，正式代码在 `core/`、`vendor/`、`physical/`。
 - `boot/ddr1848/tests/`：DDR 单元测试和原始对照夹具。
-- `boot/ddr_cold/`、`boot/sram/`、`boot/sram_app/`、`boot/legacy/`：历史实验和可复用的 SRAM/USB 开发代码，暂不删除。
+- `boot/sram/`：可复用的 SRAM Shell、USB Monitor 与应用 ABI。
+- `boot/sram_app/`：通用应用示例与只读 DDR 探测。
 - `drivers/display/mipi/`：MIPI 显示模块。
 - `reference/rkbin/`：必要的原厂固件及打包工具。
 - `docs/`：技术记录。
@@ -48,8 +49,8 @@ make ddr1848-handoff
 make ddr1848-usbplug
 make mipi-build
 make mipi-test
+make sram
+make sram-app
 ```
 
-原始完整工作树（包括 U-Boot/Linux 参考源码）保存在 [归档分支](https://github.com/rstg00po54/RK3588_BareMetal/tree/archive/pre-cleanup-20261202)。详见 [工程整理说明](docs/repository-layout.md)。
-
-早期 v02–v09 实验已集中到 [boot/legacy](boot/legacy)，不属于正式 DDR1848 构建。历史版本可用 `make legacy-build LEGACY_VERSION=v06` 或 `make legacy-pack LEGACY_VERSION=v06` 单独编译或打包。
+早期 v02–v09 和独立 DDR528 实验已移出主分支。正式 DDR1848 内部的低频初始化、训练和升频流程仍然保留。详见 [工程整理说明](docs/repository-layout.md)。

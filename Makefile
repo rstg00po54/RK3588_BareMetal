@@ -48,10 +48,13 @@ ddr1848-usbplug:
 ddr1848-sram-probe:
 	CROSS_COMPILE=$(CROSS_COMPILE) sh tools/build-ddr1848-sram-probe.sh
 
-# 历史阶段实验：版本可选 v02 至 v09，仅供 RAM-only 回归。
-LEGACY_VERSION ?= v09
-LEGACY_VERSIONS := v02 v03 v04 v05 v06 v07 v08 v09
-.PHONY: legacy-build legacy-pack
-legacy-build legacy-pack:
-	@test -n "$(filter $(LEGACY_VERSION),$(LEGACY_VERSIONS))" -a "$(words $(LEGACY_VERSION))" = 1
-	$(MAKE) -f boot/legacy/$(LEGACY_VERSION).mk $(if $(filter legacy-pack,$@),pack,all) CROSS_COMPILE=$(CROSS_COMPILE)
+# SRAM USB Monitor 与通用应用。
+.PHONY: sram sram-pack sram-app sram-probes
+sram:
+	$(MAKE) -f boot/sram.mk all CROSS_COMPILE=$(CROSS_COMPILE)
+sram-pack:
+	$(MAKE) -f boot/sram.mk pack CROSS_COMPILE=$(CROSS_COMPILE)
+sram-app:
+	$(MAKE) -f boot/sram-app.mk all CROSS_COMPILE=$(CROSS_COMPILE)
+sram-probes:
+	$(MAKE) -f boot/sram-app.mk probes CROSS_COMPILE=$(CROSS_COMPILE)

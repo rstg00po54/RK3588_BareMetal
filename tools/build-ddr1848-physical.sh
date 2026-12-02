@@ -32,7 +32,7 @@ for f in "$S"/*.c "$V"/vendor1848_*.c "$D/physical/boot.c" "$D/physical/access.c
  case "$f" in "$S"/vendor1848_*) continue;; esac
  "$CC" $flags $extra -I"$S" -I"$V" -I"$D" -I"$D/physical" -c "$f" -o "$obj/$(basename "${f%.c}").o"
 done
-"$CC" -Os -std=c11 -ffreestanding -fno-builtin -fno-pie -fno-pic -mgeneral-regs-only -mstrict-align -c boot/sram_app/ddr_memops.c -o "$obj/memops.o"
+"$CC" -Os -std=c11 -ffreestanding -fno-builtin -fno-pie -fno-pic -mgeneral-regs-only -mstrict-align -c "$D/physical/memops.c" -o "$obj/memops.o"
 "$CC" $extra -DDDR1848_COMPACT_VECTORS -c "$D/sram_probe/entry.S" -o "$obj/entry.o"
 # Independent fixed-address DDR payload, built with the same GNU cross compiler.
 "$CC" -Os -ffreestanding -fno-pic -fno-pie -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -mgeneral-regs-only -c "$D/physical/$STAGE2" -o "$obj/stage2.o"
@@ -51,5 +51,5 @@ if [ "${DDR_STAGE2:-v6}" = return ]; then
  echo "ROM-return CODE471 raw image; requires separate CODE472 reference packaging."
  exit 0
 fi
-python3 tools/pack-ddr528-direct.py "$O/physical.bin" "$O/rk3588-ddr1848-direct.bin"
+python3 tools/pack-code471.py "$O/physical.bin" "$O/rk3588-ddr1848-direct.bin"
 echo "Compact-vector DDR1848 physical candidate; fresh MaskROM boot only; capture all UART output."
