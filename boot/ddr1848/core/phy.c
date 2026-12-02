@@ -115,6 +115,9 @@ int electrical_lp4(const struct electrical_io *io, uint32_t r[214], unsigned ch,
     if (!io || !r || ch > 3 || bank > 3 || mode > 3 || (R(0x1b4) != 7 && R(0x1b4) != 8))
         return -1;
     unsigned type = R(0x1b4), f = R(0x1b0);
+#ifdef DDR_COLD_ONLY
+    if (type != 8 || (f != 528 && f != 1848)) return -1;
+#endif
     const uint8_t *e = data + 4 * data[type == 7 ? 0x18 : 0x20];
     const uint8_t *row = data +
                          (f <= 400    ? 0x11710
