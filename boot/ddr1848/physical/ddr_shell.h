@@ -89,19 +89,30 @@ static int app_install(unsigned id) {
     raw_text("\r\n[app] installed: "); raw_text(app_name(id)); raw_text("\r\n");
     return 1;
 }
-static int app_can_run(unsigned id) {
-    if (id >= DDR_APP_COUNT || (id == DDR_APP_MIPI && app_mipi_used)) return 0;
+static const char *app_run_error(unsigned id) {
+    if (id >= DDR_APP_COUNT) return "unknown app";
+    if (!apps[id].size) return "app not loaded; upload first";
+    if (id == DDR_APP_MIPI && app_mipi_used)
+        return "mipi already attempted; display cold-state recovery required";
     uintptr_t base = app_base(id);
-    return hot_cpu_ok() && app_guard(base, DDR_APP_MAX) &&
-           app_guard(APP_STACK_LO, APP_STACK_TOP - APP_STACK_LO) &&
-           app_header(base, apps[id].size, id) &&
-           app_crc(base, apps[id].size) == apps[id].crc;
+    if (!hot_cpu_ok()) return "cpu state invalid";
+    if (!app_guard(base, DDR_APP_MAX)) return "app slot guard failed";
+    if (!app_guard(APP_STACK_LO, APP_STACK_TOP - APP_STACK_LO))
+        return "app stack guard failed";
+    if (!app_header(base, apps[id].size, id)) return "app header invalid";
+    if (app_crc(base, apps[id].size) != apps[id].crc) return "app crc mismatch";
+    return 0;
+}
+static int app_can_run(unsigned id) {
+    const char *error = app_run_error(id);
+    if (!error) return 1;
+    raw_text("\r\n[app] run refused: ");
+    raw_text(error);
+    raw_text("\r\n");
+    return 0;
 }
 static void app_run(unsigned id) {
-    if (!app_can_run(id)) {
-        raw_text("\r\n[app] unavailable, invalid, or mipi already attempted\r\n");
-        return;
-    }
+    if (!app_can_run(id)) return;
     if (id == DDR_APP_MIPI) app_mipi_used = 1;
     raw_text("\r\n========== app start: "); raw_text(app_name(id)); raw_text(" ==========\r\n");
     __asm__ volatile("dsb sy; ic iallu; dsb sy; isb" ::: "memory");
