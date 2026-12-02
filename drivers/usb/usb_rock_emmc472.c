@@ -19,6 +19,11 @@
 #include "rk3588_mmc_card.h"
 #include "loader_read_buffer.h"
 #include "emmc_write_window.h"
+#include "emmc_erase_window.h"
+unsigned emmc_probe_erase_group(void);
+#if EMMC_ERASE_TEST
+int emmc_probe_erase_lba(uint32_t lba, unsigned count);
+#endif
 #include "loader_log.h"
 #include "emmc_write_perf.h"
 int emmc_probe_identify(void);
@@ -292,6 +297,15 @@ static int wl_out(unsigned len) {
 #endif
 static void storage_summary(void) {
     if (!storage_ready || !emmc_probe_card()) { msg("eMMC: unavailable; hotload only\n"); return; }
+#if EMMC_ERASE_TEST
+    unsigned group = emmc_probe_erase_group();
+    const struct rk3588_mmc_card *ec = emmc_probe_card();
+    if (emmc_erase_window_ok(EMMC_ERASE_TEST_LBA, ec->sectors, group,
+                             EMMC_ERASE_TEST_LBA, group)) {
+        dec("Erase enabled at LBA: ", EMMC_ERASE_TEST_LBA, "");
+        dec("Erase count: ", group, " sectors");
+    } else msg("Erase disabled: group unknown or window invalid\n");
+#endif
 #if EMMC_WL_SECTORS
     msg("eMMC: rl / wl enabled (restricted range)\n");
     dec("Write start LBA: ", EMMC_WRITE_TEST_LBA, "");
@@ -654,6 +668,44 @@ static int rock_cbw(unsigned actual) {
         S.in_len = 8;
         return bulk_xfer(3, 8);
     }
+#if EMMC_ERASE_TEST
+    /* 0xdc 私有只读能力查询，供主机测试确认范围和 CID。
+     * 不使用整盘 ef，不支持自动扩大擦除范围。 */
+    if (op == 0xdc && p[14] == 16 && p[12] == 0x80 && S.residue == 32) {
+        const struct rk3588_mmc_card *ec = emmc_probe_card();
+        unsigned group = emmc_probe_erase_group();
+        if (!storage_ready || !ec || !emmc_erase_window_ok(EMMC_ERASE_TEST_LBA,
+            ec->sectors, group, EMMC_ERASE_TEST_LBA, group)) return 0;
+        volatile unsigned char *out = rock_in();
+        put_le(out, 0x31524545u);
+        put_le(out + 4, EMMC_ERASE_TEST_LBA);
+        put_le(out + 8, group);
+        put_le(out + 12, ec->sectors);
+        for (unsigned n = 0; n < 4; ++n) put_le(out + 16 + 4*n, ec->cid[n]);
+        return rock_data(32);
+    }
+    if (op == 0x25) {
+        uint32_t lba = ((uint32_t)p[17] << 24) | ((uint32_t)p[18] << 16) |
+                       ((uint32_t)p[19] << 8) | p[20];
+        unsigned count = ((unsigned)p[22] << 8) | p[23];
+        const struct rk3588_mmc_card *ec = emmc_probe_card();
+        if (S.residue) return 0;
+        if (!storage_ready || !ec || !hot_cpu_ok() || !read_guards() ||
+            p[12] != 0 || p[14] != 10 || p[16] || p[21] || p[24] ||
+            !emmc_erase_window_ok(EMMC_ERASE_TEST_LBA, ec->sectors,
+                                 emmc_probe_erase_group(), lba, count)) {
+            msg("Erase refused: invalid window or protocol\n");
+            return rock_csw();
+        }
+        if (emmc_probe_erase_lba(lba, count)) {
+            storage_ready = 0;
+            msg("Erase failed; storage disabled\n");
+            return rock_csw();
+        }
+        S.csw_status = 0;
+        return rock_csw();
+    }
+#endif
 #if EMMC_WL_SECTORS
     if (op == 0x15) {
         const struct rk3588_mmc_card *card = emmc_probe_card();

@@ -54,6 +54,10 @@ static int allowed(const struct rk3588_mmc_cmd *cmd) {
     case 9: return cmd->response_type == RK_MMC_R2;
     case 13: return cmd->response_type == RK_MMC_R1;
     case 23: return cmd->response_type == RK_MMC_R1 && cmd->argument >= 2 && cmd->argument <= 128u;
+#if defined(EMMC_ERASE_TEST) && EMMC_ERASE_TEST
+    case 35: case 36: return cmd->response_type == RK_MMC_R1;
+    case 38: return cmd->response_type == RK_MMC_R1B && cmd->argument == 0;
+#endif
     default: return 0;
     }
 }
@@ -509,6 +513,49 @@ int rk3588_sdhci_adma_write(const struct rk3588_sdhci_io *io, uint32_t lba,
             io->write16(io->ctx, TRANSFER_MODE, 0);
             io->write8(io->ctx, 0x28, control);
             return (io->read8(io->ctx, 0x28) & 0x18u) ? -3 : 0;
+        }
+        io->delay_us(io->ctx, 1);
+    }
+    return -2;
+}
+#endif
+
+#if defined(EMMC_ERASE_TEST) && EMMC_ERASE_TEST
+/* 普通 ERASE，非 TRIM/DISCARD/secure erase；end 为包含式 LBA。
+ * CMD38 使用已有 R1b 等待，并额外验证 DAT idle 与 CMD13。 */
+int rk3588_sdhci_erase(const struct rk3588_sdhci_io *io, uint32_t start,
+                      uint32_t end, uint16_t rca, uint32_t *status,
+                      unsigned polls, unsigned busy_polls) {
+    if (!valid(io) || !status || !polls || !busy_polls || !rca || end < start)
+        return -1;
+    if (io->read32(io->ctx, PRESENT) & 7u) return -3;
+    if (io->read8(io->ctx, 0x28) & 0x18u) return -3;
+    io->write16(io->ctx, TRANSFER_MODE, 0);
+    const unsigned indices[] = {35, 36, 38};
+    const uint32_t arguments[] = {start, end, 0};
+    for (unsigned n = 0; n < 3; ++n) {
+        struct rk3588_mmc_cmd cmd = {
+            .index = indices[n], .argument = arguments[n],
+            .response_type = n == 2 ? RK_MMC_R1B : RK_MMC_R1
+        };
+        int rc = rk3588_sdhci_command(io, &cmd, n == 2 ? busy_polls : polls);
+        *status = cmd.response[0];
+        if (rc) return rc;
+        /* 包含 ERASE_RESET、WP_ERASE_SKIP、ERASE_SEQ_ERROR 等。 */
+        if (*status & 0xfdffe080u) return -4;
+        if (n < 2 && ((*status & 0x1f00u) != 0x900u)) return -4;
+    }
+    for (unsigned n = 0; n < busy_polls; ++n) {
+        if (!(io->read32(io->ctx, PRESENT) & 7u)) {
+            struct rk3588_mmc_cmd cmd = {
+                .index = 13, .argument = (uint32_t)rca << 16,
+                .response_type = RK_MMC_R1
+            };
+            int rc = rk3588_sdhci_command(io, &cmd, polls);
+            *status = cmd.response[0];
+            if (rc) return rc;
+            if (*status & 0xfdffe080u) return -4;
+            if ((*status & 0x1f00u) == 0x900u) return 0;
         }
         io->delay_us(io->ctx, 1);
     }

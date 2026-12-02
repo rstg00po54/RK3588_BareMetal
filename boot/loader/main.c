@@ -4,6 +4,7 @@
 #include "rk3588_mmc_card.h"
 #include "loader_read_buffer.h"
 #include "emmc_write_window.h"
+#include "emmc_erase_window.h"
 #include "loader_log.h"
 #include "emmc_write_perf.h"
 
@@ -521,6 +522,10 @@ static int speed_test(void) {
 #if EMMC_WL_FAST_VERIFY
 static int write_verify_selftest(void);
 #endif
+unsigned emmc_probe_erase_group(void) {
+    return card.stage == RK_CARD_COMPLETE ?
+        emmc_erase_group(card.ext_csd[175], card.ext_csd[224]) : 0;
+}
 void emmc_log_summary(void) {
     if (card.stage != RK_CARD_COMPLETE) { puts("Storage: unavailable\r\n"); return; }
     puts("Mode: ");
@@ -533,6 +538,7 @@ void emmc_log_summary(void) {
     }
     puts(" MHz (estimated)\r\n");
     if (log_timing == 2) dec("CMD21 tuning: PASS, ", log_tuning_loops, " rounds");
+    dec("Erase group: ", emmc_probe_erase_group(), " sectors (0 = unknown)");
 #if EMMC_ADMA2
     puts("Transfer: ADMA2 (64 KiB max/request)\r\n");
 #else
@@ -1170,4 +1176,48 @@ int emmc_probe_write_lba(uint32_t lba, unsigned count) {
     return rc;
 }
 #endif
+#endif
+
+#if EMMC_ERASE_TEST
+/* 仅一组、精确配置起点，禁止对齐扩张。用户区，不切换 boot0/boot1。 */
+int emmc_probe_erase_lba(uint32_t lba, unsigned count) {
+    uint64_t el, sctlr;
+    __asm__ volatile("mrs %0, CurrentEL; mrs %1, sctlr_el3" : "=r"(el), "=r"(sctlr));
+    unsigned group = emmc_probe_erase_group();
+    if (el != 12 || (sctlr & 5u) || card.stage != RK_CARD_COMPLETE ||
+        !(card.ocr & 0x40000000u) || (card.csd[3] & 0x3000u) ||
+        !emmc_erase_window_ok(EMMC_ERASE_TEST_LBA, card.sectors, group, lba, count))
+        return -1;
+#if EMMC_WL_TUNED_VERIFY
+    emmc_write_policy_invalidate();
+#endif
+    uint8_t ext[512];
+    int rc = rk3588_sdhci_ext_csd(&host, ext, &card.status, POLLS);
+    if (rc) goto failed;
+    if ((ext[179] & 7u) || (ext[185] & 15u) != 2u || (ext[33] & 1u) ||
+        emmc_erase_group(ext[175], ext[224]) != group || !ext[223] ||
+        (ext[171] & 0x5u) || speed_status()) return -1;
+    /* 保守上限：每组 ERASE_TIMEOUT_MULT * 300ms；给忙等待额外余量。
+     * 控制器自身超时仍可能先触发，失败不重试。 */
+    unsigned busy = (unsigned)ext[223] * 300000u + 1000000u;
+    dec("Erase start LBA: ", lba, "");
+    dec("Erase sectors: ", count, "");
+    uint64_t start = ticks();
+    rc = rk3588_sdhci_erase(&host, lba, lba + count - 1u, card.rca,
+                            &card.status, POLLS, busy);
+    if (rc) goto failed;
+    dec("Erase command completed: ", (ticks() - start) / 24000u, " ms");
+    return 0;
+failed:
+    hex("erase failed rc ", (uint64_t)(int64_t)rc);
+    hex("erase card status ", card.status);
+    dump_host();
+    card.stage = RK_CARD_RESET;
+    if (rk3588_sdhci_reset(&host, 6, 100000) || (hr32(0, 0x24) & 7u)) {
+        puts("erase state uncertain; cold restart required\r\n");
+        for (;;) __asm__ volatile("wfe");
+    }
+    puts("erase failed; storage disabled, no retry\r\n");
+    return rc;
+}
 #endif
