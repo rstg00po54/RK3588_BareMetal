@@ -65,3 +65,12 @@ ddr1848-emmc:
 	CROSS_COMPILE=$(CROSS_COMPILE) sh tools/build-ddr1848-emmc.sh
 emmc-model:
 	sh tools/test-emmc-model.sh
+
+# DDR 常驻 Loader 及独立应用。
+.PHONY: resident-loader resident-hot apps
+resident-loader:
+	CROSS_COMPILE=$(CROSS_COMPILE) sh tools/build-ddr1848-self-usbplug-emmc.sh
+resident-hot:
+	HOT_ONLY=1 CROSS_COMPILE=$(CROSS_COMPILE) sh tools/build-ddr1848-self-usbplug-emmc.sh
+apps:
+	CROSS_COMPILE=$(CROSS_COMPILE) sh tools/build-ddr-apps.sh
