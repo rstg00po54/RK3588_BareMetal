@@ -1,0 +1,44 @@
+name: 自研 C 与头文件格式整理
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/format-source.yml'
+      - '.clang-format'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: format-source-main
+  cancel-in-progress: false
+jobs:
+  format:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装 clang-format 18
+        run: sudo apt-get update && sudo apt-get install -y clang-format-18
+      - name: 整理自研 C 与头文件
+        shell: bash
+        run: |
+          set -euo pipefail
+          git ls-files -z -- '*.c' '*.h' ':(exclude)reference/**' | xargs -0 -r clang-format-18 --style=file -i
+          git diff --check
+          git diff --stat
+          git ls-files -z -- '*.c' '*.h' ':(exclude)reference/**' | xargs -0 -r clang-format-18 --style=file --dry-run --Werror
+      - name: 提交格式改动
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git diff --quiet; then
+            echo '无需修改'
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -u -- '*.c' '*.h' ':(exclude)reference/**'
+          git diff --cached --check
+          git commit -m '统一自研 C 和头文件代码格式'
+          git push origin HEAD:refs/heads/main
