@@ -42,7 +42,7 @@ int rk3588_sdhci_ext_csd(const struct rk3588_sdhci_io *, uint8_t data[512],
 /* CMD17：仅供已识别的高容量 eMMC 用户区单扇区读取。 */
 int rk3588_sdhci_read_lba(const struct rk3588_sdhci_io *, uint32_t lba,
                          uint8_t data[512], uint32_t *status, unsigned polls);
-/* CMD18 + Auto CMD12，2..128 个扇区，缓冲至少 count*512 字节。
+/* CMD23 + CMD18，2..128 个扇区，缓冲至少 count*512 字节。
  * 仅已识别高容量卡用户区；失败后缓冲不可用，不自动重试。 */
 int rk3588_sdhci_read_blocks(const struct rk3588_sdhci_io *, uint32_t lba,
                             unsigned count, uint8_t *data, uint32_t *status,
