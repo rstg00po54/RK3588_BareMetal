@@ -49,4 +49,9 @@ int rk3588_sdhci_read_lba(const struct rk3588_sdhci_io *, uint32_t lba,
 int rk3588_sdhci_read_blocks(const struct rk3588_sdhci_io *, uint32_t lba,
                             unsigned count, uint8_t *data, uint32_t *status,
                             unsigned polls, unsigned *done);
+/* ADMA2 32-bit，最多 128 块；两个 8 字节描述符。 */
+int rk3588_sdhci_adma_plan(volatile uint32_t desc[4], uint32_t addr, unsigned count);
+int rk3588_sdhci_adma_read(const struct rk3588_sdhci_io *, uint32_t lba,
+                         unsigned count, uint32_t table, uint32_t *status,
+                         unsigned polls);
 #endif

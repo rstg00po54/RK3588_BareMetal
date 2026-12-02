@@ -242,6 +242,9 @@ int emmc_probe_read_lba(uint32_t lba, uint8_t data[512]) {
 #ifndef EMMC_MULTI_READ
 #define EMMC_MULTI_READ 0
 #endif
+#ifndef EMMC_ADMA2
+#define EMMC_ADMA2 0
+#endif
 #if EMMC_MULTI_READ && EMMC_SPEED_TEST
 int emmc_probe_read_blocks(uint32_t lba, unsigned count, uint8_t *data);
 static int multi_selftest(void) {
@@ -249,7 +252,7 @@ static int multi_selftest(void) {
     uint8_t single[512];
     static const unsigned sizes[] = {2, 4, 5, 8, 128};
     if (card.sectors < 128) return -1;
-    for (unsigned k = 0; k < 3; ++k) {
+    for (unsigned k = 0; k < sizeof sizes / sizeof sizes[0]; ++k) {
         unsigned count = sizes[k];
         hex("cmd18 segmented selftest blocks ", count);
         int rc = emmc_probe_read_blocks(0, count, buf);
@@ -344,7 +347,7 @@ static int speed_test(void) {
     if (speed_clock(24000000u, 0) || speed_verify(reference, 0))
         return -3;
     puts("speed_test(): 24 mhz legacy sdr readback pass\r\n");
-#if EMMC_MULTI_READ
+#if EMMC_MULTI_READ && !EMMC_ADMA2
     puts("cmd18 selftest: 24 mhz\r\n");
     if (multi_selftest()) return -7;
 #endif
@@ -376,7 +379,7 @@ static int speed_test(void) {
     hex("hs estimated clock hz ", m * 250000u);
     puts("speed_test(): hs sdr readback pass\r\n");
 #if EMMC_MULTI_READ
-    puts("cmd18 selftest: hs sdr\r\n");
+    puts("multiblock selftest: hs sdr\r\n");
     if (multi_selftest()) return -8;
 #endif
 #endif
@@ -437,12 +440,85 @@ failed:
 #ifndef EMMC_MULTI_READ
 #define EMMC_MULTI_READ 0
 #endif
+#if EMMC_ADMA2
+/* 独立于 USB 0x02100000、Loader、热载及应用槽。
+ * 仅此固定区域可以作为 eMMC DMA 目的地，CPU 完成后再复制给 USB。 */
+#define ADMA_TABLE 0x02120000u
+#define ADMA_DATA 0x02130000u
+#define ADMA_BYTES 65536u
+#define ADMA_MARK 0x5aa53cc3u
+static int adma_guard(uint32_t addr, unsigned bytes, int init) {
+    volatile uint32_t *pre = (volatile uint32_t *)(uintptr_t)(addr - 64u);
+    volatile uint32_t *post = (volatile uint32_t *)(uintptr_t)(addr + bytes);
+    for (unsigned i = 0; i < 16; ++i) {
+        if (init) pre[i] = post[i] = ADMA_MARK;
+        else if (pre[i] != ADMA_MARK || post[i] != ADMA_MARK) return -1;
+    }
+    return 0;
+}
+
+static int adma_read(uint32_t lba, unsigned count, uint8_t *data) {
+    uint64_t el, sctlr;
+    __asm__ volatile("mrs %0, CurrentEL; mrs %1, sctlr_el3" : "=r"(el), "=r"(sctlr));
+    if (el != 12 || (sctlr & 5u) || count < 2 || count > 128) return -1;
+    volatile uint32_t *desc = (volatile uint32_t *)(uintptr_t)ADMA_TABLE;
+    volatile uint8_t *buf = (volatile uint8_t *)(uintptr_t)ADMA_DATA;
+    adma_guard(ADMA_TABLE, 16, 1);
+    adma_guard(ADMA_DATA, ADMA_BYTES, 1);
+    /* 每次初始化整个缓冲，校验未请求部分不被 DMA 改写。 */
+    for (unsigned n = 0; n < ADMA_BYTES; ++n) buf[n] = 0xa5;
+    if (rk3588_sdhci_adma_plan(desc, ADMA_DATA, count)) return -1;
+    __asm__ volatile("dsb sy" ::: "memory");
+    uint64_t start = ticks();
+    int rc = rk3588_sdhci_adma_read(&host, lba, count, ADMA_TABLE, &card.status, POLLS);
+    uint64_t elapsed = ticks() - start;
+    __asm__ volatile("dsb sy" ::: "memory");
+    if (!rc) {
+        if (adma_guard(ADMA_TABLE, 16, 0) || adma_guard(ADMA_DATA, ADMA_BYTES, 0)) rc = -6;
+        for (unsigned n = count * 512u; !rc && n < ADMA_BYTES; ++n)
+            if (buf[n] != 0xa5) rc = -6;
+    }
+    if (!rc) {
+        struct rk3588_mmc_cmd cmd = {
+            .index = 13, .argument = (uint32_t)card.rca << 16,
+            .response_type = RK_MMC_R1
+        };
+        rc = rk3588_sdhci_command(&host, &cmd, POLLS);
+        if (!rc && ((cmd.response[0] & 0xfdf94080u) ||
+                    (cmd.response[0] & 0x1f00u) != 0x900u)) rc = -4;
+    }
+    if (rc) {
+        hex("adma failed rc ", (uint64_t)(int64_t)rc);
+        hex("adma error ", hr8(0, 0x54));
+        hex("adma address ", hr32(0, 0x58));
+        hex("adma remaining blocks ", hr16(0, 6));
+        dump_host();
+        card.stage = RK_CARD_RESET;
+        /* 禁用存储前先停止 DMA；不能证明停止时禁止热载。 */
+        if (rk3588_sdhci_reset(&host, 6, 100000) || (hr32(0, 0x24) & 7u)) {
+            puts("adma reset failed; cold restart required\r\n");
+            for (;;) __asm__ volatile("wfe");
+        }
+        hw16(0, 0x0c, 0);
+        hw8(0, 0x28, hr8(0, 0x28) & (uint8_t)~0x18u);
+        puts("adma stopped; storage disabled\r\n");
+        return rc;
+    }
+    for (unsigned n = 0; n < count * 512u; ++n) data[n] = buf[n];
+    hex("adma read ticks ", elapsed);
+    return 0;
+}
+#endif
+
 #if EMMC_MULTI_READ
 int emmc_probe_read_blocks(uint32_t lba, unsigned count, uint8_t *data) {
     if (card.stage != RK_CARD_COMPLETE || !(card.ocr & 0x40000000u) ||
         (card.ext_csd[179] & 7u) || !data || count < 2 || count > 128 ||
         lba >= card.sectors || count > card.sectors - lba)
         return -1;
+#if EMMC_ADMA2
+    return adma_read(lba, count, data);
+#else
     /* RK35xx PIO 在低于 HS200 的模式下每条 CMD18 不超过 4 块。
      * 上层仍可请求 128 块；单块尾部使用 CMD17。 */
     uint64_t start = ticks();
@@ -492,5 +568,6 @@ int emmc_probe_read_blocks(uint32_t lba, unsigned count, uint8_t *data) {
     }
     hex("cmd18 segmented read ticks ", elapsed);
     return 0;
+#endif
 }
 #endif
