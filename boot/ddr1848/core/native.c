@@ -340,6 +340,7 @@ static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out) 
 #endif
     *out = 0;
     switch (fn) {
+#ifndef DDR_BOARD_NATIVE
         case 0xbad8: {
             if (!a[0] || !a[1] || a[2] > 1)
                 return -1;
@@ -414,6 +415,7 @@ static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out) 
                                   s->ref_hz, (uint32_t)a[4],
                                   R(s->header + 4 * byte(s, s->header + 0xa) + 0xc), s->polls, 1);
         }
+#endif
         case 0x16c0:
             if (!a[0])
                 return -1;
@@ -482,6 +484,7 @@ static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out) 
             *out = rowaddr(s, (unsigned)a[1]);
             return 0;
 #endif
+#ifndef DDR_BOARD_NATIVE
         case 0x17bc: {
             if (a[1] > 3 || a[2] > 1)
                 return -1;
@@ -514,6 +517,7 @@ static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out) 
             W(tt + 0x134, t[0x134 / 4]);
             return 0;
         }
+#endif
 #endif
         case 0x2730:
             W(a[0] + 0x10c80, 1);
@@ -575,6 +579,7 @@ static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out) 
             return wait(s, c + 0xc84, 1, 1);
         }
 
+#ifndef DDR_BOARD_NATIVE
 #ifdef DDR_COMPACT
         case 0x6180:
             return compact_phy_reset(s, a);
@@ -612,6 +617,7 @@ static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out) 
             store(s, a[2], r, 214);
             return 0;
         }
+#endif
 #ifndef DDR_COLD_ONLY
         case 0xccb4:
             return dfs_state_save(s->base, a[0], (unsigned)a[1], a[2], s->polls);
@@ -642,10 +648,14 @@ int dfs_native_pretraining(dfs_native *s, const dfs_prepare_mem *m, uint32_t fre
     return dfs_switch_pretraining(&io, m, ad, freq, bank, s->polls, p, r);
 }
 
+#ifdef DDR_BOARD_NATIVE
+#include "../board/cold_channel.inc"
+#else
 static int cold_call(void *v, uint32_t fn, const uint64_t a[6]) {
     uint64_t out;
     return dfs_native_call(v, fn, a, &out);
 }
+#endif
 int channel_native_lp4(dfs_native *s, uint64_t h, uint64_t r, unsigned mode) {
     if (!valid(s) || !h || !r || mode > 1)
         return -1;
@@ -689,8 +699,12 @@ int channel_native_lp4(dfs_native *s, uint64_t h, uint64_t r, unsigned mode) {
         if (ch > 3 || !q.b[ch] || !q.phy[ch] || !q.cru[ch] || !q.grf[ch / 2])
             return -1;
     }
+#ifdef DDR_BOARD_NATIVE
+    int rc = board_channel_init(s, &q, s->polls);
+#else
     struct channel_io io = {s, ar, aw, ad, cold_call};
     int rc = channel_lp4(&io, &q, s->polls);
+#endif
     if (rc)
         return rc;
     /* channel_lp4 stores row index in q; publish to original R geometry. */
