@@ -9,7 +9,15 @@
 #define R(o) io->read_phy(io->ctx, (o))
 #define W(o, v) io->write_phy(io->ctx, (o), (v))
 #define B(i) ((uint32_t)row[i])
+#ifdef DDR_RMW_COMPACT
+static __attribute__((noinline, noclone)) void phy_rmw(const struct phy_io *io, uint32_t off, uint32_t mask, uint32_t bits) {
+    uint32_t old = io->read_phy(io->ctx, off);
+    io->write_phy(io->ctx, off, (old & mask) | bits);
+}
+#define M(o, mask, bits) phy_rmw(io, (o), (mask), (bits))
+#else
 #define M(o, mask, bits) W((o), (R(o) & (uint32_t)(mask)) | (uint32_t)(bits))
+#endif
 int phy_lp4(const struct phy_io *io, const uint32_t p[37], const uint32_t t[171],
             const uint8_t row[21], unsigned ranks, unsigned row0, unsigned row1, unsigned mode,
             unsigned bank, unsigned flag) {
@@ -102,7 +110,15 @@ static uint32_t mr(uint32_t v, unsigned type) {
 #define R(o) r[(o) / 4]
 #define RD(s, o) io->read(io->ctx, s, o)
 #define WR(s, o, v) io->write(io->ctx, s, o, v)
+#ifdef DDR_RMW_COMPACT
+static __attribute__((noinline, noclone)) void electrical_rmw(const struct electrical_io *io, unsigned space, uint32_t off, uint32_t mask, uint32_t bits) {
+    uint32_t old = io->read(io->ctx, space, off);
+    io->write(io->ctx, space, off, (old & mask) | bits);
+}
+#define RM(s, o, m, v) electrical_rmw(io, (s), (o), (m), (v))
+#else
 #define RM(s, o, m, v) WR(s, o, (RD(s, o) & (uint32_t)(m)) | (uint32_t)(v))
+#endif
 static int commit(const struct electrical_io *io) {
     WR(0, 0x10c80, 1);
     for (unsigned i = 0; i < 1000; i++)
