@@ -41,6 +41,7 @@ static uint64_t wl_begin, wl_payload_done, wl_storage_done;
 static unsigned wl_perf_bytes, wl_perf_pending;
 static struct {
     uint64_t requests, bytes, usb_out, prepare, program, ready, verify, storage, csw, total, first, last;
+    uint64_t fill, readback, compare, policy_cached;
 } write_perf;
 #endif
 #if defined(RK3588_EMMC_WRITE_TEST) && RK3588_EMMC_WRITE_TEST
@@ -294,7 +295,11 @@ static void storage_summary(void) {
     dec("Write start LBA: ", EMMC_WRITE_TEST_LBA, "");
     dec("Write sectors: ", EMMC_WL_SECTORS, "");
 #if EMMC_WL_FAST_VERIFY
+#if EMMC_WL_TUNED_VERIFY
+    msg("Write verification: batch ADMA2 + paired memory\n");
+#else
     msg("Write verification: batch ADMA2\n");
+#endif
 #else
     msg("Write verification: sector-by-sector PIO\n");
 #endif
@@ -388,6 +393,14 @@ static void perf_write_show(void) {
     ms("eMMC program (DMA + busy): ", write_perf.program);
     ms("Card ready check: ", write_perf.ready);
     ms("Readback verification: ", write_perf.verify);
+#if EMMC_WL_FAST_VERIFY
+    ms("  Buffer preparation: ", write_perf.fill);
+    ms("  Readback DMA + status: ", write_perf.readback);
+    ms("  Memory comparison: ", write_perf.compare);
+#endif
+#if EMMC_WL_TUNED_VERIFY
+    dec("Reused EXT_CSD checks: ", write_perf.policy_cached, " requests");
+#endif
     ms("Storage total: ", write_perf.storage);
     ms("USB status (CSW): ", write_perf.csw);
     ms("Request total: ", write_perf.total);
@@ -579,6 +592,9 @@ static int rock_cbw(unsigned actual) {
     S.residue = get_le(p + 8);
     S.csw_status = 1;
     unsigned op = p[15];
+#if EMMC_WL_TUNED_VERIFY
+    if (op != 0x15) emmc_write_policy_invalidate();
+#endif
     S.opcode = op;
 #if EMMC_ADMA_FAST
     perf_active = 0;
@@ -804,6 +820,10 @@ static int bulk_event(unsigned ep, unsigned type, unsigned st, uint32_t e) {
                 write_perf.program += w->program;
                 write_perf.ready += w->ready;
                 write_perf.verify += w->verify;
+                write_perf.fill += w->fill;
+                write_perf.readback += w->readback;
+                write_perf.compare += w->compare;
+                write_perf.policy_cached += w->policy_cached;
                 write_perf.storage += wl_storage_done - wl_payload_done;
                 write_perf.csw += end - wl_storage_done;
                 write_perf.total += end - wl_begin;
@@ -976,6 +996,9 @@ static int poll_ep(void) {
             if (e & 0xfe) return 0;
             unsigned type = (e >> 8) & 15;
             if (type == 1) {
+#if EMMC_WL_TUNED_VERIFY
+                emmc_write_policy_invalidate();
+#endif
                 ++resets4;
                 config_reported = config4 = 0;
                 wr(0xc700, rd(0xc700) & ~(127u << 3));
@@ -988,6 +1011,9 @@ static int poll_ep(void) {
                 debug_val("usb connect speed ", speed);
                 if (speed > 1) ok = 0;
             } else if (type == 0) {
+#if EMMC_WL_TUNED_VERIFY
+                emmc_write_policy_invalidate();
+#endif
                 config_reported = config4 = 0;
                 msg("usb disconnect\n");
                 if (phase4 != 1 || S.bulk_phase) ok = 0;

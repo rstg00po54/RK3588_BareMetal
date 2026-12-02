@@ -4,8 +4,15 @@
 #ifndef EMMC_WL_FAST_VERIFY
 #define EMMC_WL_FAST_VERIFY 0
 #endif
+#ifndef EMMC_WL_TUNED_VERIFY
+#define EMMC_WL_TUNED_VERIFY 0
+#endif
 struct emmc_write_timing {
     uint64_t prepare, program, ready, verify;
+    uint64_t fill, readback, compare, policy_cached;
 };
+#if EMMC_WL_TUNED_VERIFY
+void emmc_write_policy_invalidate(void);
+#endif
 const struct emmc_write_timing *emmc_probe_write_timing(void);
 #endif

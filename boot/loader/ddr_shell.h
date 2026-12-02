@@ -113,6 +113,9 @@ static int app_can_run(unsigned id) {
 }
 static void app_run(unsigned id) {
     if (!app_can_run(id)) return;
+#if EMMC_WL_TUNED_VERIFY
+    emmc_write_policy_invalidate();
+#endif
     if (id == DDR_APP_MIPI) app_mipi_used = 1;
     raw_text("\r\n========== app start: "); raw_text(app_name(id)); raw_text(" ==========\r\n");
     __asm__ volatile("dsb sy; ic iallu; dsb sy; isb" ::: "memory");

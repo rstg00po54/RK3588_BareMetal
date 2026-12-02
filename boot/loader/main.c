@@ -763,6 +763,49 @@ const struct emmc_write_timing *emmc_probe_write_timing(void) { return &write_ti
 /* 0x02150000 独立读回缓冲，保留 0x02130000 原始 USB 数据。
  * 与 0x02120000 描述符、0x02130000 数据及哨兵互不重叠。 */
 #define VERIFY_DATA 0x02150000u
+#if EMMC_WL_TUNED_VERIFY
+/* 不开启 MMU/DCache，不使用 NEON；仅对固定、64B 对齐的 DDR 区操作。
+ * 每轮完整处理64B，保持原始逐位取反及完整比较语义。 */
+static void verify_poison_pairs(const volatile uint64_t *src, volatile uint64_t *dst,
+                                unsigned bytes) {
+    __asm__ volatile(
+        "1:\n\t"
+        "ldp x9, x10, [%[s], #0]\n\t"
+        "ldp x11, x12, [%[s], #16]\n\t"
+        "ldp x13, x14, [%[s], #32]\n\t"
+        "ldp x15, x16, [%[s], #48]\n\t"
+        "mvn x9, x9\n\tmvn x10, x10\n\tmvn x11, x11\n\tmvn x12, x12\n\t"
+        "mvn x13, x13\n\tmvn x14, x14\n\tmvn x15, x15\n\tmvn x16, x16\n\t"
+        "stp x9, x10, [%[d], #0]\n\t"
+        "stp x11, x12, [%[d], #16]\n\t"
+        "stp x13, x14, [%[d], #32]\n\t"
+        "stp x15, x16, [%[d], #48]\n\t"
+        "add %[s], %[s], #64\n\tadd %[d], %[d], #64\n\t"
+        "subs %w[n], %w[n], #64\n\tb.ne 1b"
+        : [s] "+&r"(src), [d] "+&r"(dst), [n] "+&r"(bytes)
+        : : "x9","x10","x11","x12","x13","x14","x15","x16","cc","memory");
+}
+/* 返回未完成的字节数；0 表示全部相同。非零定位到首次失败的64B。 */
+static unsigned verify_compare_pairs(const volatile uint64_t *src,
+                                     const volatile uint64_t *dst, unsigned bytes) {
+    __asm__ volatile(
+        "1:\n\t"
+        "ldp x9, x10, [%[s], #0]\n\tldp x11, x12, [%[d], #0]\n\t"
+        "eor x9, x9, x11\n\teor x10, x10, x12\n\torr x9, x9, x10\n\t"
+        "ldp x11, x12, [%[s], #16]\n\tldp x13, x14, [%[d], #16]\n\t"
+        "eor x11, x11, x13\n\teor x12, x12, x14\n\torr x9, x9, x11\n\torr x9, x9, x12\n\t"
+        "ldp x11, x12, [%[s], #32]\n\tldp x13, x14, [%[d], #32]\n\t"
+        "eor x11, x11, x13\n\teor x12, x12, x14\n\torr x9, x9, x11\n\torr x9, x9, x12\n\t"
+        "ldp x11, x12, [%[s], #48]\n\tldp x13, x14, [%[d], #48]\n\t"
+        "eor x11, x11, x13\n\teor x12, x12, x14\n\torr x9, x9, x11\n\torr x9, x9, x12\n\t"
+        "cbnz x9, 2f\n\t"
+        "add %[s], %[s], #64\n\tadd %[d], %[d], #64\n\t"
+        "subs %w[n], %w[n], #64\n\tb.ne 1b\n\t2:"
+        : [s] "+&r"(src), [d] "+&r"(dst), [n] "+&r"(bytes)
+        : : "x9","x10","x11","x12","x13","x14","cc","memory");
+    return bytes;
+}
+#endif
 static int verify_batch(uint32_t lba, unsigned count) {
     const volatile uint64_t *src = (const volatile uint64_t *)(uintptr_t)ADMA_DATA;
     volatile uint64_t *dst = (volatile uint64_t *)(uintptr_t)VERIFY_DATA;
@@ -772,12 +815,19 @@ static int verify_batch(uint32_t lba, unsigned count) {
     unsigned words = count * 64u;
     /* 预填逐字取反，避免残留或未完成 DMA 恰好等于源数据。
      * 部分请求额外保护紧邻尾部的64B。 */
+    uint64_t verify_mark = ticks();
+#if EMMC_WL_TUNED_VERIFY
+    verify_poison_pairs(src, dst, count * 512u);
+#else
     for (unsigned n = 0; n < words; ++n) dst[n] = ~src[n];
+#endif
     if (count < 128)
         for (unsigned n = words; n < words + 8; ++n) dst[n] = 0xa5a5a5a5a5a5a5a5ull;
     adma_guard(ADMA_TABLE, 16, 1);
     if (rk3588_sdhci_adma_plan(desc, VERIFY_DATA, count)) return -1;
     __asm__ volatile("dsb sy" ::: "memory");
+    write_timing.fill = ticks() - verify_mark;
+    verify_mark = ticks();
     int rc = rk3588_sdhci_adma_read(&host, lba, count, ADMA_TABLE, &card.status, POLLS);
     __asm__ volatile("dsb sy" ::: "memory");
     if (rc) return rc;
@@ -787,12 +837,25 @@ static int verify_batch(uint32_t lba, unsigned count) {
         for (unsigned n = words; n < words + 8; ++n)
             if (dst[n] != 0xa5a5a5a5a5a5a5a5ull) return -6;
     if (speed_status()) return -4;
+    write_timing.readback = ticks() - verify_mark;
+    verify_mark = ticks();
+#if EMMC_WL_TUNED_VERIFY
+    unsigned remain = verify_compare_pairs(src, dst, count * 512u);
+    if (remain) {
+        unsigned offset = count * 512u - remain;
+        hex("verify mismatch lba ", lba + offset / 512u);
+        hex("verify mismatch 64B offset ", offset % 512u);
+        return -6;
+    }
+#else
     for (unsigned n = 0; n < words; ++n)
         if (dst[n] != src[n]) {
             hex("verify mismatch lba ", lba + n / 64u);
             hex("verify mismatch byte ", (n % 64u) * 8u);
             return -6;
         }
+#endif
+    write_timing.compare = ticks() - verify_mark;
     return 0;
 }
 static int write_verify_selftest(void) {
@@ -800,6 +863,22 @@ static int write_verify_selftest(void) {
      * ADMA_DATA 仍持有已验证参考数据。只读取，不写 Flash。 */
     adma_guard(VERIFY_DATA, ADMA_BYTES, 1);
     int rc = verify_batch(0, 128);
+#if EMMC_WL_TUNED_VERIFY
+    /* 正反向验证比较函数：不同首、中、尾64B 必须被检出；
+     * 仅修改独立读回 RAM，不写 eMMC。 */
+    if (!rc) {
+        volatile uint64_t *d = (volatile uint64_t *)(uintptr_t)VERIFY_DATA;
+        const volatile uint64_t *s = (const volatile uint64_t *)(uintptr_t)ADMA_DATA;
+        const unsigned index[] = {0, 4095, 8191};
+        for (unsigned i = 0; i < 3; ++i) {
+            unsigned n = index[i];
+            d[n] ^= 1u;
+            if (verify_compare_pairs(s, d, ADMA_BYTES) != ADMA_BYTES - (n / 8u) * 64u) rc = -6;
+            d[n] ^= 1u;
+        }
+        if (verify_compare_pairs(s, d, ADMA_BYTES)) rc = -6;
+    }
+#endif
     if (!rc) {
         puts("Write verification: batch ADMA2 self-test PASS\r\n");
         return 0;
@@ -816,6 +895,13 @@ static int write_verify_selftest(void) {
     return rc;
 }
 #endif
+#if EMMC_WL_TUNED_VERIFY
+/* 最多16笔连续标准 wl 共享一次 EXT_CSD 检查。
+ * 不跨任何其它 CBW、应用、复位/断开或错误。单核串行，
+ * 当前 Loader 没有运行时 CMD6 修改卡配置的接口。 */
+static unsigned write_policy_left;
+void emmc_write_policy_invalidate(void) { write_policy_left = 0; }
+#endif
 static int emmc_write_verified(uint32_t lba, unsigned count) {
     uint64_t el, sctlr;
     __asm__ volatile("mrs %0, CurrentEL; mrs %1, sctlr_el3" : "=r"(el), "=r"(sctlr));
@@ -830,10 +916,27 @@ static int emmc_write_verified(uint32_t lba, unsigned count) {
     uint64_t mark = ticks();
 #endif
     uint8_t ext[512];
-    int rc = rk3588_sdhci_ext_csd(&host, ext, &card.status, POLLS);
-    if (rc || (ext[179] & 7u) || (ext[185] & 15u) != 2u || (ext[33] & 1u)) {
-        puts("write test refused: EXT_CSD / cache / timing\r\n");
-        return -1;
+    int rc;
+#if EMMC_WL_TUNED_VERIFY
+    if (write_policy_left) {
+        --write_policy_left;
+        if (speed_status()) {
+            emmc_write_policy_invalidate();
+            puts("write refused: card not ready\r\n");
+            return -1;
+        }
+        write_timing.policy_cached = 1;
+    } else
+#endif
+    {
+        rc = rk3588_sdhci_ext_csd(&host, ext, &card.status, POLLS);
+        if (rc || (ext[179] & 7u) || (ext[185] & 15u) != 2u || (ext[33] & 1u)) {
+            puts("write test refused: EXT_CSD / cache / timing\r\n");
+            return -1;
+        }
+#if EMMC_WL_TUNED_VERIFY
+        write_policy_left = 15;
+#endif
     }
     volatile uint32_t *desc = (volatile uint32_t *)(uintptr_t)ADMA_TABLE;
     const volatile uint8_t *src = (const volatile uint8_t *)(uintptr_t)ADMA_DATA;
@@ -904,7 +1007,13 @@ int emmc_probe_write_test(uint32_t lba, unsigned count) {
         lba >= card.sectors || 4u > card.sectors - lba) return -1;
     hex("write test lba ", lba);
     hex("write test blocks ", count);
+#if EMMC_WL_TUNED_VERIFY
+    emmc_write_policy_invalidate();
+#endif
     int rc = emmc_write_verified(lba, count);
+#if EMMC_WL_TUNED_VERIFY
+    emmc_write_policy_invalidate();
+#endif
     if (!rc) puts("write test readback pass\r\n");
     return rc;
 }
@@ -912,7 +1021,11 @@ int emmc_probe_write_test(uint32_t lba, unsigned count) {
 int emmc_probe_write_lba(uint32_t lba, unsigned count) {
     if (!emmc_write_window_ok(EMMC_WRITE_TEST_LBA, EMMC_WL_SECTORS,
                               card.sectors, lba, count)) return -1;
-    return emmc_write_verified(lba, count);
+    int rc = emmc_write_verified(lba, count);
+#if EMMC_WL_TUNED_VERIFY
+    if (rc) emmc_write_policy_invalidate();
+#endif
+    return rc;
 }
 #endif
 #endif

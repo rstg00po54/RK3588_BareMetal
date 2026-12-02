@@ -14,3 +14,5 @@
 需要完整启动调试时，CMake 指定 `-DLOADER_VERBOSE_LOG=ON`，重新构建并热载。保持原有读写配置和访问限制。本次不修改数据传输算法、eMMC 初始化流程、DDR 或 Flash 内容。
 
 启用标准 wl 时，`perf write` 显示成功写入请求的分阶段毫秒统计；`perf clear` 同时清除读、写统计。
+
+`perf write` 进一步拆分读回校验阶段：缓冲区准备、DMA+状态、内存比较；开启 TUNED_VERIFY 时显示 EXT_CSD 检查复用次数。
