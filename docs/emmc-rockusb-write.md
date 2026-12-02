@@ -15,3 +15,7 @@
 ## 配对访存与短期配置检查复用
 
 5cee307 实机：1MiB 随机数据与恢复 SHA256 均相同。设备端214.170ms（4.67MiB/s），编程12.105ms、校验133.827ms、准备29.838ms。新增 EMMC_WL_TUNED_VERIFY=ON（默认 OFF，依赖 FAST_VERIFY）。固定 DDR 缓冲区使用 AArch64 GPR LDP/STP 每64B成对处理，不开 MMU/DCache/NEON，保留逐位取反预填及全量比较。只读启动自检附加首/中/尾错位检测。连续标准 wl 最多16笔复用一次 EXT_CSD 检查，非 wl CBW、运行应用、USB reset/disconnect、写入失败使复用失效；复用时仍 CMD13，底层状态检查、写入窗口和读回完整性不变。新增校验准备、DMA+状态、比较、复用次数计时。待编译与实机验证。
+
+## 临时 EL3 MMU/DCache 实验
+
+1250ad4 实机：1MiB 标准 wl 主机0.160s（6.25MiB/s），设备148.317ms，SHA256 与输入一致；校验64.345ms，其中填充22.532ms、DMA+状态8.742ms、比较32.754ms。新增独立 EMMC_WL_CACHE_VERIFY=ON（依赖 TUNED_VERIFY，默认OFF）。只在 CPU 取反填充或比较期间开启临时恒等映射与 DCache，两个固定64KiB缓冲映射为 WBWA Normal，其他低1GiB映射 Normal NC，低1GiB外不映射。不在此期间访问外设或执行 DMA。页表使用3张4KiB对齐表；关闭前清理并失效两缓冲到PoC，恢复原 SCTLR/TCR/TTBR0/MAIR 并失效 EL3 TLB。启动前检查 EL3、DAIF、SCTLR、4KiB页支持、缓存行长度；通过 RAM 取反写回、失效后重读及独立 DMA 读回自检才允许访问存储。启动错误注入比较也走缓存路径。未修改 DDR、USB、应用入口或写入窗口；失败需关闭实验开关并冷启动。此实验尚未实际编译和上板验证，性能提升未确认。

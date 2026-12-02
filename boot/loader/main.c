@@ -763,6 +763,9 @@ const struct emmc_write_timing *emmc_probe_write_timing(void) { return &write_ti
 /* 0x02150000 独立读回缓冲，保留 0x02130000 原始 USB 数据。
  * 与 0x02120000 描述符、0x02130000 数据及哨兵互不重叠。 */
 #define VERIFY_DATA 0x02150000u
+#if EMMC_WL_CACHE_VERIFY
+#include "verify_cache.h"
+#endif
 #if EMMC_WL_TUNED_VERIFY
 /* 不开启 MMU/DCache，不使用 NEON；仅对固定、64B 对齐的 DDR 区操作。
  * 每轮完整处理64B，保持原始逐位取反及完整比较语义。 */
@@ -817,7 +820,14 @@ static int verify_batch(uint32_t lba, unsigned count) {
      * 部分请求额外保护紧邻尾部的64B。 */
     uint64_t verify_mark = ticks();
 #if EMMC_WL_TUNED_VERIFY
+#if EMMC_WL_CACHE_VERIFY
+    struct verify_cache_state scope;
+    if (verify_cache_enter(&scope)) return -7;
+#endif
     verify_poison_pairs(src, dst, count * 512u);
+#if EMMC_WL_CACHE_VERIFY
+    verify_cache_leave(&scope);
+#endif
 #else
     for (unsigned n = 0; n < words; ++n) dst[n] = ~src[n];
 #endif
@@ -840,7 +850,13 @@ static int verify_batch(uint32_t lba, unsigned count) {
     write_timing.readback = ticks() - verify_mark;
     verify_mark = ticks();
 #if EMMC_WL_TUNED_VERIFY
+#if EMMC_WL_CACHE_VERIFY
+    if (verify_cache_enter(&scope)) return -7;
+#endif
     unsigned remain = verify_compare_pairs(src, dst, count * 512u);
+#if EMMC_WL_CACHE_VERIFY
+    verify_cache_leave(&scope);
+#endif
     if (remain) {
         unsigned offset = count * 512u - remain;
         hex("verify mismatch lba ", lba + offset / 512u);
@@ -862,6 +878,38 @@ static int write_verify_selftest(void) {
     /* speed_test 最后一项为128块 LBA0 的 ADMA2/CMD17 对比，
      * ADMA_DATA 仍持有已验证参考数据。只读取，不写 Flash。 */
     adma_guard(VERIFY_DATA, ADMA_BYTES, 1);
+#if EMMC_WL_CACHE_VERIFY
+    /* 先用已验证的 LBA0 源数据证明缓存写回和重新读取正确。
+     * 此处尚未启动 USB，整个测试只改 RAM。 */
+    if (verify_cache_init()) {
+        puts("ERROR: scoped MMU/cache prerequisites failed\r\n");
+        return -7;
+    }
+    struct verify_cache_state scope;
+    volatile uint64_t *d0 = (volatile uint64_t *)(uintptr_t)VERIFY_DATA;
+    const volatile uint64_t *s0 = (const volatile uint64_t *)(uintptr_t)ADMA_DATA;
+    if (verify_cache_enter(&scope)) return -7;
+    verify_poison_pairs(s0, d0, ADMA_BYTES);
+    verify_cache_leave(&scope);
+    for (unsigned n = 0; n < ADMA_BYTES / 8u; ++n)
+        if (d0[n] != ~s0[n]) {
+            puts("ERROR: cache clean / RAM readback mismatch\r\n");
+            return -6;
+        }
+    /* 缓存开启时必须检测不同；关闭缓存写入相同数据，
+     * 再次开启后必须读到新 RAM 内容而不是旧 cache line。 */
+    if (verify_cache_enter(&scope)) return -7;
+    unsigned mismatch = verify_compare_pairs(s0, d0, ADMA_BYTES);
+    verify_cache_leave(&scope);
+    if (mismatch != ADMA_BYTES) return -6;
+    for (unsigned n = 0; n < ADMA_BYTES / 8u; ++n) d0[n] = s0[n];
+    __asm__ volatile("dsb sy" ::: "memory");
+    if (verify_cache_enter(&scope)) return -7;
+    mismatch = verify_compare_pairs(s0, d0, ADMA_BYTES);
+    verify_cache_leave(&scope);
+    if (mismatch) return -6;
+    puts("Scoped EL3 MMU/DCache: RAM coherency self-test PASS\r\n");
+#endif
     int rc = verify_batch(0, 128);
 #if EMMC_WL_TUNED_VERIFY
     /* 正反向验证比较函数：不同首、中、尾64B 必须被检出；
@@ -873,7 +921,15 @@ static int write_verify_selftest(void) {
         for (unsigned i = 0; i < 3; ++i) {
             unsigned n = index[i];
             d[n] ^= 1u;
-            if (verify_compare_pairs(s, d, ADMA_BYTES) != ADMA_BYTES - (n / 8u) * 64u) rc = -6;
+#if EMMC_WL_CACHE_VERIFY
+            __asm__ volatile("dsb sy" ::: "memory");
+            if (verify_cache_enter(&scope)) { d[n] ^= 1u; return -7; }
+#endif
+            unsigned remain = verify_compare_pairs(s, d, ADMA_BYTES);
+#if EMMC_WL_CACHE_VERIFY
+            verify_cache_leave(&scope);
+#endif
+            if (remain != ADMA_BYTES - (n / 8u) * 64u) rc = -6;
             d[n] ^= 1u;
         }
         if (verify_compare_pairs(s, d, ADMA_BYTES)) rc = -6;

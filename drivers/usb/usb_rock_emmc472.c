@@ -296,7 +296,11 @@ static void storage_summary(void) {
     dec("Write sectors: ", EMMC_WL_SECTORS, "");
 #if EMMC_WL_FAST_VERIFY
 #if EMMC_WL_TUNED_VERIFY
+#if EMMC_WL_CACHE_VERIFY
+    msg("Write verification: batch ADMA2 + scoped DCache\n");
+#else
     msg("Write verification: batch ADMA2 + paired memory\n");
+#endif
 #else
     msg("Write verification: batch ADMA2\n");
 #endif

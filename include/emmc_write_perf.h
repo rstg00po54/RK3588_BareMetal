@@ -7,6 +7,9 @@
 #ifndef EMMC_WL_TUNED_VERIFY
 #define EMMC_WL_TUNED_VERIFY 0
 #endif
+#ifndef EMMC_WL_CACHE_VERIFY
+#define EMMC_WL_CACHE_VERIFY 0
+#endif
 struct emmc_write_timing {
     uint64_t prepare, program, ready, verify;
     uint64_t fill, readback, compare, policy_cached;
