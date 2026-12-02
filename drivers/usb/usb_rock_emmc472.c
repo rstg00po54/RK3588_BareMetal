@@ -17,6 +17,7 @@
 /* CODE472 独立入口，使用已在 DDR V6 验证的栈顶。 */
 /* 组合版沿用已验证的 eMMC probe 重定位入口，主体在 0x03001000。 */
 #include "rk3588_mmc_card.h"
+#include "loader_read_buffer.h"
 int emmc_probe_identify(void);
 int emmc_probe_bus8(void);
 const struct rk3588_mmc_card *emmc_probe_card(void);
@@ -29,12 +30,15 @@ int emmc_probe_read_blocks(uint32_t lba, unsigned count, uint8_t *data);
 #endif
 static unsigned storage_ready;
 /* 独立 64 KiB DDR 读缓冲；与低地址事件环、0x03001000 主体和栈不重叠。 */
-#define READ_MAX_SECTORS 128u
-#define READ_BUF_ADDR 0x02100000UL
+#define READ_MAX_SECTORS LOADER_READ_MAX_SECTORS
+#define READ_BUF_ADDR LOADER_READ_BUF_ADDR
 #define READ_BUF ((uint8_t *)READ_BUF_ADDR)
 #define READ_PRE ((volatile uint32_t *)(READ_BUF_ADDR - 64))
 #define READ_POST ((volatile uint32_t *)(READ_BUF_ADDR + READ_MAX_SECTORS * 512u))
 static uint8_t sector_data[512];
+#if EMMC_ADMA_FAST
+uint64_t emmc_probe_dma_ticks(void);
+#endif
 
 /* 仅允许可信物理 USB 调试连接。沿用 SRAM 上传的顺序写入、
  * CRC32 校验、显式执行语义，不开放任意地址写入或 Flash 写入。 */
@@ -273,6 +277,33 @@ static uint32_t get_le(const volatile unsigned char *p) {
 static void put_le(volatile unsigned char *p, uint32_t v) {
     for (unsigned i = 0; i < 4; ++i) p[i] = (unsigned char)(v >> (8 * i));
 }
+#if EMMC_ADMA_FAST
+/* 只在完成的 RockUSB 读请求中累计时间；不增加逐请求串口输出。
+ * 单核轮询，CBW -> eMMC -> USB IN -> CSW -> 下一个 CBW 串行拥有缓冲。 */
+static struct {
+    uint64_t requests, bytes, dma, storage, usb_in, csw, total;
+    uint64_t first, last, max_dma;
+} read_perf;
+static uint64_t perf_begin, perf_data, perf_csw, perf_dma;
+static unsigned perf_bytes, perf_active;
+static void perf_show(void) {
+    val("perf timer hz ", 24000000u);
+    val("perf read requests ", read_perf.requests);
+    val("perf bytes ", read_perf.bytes);
+    val("perf dma ticks ", read_perf.dma);
+    val("perf storage ticks ", read_perf.storage);
+    val("perf usb in ticks ", read_perf.usb_in);
+    val("perf csw ticks ", read_perf.csw);
+    val("perf total ticks ", read_perf.total);
+    val("perf max dma ticks ", read_perf.max_dma);
+    val("perf span ticks ", read_perf.requests ? read_perf.last - read_perf.first : 0);
+}
+static void perf_clear(void) {
+    read_perf = (__typeof__(read_perf)){0};
+    perf_active = 0;
+    msg("perf cleared\n");
+}
+#endif
 static int rock_csw(void) {
     volatile unsigned char *p = rock_in();
     put_le(p, 0x53425355u);
@@ -398,8 +429,15 @@ static int rock_cbw(unsigned actual) {
     S.csw_status = 1;
     unsigned op = p[15];
     S.opcode = op;
+#if EMMC_ADMA_FAST
+    perf_active = 0;
+#endif
     /* 上传数据块正常完成时仅报告累计进度；错误仍打印完整信息。 */
-    if (op != 0xd1) {
+    if (op != 0xd1
+#if EMMC_ADMA_FAST
+        && op != 0x14
+#endif
+    ) {
         val("rockusb op ", op);
         val("rockusb tag ", S.tag);
         val("rockusb length ", S.residue);
@@ -446,13 +484,22 @@ static int rock_cbw(unsigned actual) {
                 msg("read request bounds fail\n");
                 return 0;
             }
+#if EMMC_ADMA_FAST
+            perf_begin = ticks();
+            perf_bytes = count * 512u;
+            perf_dma = 0;
+            perf_active = 1;
+#else
             val("read lba ", lba);
             val("read sectors ", count);
+#endif
             /* 先完成整个读请求，再一次提交 USB IN；失败不发送部分数据。 */
 #if EMMC_MULTI_READ
             if (count > 1) {
                 if (emmc_probe_read_blocks(lba, count, READ_BUF)) {
                     storage_ready = 0;
+                    val("emmc failed lba ", lba);
+                    val("emmc failed sectors ", count);
                     msg("emmc cmd18 failed; power cycle\n");
                     return 0;
                 }
@@ -463,6 +510,7 @@ static int rock_cbw(unsigned actual) {
                     uint8_t *dst = count == 1 ? sector_data : READ_BUF + n * 512u;
                     if (emmc_probe_read_lba(lba + n, dst)) {
                         storage_ready = 0;
+                        val("emmc failed lba ", lba + n);
                         msg("emmc read failed; power cycle\n");
                         return 0;
                     }
@@ -472,7 +520,12 @@ static int rock_cbw(unsigned actual) {
                 for (unsigned n = 0; n < 512; ++n) rock_in()[n] = sector_data[n];
             barrier();
             if (!read_guards()) { msg("read buffer guard fail\n"); return 0; }
+#if EMMC_ADMA_FAST
+            if (count > 1) perf_dma = emmc_probe_dma_ticks();
+            perf_data = ticks();
+#else
             msg("emmc read pass\n");
+#endif
             return rock_data(count * 512u);
         }
     }
@@ -512,9 +565,30 @@ static int bulk_event(unsigned ep, unsigned type, unsigned st, uint32_t e) {
     if (ep == 2 && S.bulk_phase == 1 && remain <= BULK_LEN)
         return rock_cbw(BULK_LEN - remain);
     if (ep == 3 && !remain) {
-        if (S.bulk_phase == 2) return rock_csw();
+        if (S.bulk_phase == 2) {
+#if EMMC_ADMA_FAST
+            if (perf_active && S.opcode == 0x14) perf_csw = ticks();
+#endif
+            return rock_csw();
+        }
         if (S.bulk_phase == 3) {
             ++S.rounds;
+#if EMMC_ADMA_FAST
+            if (perf_active && S.opcode == 0x14 && !S.csw_status) {
+                uint64_t end = ticks();
+                if (!read_perf.requests) read_perf.first = perf_begin;
+                read_perf.last = end;
+                ++read_perf.requests;
+                read_perf.bytes += perf_bytes;
+                read_perf.dma += perf_dma;
+                read_perf.storage += perf_data - perf_begin;
+                read_perf.usb_in += perf_csw - perf_data;
+                read_perf.csw += end - perf_csw;
+                read_perf.total += end - perf_begin;
+                if (perf_dma > read_perf.max_dma) read_perf.max_dma = perf_dma;
+                perf_active = 0;
+            } else
+#endif
             if (S.opcode != 0xd1 || S.csw_status)
                 val("rockusb csw complete ", S.rounds);
             if (hot_jump) {

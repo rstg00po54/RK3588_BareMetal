@@ -152,11 +152,19 @@ static void shell_command(void) {
     if (same(s,"help")) {
         raw_text("help | clear | cls | version | status | apps | usb | emmc\r\n"
                  "run app | run emmc | run mipi | mipi | echo <text>\r\n"
-                 "Ctrl-L: clear; Ctrl-C: cancel input\r\n");
+                 "Ctrl-L: clear; Ctrl-C: cancel input\r\n"
+#if EMMC_ADMA_FAST
+                 "perf | perf clear (read timing, hex ticks)\r\n"
+#endif
+                 );
     } else if (same(s,"clear") || same(s,"cls")) raw_text("\033[2J\033[H");
     else if (same(s,"version")) raw_text("rk3588 resident loader v11.1; app abi 1\r\n");
     else if (same(s,"apps")) shell_apps();
     else if (same(s,"usb")) snapshot();
+#if EMMC_ADMA_FAST
+    else if (same(s,"perf")) perf_show();
+    else if (same(s,"perf clear")) perf_clear();
+#endif
     else if (same(s,"status") || same(s,"emmc")) {
         val("usb configured ", config4);
         val("emmc ready ", storage_ready);

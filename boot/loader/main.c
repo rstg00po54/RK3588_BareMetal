@@ -2,6 +2,7 @@
 #include "rk3588_emmc.h"
 #include "rk3588_sdhci.h"
 #include "rk3588_mmc_card.h"
+#include "loader_read_buffer.h"
 
 #define UART 0xfeb50000u
 #define HOST RK3588_EMMC_BASE
@@ -247,8 +248,19 @@ int emmc_probe_read_lba(uint32_t lba, uint8_t data[512]) {
 #endif
 #if EMMC_MULTI_READ && EMMC_SPEED_TEST
 int emmc_probe_read_blocks(uint32_t lba, unsigned count, uint8_t *data);
+#if EMMC_ADMA_FAST
+uint64_t emmc_probe_dma_ticks(void);
+#endif
 static int multi_selftest(void) {
+#if EMMC_ADMA_FAST
+    uint8_t *buf = (uint8_t *)(uintptr_t)LOADER_READ_BUF_ADDR;
+    volatile uint32_t *pre = (volatile uint32_t *)(uintptr_t)(LOADER_READ_BUF_ADDR - 64u);
+    volatile uint32_t *post = (volatile uint32_t *)(uintptr_t)(LOADER_READ_BUF_ADDR + LOADER_READ_BYTES);
+    for (unsigned i = 0; i < 16; ++i) pre[i] = post[i] = LOADER_READ_MARK;
+    __asm__ volatile("dsb sy" ::: "memory");
+#else
     static uint8_t buf[128u * 512u];
+#endif
     uint8_t single[512];
     static const unsigned sizes[] = {2, 4, 5, 8, 128};
     if (card.sectors < 128) return -1;
@@ -267,6 +279,9 @@ static int multi_selftest(void) {
                     return -4;
                 }
         }
+#if EMMC_ADMA_FAST
+        hex("adma selftest dma ticks ", emmc_probe_dma_ticks());
+#endif
         puts("cmd18 selftest compare pass\r\n");
     }
     return 0;
@@ -446,7 +461,13 @@ failed:
 #define ADMA_TABLE 0x02120000u
 #define ADMA_DATA 0x02130000u
 #define ADMA_BYTES 65536u
+#if EMMC_ADMA_FAST
+#define ADMA_MARK LOADER_READ_MARK
+static uint64_t adma_last_ticks;
+uint64_t emmc_probe_dma_ticks(void) { return adma_last_ticks; }
+#else
 #define ADMA_MARK 0x5aa53cc3u
+#endif
 static int adma_guard(uint32_t addr, unsigned bytes, int init) {
     volatile uint32_t *pre = (volatile uint32_t *)(uintptr_t)(addr - 64u);
     volatile uint32_t *post = (volatile uint32_t *)(uintptr_t)(addr + bytes);
@@ -463,10 +484,23 @@ static int adma_read(uint32_t lba, unsigned count, uint8_t *data) {
     if (el != 12 || (sctlr & 5u) || count < 2 || count > 128) return -1;
     volatile uint32_t *desc = (volatile uint32_t *)(uintptr_t)ADMA_TABLE;
     volatile uint8_t *buf = (volatile uint8_t *)(uintptr_t)ADMA_DATA;
+#if EMMC_ADMA_FAST
+    /* USB 已完成上一笔 IN/CSW 才会接收下一个 CBW。
+     * 启动自检时 USB 尚未运行。共享缓冲只接受固定地址。 */
+    if ((uintptr_t)data != LOADER_READ_BUF_ADDR ||
+        adma_guard(ADMA_DATA, ADMA_BYTES, 0)) return -6;
+    adma_last_ticks = 0;
+    adma_guard(ADMA_TABLE, 16, 1);
+    /* 只初始化未请求尾部；完整 64KiB 请求无 CPU 填充或复制。 */
+    volatile uint32_t *tail = (volatile uint32_t *)(uintptr_t)ADMA_DATA;
+    for (unsigned n = count * 128u; n < ADMA_BYTES / 4u; ++n)
+        tail[n] = 0xa5a5a5a5u;
+#else
     adma_guard(ADMA_TABLE, 16, 1);
     adma_guard(ADMA_DATA, ADMA_BYTES, 1);
     /* 每次初始化整个缓冲，校验未请求部分不被 DMA 改写。 */
     for (unsigned n = 0; n < ADMA_BYTES; ++n) buf[n] = 0xa5;
+#endif
     if (rk3588_sdhci_adma_plan(desc, ADMA_DATA, count)) return -1;
     __asm__ volatile("dsb sy" ::: "memory");
     uint64_t start = ticks();
@@ -504,8 +538,13 @@ static int adma_read(uint32_t lba, unsigned count, uint8_t *data) {
         puts("adma stopped; storage disabled\r\n");
         return rc;
     }
+#if EMMC_ADMA_FAST
+    adma_last_ticks = elapsed;
+    __asm__ volatile("dsb sy" ::: "memory");
+#else
     for (unsigned n = 0; n < count * 512u; ++n) data[n] = buf[n];
     hex("adma read ticks ", elapsed);
+#endif
     return 0;
 }
 #endif
