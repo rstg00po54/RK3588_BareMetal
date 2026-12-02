@@ -26,6 +26,10 @@ set(FREESTANDING -Os -std=c11 -ffreestanding -fno-builtin -fno-stack-protector
     -fno-unwind-tables -fno-asynchronous-unwind-tables -mgeneral-regs-only -mstrict-align
     -Wall -Wextra -Werror)
 set(ABS_FLAGS -fno-pie -fno-pic)
+# 默认保持已实测 -Os；只对 CODE471 核心及 LTO 链接追加体积实验参数。
+set(DDR_EXTRA_FLAGS "" CACHE STRING "Optional CODE471 size optimization flags; experimental")
+separate_arguments(ddr_extra NATIVE_COMMAND "${DDR_EXTRA_FLAGS}")
+
 
 # 每个源文件单独生成对象；头文件依赖由 GCC depfile 提供。
 function(compile_object result group source)
@@ -76,20 +80,20 @@ file(GLOB vendor CONFIGURE_DEPENDS "${D}/vendor/vendor1848_*.c")
 set(ddr_objects "${blob_obj}" "${ddr_entry}" "${ddr_mem}")
 foreach(src IN LISTS core vendor)
     compile_object(obj ddr "${src}" FLAGS ${FREESTANDING} ${ABS_FLAGS}
-        -flto -ffunction-sections -fdata-sections -DVENDOR1848_PREFIX -DDDR_RETURN_ROM
+        -flto -ffunction-sections -fdata-sections -DVENDOR1848_PREFIX -DDDR_RETURN_ROM ${ddr_extra}
         "-I${D}/core" "-I${D}/vendor" "-I${D}" "-I${D}/physical")
     list(APPEND ddr_objects "${obj}")
 endforeach()
 foreach(src boot access)
     compile_object(obj ddr "${D}/physical/${src}.c" FLAGS ${FREESTANDING} ${ABS_FLAGS}
-        -flto -ffunction-sections -fdata-sections -DVENDOR1848_PREFIX -DDDR_RETURN_ROM
+        -flto -ffunction-sections -fdata-sections -DVENDOR1848_PREFIX -DDDR_RETURN_ROM ${ddr_extra}
         "-I${D}/core" "-I${D}/vendor" "-I${D}" "-I${D}/physical")
     list(APPEND ddr_objects "${obj}")
 endforeach()
 list(SORT ddr_objects)
 set(ddr_elf "${OBJ}/code471.elf")
 add_custom_command(OUTPUT "${ddr_elf}"
-    COMMAND "${AARCH64_CC}" -Os -flto -nostdlib -static -no-pie -mgeneral-regs-only
+    COMMAND "${AARCH64_CC}" -Os -flto -nostdlib -static -no-pie -mgeneral-regs-only ${ddr_extra}
         -Wl,--gc-sections,--build-id=none,--no-undefined
         "-Wl,-T,${D}/physical/physical.ld,-Map,${OBJ}/code471.map"
         ${ddr_objects} -o "${ddr_elf}"
