@@ -1,0 +1,48 @@
+name: 历史启动实验构建回归
+on:
+  push:
+    paths:
+      - 'boot/legacy/**'
+      - 'boot/ddr-bus-diag.mk'
+      - 'tools/build-ddr-test.sh'
+      - 'tools/build-ddr528.sh'
+      - '.github/workflows/legacy-build.yml'
+  pull_request:
+    paths:
+      - 'boot/legacy/**'
+      - 'boot/ddr-bus-diag.mk'
+      - '.github/workflows/legacy-build.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装 GNU AArch64 工具链
+        run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
+      - name: 对照整理前八个阶段的构建产物
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin archive/pre-cleanup-20261202
+          git worktree add --detach "$RUNNER_TEMP/old-legacy" FETCH_HEAD
+          for v in v02 v03 v04 v05 v06 v07 v08 v09; do
+            echo "验证 $v"
+            make legacy-build LEGACY_VERSION="$v"
+            (cd "$RUNNER_TEMP/old-legacy" && make -f "boot/$v.mk" all)
+            cmp "out/$v/usb472.bin" "$RUNNER_TEMP/old-legacy/out/$v/usb472.bin"
+          done
+      - name: 检查诊断构建与脚本路径
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n tools/build-ddr-test.sh
+          sh -n tools/build-ddr528.sh
+          make -f boot/ddr-bus-diag.mk -n all
+          if git grep -nE 'boot/v0[2-9](/|\.mk)' -- boot tools Makefile ':!*.md'; then
+            echo '发现旧源码路径，请修复'
+            exit 1
+          fi

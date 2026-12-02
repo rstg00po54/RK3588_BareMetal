@@ -16,7 +16,7 @@ $(O):
 	mkdir -p $@
 $(O)/%.o: $(D)/%.c $(wildcard $(D)/*.h) | $(O)
 	$(AARCH64_CC) $(CFLAGS) -c $< -o $@
-$(O)/entry.o: boot/v02/entry.S | $(O)
+$(O)/entry.o: boot/legacy/v02/entry.S | $(O)
 	$(AARCH64_CC) -c $< -o $@
 $(O)/live.o: $(A)/ddr528_second_live.c $(A)/ddr528_bus_snapshot.h FORCE | $(O)
 	$(AARCH64_CC) $(CFLAGS) -Dddr528_live_main=boot_main -Dddr528_live_fatal=boot_fatal -DDDR528_MAP_SMOKE -DDDR528_BUS_DIAG $(LIVE_CPPFLAGS) -c $< -o $@

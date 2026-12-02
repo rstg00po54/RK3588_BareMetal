@@ -14,3 +14,7 @@ git restore --source=origin/archive/pre-cleanup-20261202 --worktree -- reference
 ```
 
 旧实验、文档与工具不删除；部分历史记录中的路径代表当时的目录结构，需按新目录查找。主分支减少的是当前检出的文件，不是 Git 历史体积。未经实际链接分析不删除其他 DDR 模块。
+
+## 历史启动实验
+
+`boot/legacy/` 集中保存 v02–v09 的源码、独立构建文件和对应文档。所有阶段的相对 include 关系和 `out/vXX` 产物路径保留。`tools/build-ddr-test.sh`、`tools/build-ddr528.sh` 及 `boot/ddr-bus-diag.mk` 已更新路径；旧的 `make -f boot/vXX.mk` 改用 `make -f boot/legacy/vXX.mk`。

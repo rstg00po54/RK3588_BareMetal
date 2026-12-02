@@ -31,7 +31,7 @@ if [[ ! -f "$ddrtool" ]]; then
     exit 1
 fi
 
-make -f "boot/$payload_version.mk" all
+make -f "boot/legacy/$payload_version.mk" all
 cp "$original" "$blob"
 
 # Keep unrelated parameters unchanged, use the SDK's own template.

@@ -9,12 +9,12 @@ LOADER := $(OUT)/rk3588-baremetal-ram-only.bin
 all: $(PAYLOAD)
 $(OUT):
 	mkdir -p $@
-$(OUT)/entry.o: boot/v02/entry.S | $(OUT)
+$(OUT)/entry.o: boot/legacy/v02/entry.S | $(OUT)
 	$(CROSS_COMPILE)gcc -c -ffreestanding -o $@ $<
-$(OUT)/main.o: boot/v09/main.c boot/v08/ddr_phy.h boot/v09/ddr_seq.h boot/v06/ddr_clock.h boot/v05/ddr_diag.h boot/v04/usb4.h | $(OUT)
+$(OUT)/main.o: boot/legacy/v09/main.c boot/legacy/v08/ddr_phy.h boot/legacy/v09/ddr_seq.h boot/legacy/v06/ddr_clock.h boot/legacy/v05/ddr_diag.h boot/legacy/v04/usb4.h | $(OUT)
 	$(CROSS_COMPILE)gcc $(CFLAGS) -c -o $@ $<
-$(OUT)/usb472.elf: $(OUT)/entry.o $(OUT)/main.o boot/v02/link.ld
-	$(CROSS_COMPILE)ld -T boot/v02/link.ld -o $@ $(OUT)/entry.o $(OUT)/main.o
+$(OUT)/usb472.elf: $(OUT)/entry.o $(OUT)/main.o boot/legacy/v02/link.ld
+	$(CROSS_COMPILE)ld -T boot/legacy/v02/link.ld -o $@ $(OUT)/entry.o $(OUT)/main.o
 $(PAYLOAD): $(OUT)/usb472.elf
 	$(CROSS_COMPILE)objcopy -O binary $< $@
 pack: $(LOADER)

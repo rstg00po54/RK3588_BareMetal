@@ -17,7 +17,7 @@ if [[ ! -f "$ddrtool" ]]; then
     exit 1
 fi
 
-make -f boot/v06.mk all
+make -f boot/legacy/v06.mk all
 cp "$original" "$blob"
 
 # Keep unrelated parameters unchanged, use the SDK's own template.

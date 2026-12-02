@@ -1,5 +1,5 @@
 CROSS_COMPILE ?= aarch64-linux-gnu-
-OUT := out/v08
+OUT := out/v02
 RKBIN := reference/rkbin
 DDR := bin/rk35/rk3588_ddr_lp4_1848MHz_lp5_2400MHz_v1.18.bin
 CFLAGS := -Os -ffreestanding -fpie -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -mgeneral-regs-only
@@ -9,18 +9,18 @@ LOADER := $(OUT)/rk3588-baremetal-ram-only.bin
 all: $(PAYLOAD)
 $(OUT):
 	mkdir -p $@
-$(OUT)/entry.o: boot/v02/entry.S | $(OUT)
+$(OUT)/entry.o: boot/legacy/v02/entry.S | $(OUT)
 	$(CROSS_COMPILE)gcc -c -ffreestanding -o $@ $<
-$(OUT)/main.o: boot/v08/main.c boot/v08/ddr_phy.h boot/v06/ddr_clock.h boot/v05/ddr_diag.h boot/v04/usb4.h | $(OUT)
+$(OUT)/main.o: boot/legacy/v02/main.c | $(OUT)
 	$(CROSS_COMPILE)gcc $(CFLAGS) -c -o $@ $<
-$(OUT)/usb472.elf: $(OUT)/entry.o $(OUT)/main.o boot/v02/link.ld
-	$(CROSS_COMPILE)ld -T boot/v02/link.ld -o $@ $(OUT)/entry.o $(OUT)/main.o
+$(OUT)/usb472.elf: $(OUT)/entry.o $(OUT)/main.o boot/legacy/v02/link.ld
+	$(CROSS_COMPILE)ld -T boot/legacy/v02/link.ld -o $@ $(OUT)/entry.o $(OUT)/main.o
 $(PAYLOAD): $(OUT)/usb472.elf
 	$(CROSS_COMPILE)objcopy -O binary $< $@
 pack: $(LOADER)
 $(LOADER): $(PAYLOAD) $(RKBIN)/RKBOOT/RK3588MINIALL.ini $(RKBIN)/$(DDR)
-	sed -e 's@^Path1=bin/rk35/rk3588_usbplug_v1.11.bin.*@Path1=../../out/v08/usb472.bin@' -e 's@^FlashBoot=.*@FlashBoot=../../out/v08/usb472.bin@' -e 's@^PATH=.*@PATH=../../out/v08/rk3588-baremetal-ram-only.bin@' $(RKBIN)/RKBOOT/RK3588MINIALL.ini > $(OUT)/ram-only.ini
-	cd $(RKBIN) && ./tools/boot_merger ../../out/v08/ram-only.ini
+	sed -e 's@^Path1=bin/rk35/rk3588_usbplug_v1.11.bin.*@Path1=../../out/v02/usb472.bin@' -e 's@^FlashBoot=.*@FlashBoot=../../out/v02/usb472.bin@' -e 's@^PATH=.*@PATH=../../out/v02/rk3588-baremetal-ram-only.bin@' $(RKBIN)/RKBOOT/RK3588MINIALL.ini > $(OUT)/ram-only.ini
+	cd $(RKBIN) && ./tools/boot_merger ../../out/v02/ram-only.ini
 	test -s $@
 	@echo 'RAM ONLY: db, never flash.'
 clean:
