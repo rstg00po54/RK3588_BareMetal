@@ -49,7 +49,7 @@ static int allowed(const struct rk3588_mmc_cmd *cmd) {
     case 1: return cmd->response_type == RK_MMC_R3;
     case 2: return cmd->response_type == RK_MMC_R2 && cmd->argument == 0;
     case 3: return cmd->response_type == RK_MMC_R1;
-    case 6: return cmd->response_type == RK_MMC_R1B && (cmd->argument == 0x03b70200u || cmd->argument == 0x03b90100u);
+    case 6: return cmd->response_type == RK_MMC_R1B && (cmd->argument == 0x03b70200u || cmd->argument == 0x03b90100u || cmd->argument == 0x03b90200u);
     case 7: return cmd->response_type == RK_MMC_R1B;
     case 9: return cmd->response_type == RK_MMC_R2;
     case 13: return cmd->response_type == RK_MMC_R1;
@@ -377,4 +377,60 @@ int rk3588_sdhci_adma_read(const struct rk3588_sdhci_io *io, uint32_t lba,
         io->delay_us(io->ctx, 1);
     }
     return -2;
+}
+
+/* SDHCI 硬件调谐：8bit CMD21，128字节由调谐电路处理，不读 FIFO。
+ * 最多40次，等待 Buffer Read Ready，必须 EXEC_TUNING 清零且 TUNED_CLK 置位。 */
+int rk3588_sdhci_tune_hs200(const struct rk3588_sdhci_io *io, unsigned polls,
+                            unsigned *loops) {
+    if (loops) *loops = 0;
+    if (!valid(io) || !polls || !(io->read8(io->ctx, 0x28) & 0x20u) ||
+        (io->read16(io->ctx, 0x3e) & 0x0fu) != 0x0bu)
+        return -1;
+    if (io->read32(io->ctx, PRESENT) & 7u) return -3;
+    uint32_t enable = io->read32(io->ctx, 0x34);
+    uint16_t ctrl = io->read16(io->ctx, 0x3e);
+    io->write8(io->ctx, 0x28, io->read8(io->ctx, 0x28) & (uint8_t)~0x18u);
+    io->write32(io->ctx, IRQ_STATUS, 0xffffffffu);
+    io->write32(io->ctx, 0x34, 0x20u | 0x017f8000u);
+    io->write16(io->ctx, 0x3e, (ctrl & (uint16_t)~0x80u) | 0x40u);
+    int rc = -4;
+    for (unsigned n = 0; n < 40; ++n) {
+        unsigned i;
+        for (i = 0; i < polls; ++i) {
+            if (!(io->read32(io->ctx, PRESENT) & 3u)) break;
+            io->delay_us(io->ctx, 1);
+        }
+        if (i == polls) { rc = -2; break; }
+        io->write32(io->ctx, IRQ_STATUS, 0xffffffffu);
+        io->write16(io->ctx, BLOCK_SIZE, 128);
+        io->write16(io->ctx, BLOCK_COUNT, 1);
+        io->write16(io->ctx, TRANSFER_MODE, 0x10);
+        io->write32(io->ctx, ARGUMENT, 0);
+        io->write16(io->ctx, COMMAND, 0x153au);
+        if (loops) *loops = n + 1;
+        for (i = 0; i < polls; ++i) {
+            uint32_t irq = io->read32(io->ctx, IRQ_STATUS);
+            if (irq & 0xffff8000u) { rc = -3; goto out; }
+            if (irq & 0x20u) {
+                io->write32(io->ctx, IRQ_STATUS, 0x20u);
+                break;
+            }
+            io->delay_us(io->ctx, 1);
+        }
+        if (i == polls) { rc = -2; break; }
+        ctrl = io->read16(io->ctx, 0x3e);
+        if (!(ctrl & 0x40u)) {
+            rc = (ctrl & 0x80u) ? 0 : -4;
+            break;
+        }
+    }
+out:
+    if (rc)
+        io->write16(io->ctx, 0x3e, io->read16(io->ctx, 0x3e) & (uint16_t)~0xc0u);
+    else
+        io->write32(io->ctx, IRQ_STATUS, 0xffffffffu);
+    io->write32(io->ctx, 0x34, enable);
+    io->write16(io->ctx, TRANSFER_MODE, 0);
+    return rc;
 }

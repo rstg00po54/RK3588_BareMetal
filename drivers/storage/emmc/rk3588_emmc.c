@@ -100,3 +100,28 @@ int rk3588_emmc_phy_set(const struct rk3588_emmc_io *io, uint32_t hz,
 #undef R
 #undef W
 }
+
+/* RK3588 HS200 独立序列：固定板卡时钟已设，SDCLK 停止。
+ * 使用 RK3588 对应的 RX/ TX/ STRBIN 初始参数；不改变旧 PHY 路径。 */
+int rk3588_emmc_hs200_phy(const struct rk3588_emmc_io *io, unsigned polls) {
+    if (!valid(io) || !polls) return -1;
+    const uint32_t b = RK3588_EMMC_BASE;
+    uint32_t ctrl = io->read32(io->ctx, b + 0x52c);
+    io->write32(io->ctx, b + 0x52c, (ctrl | 1u) & ~0x100u);
+    io->write32(io->ctx, b + 0x800, 2);
+    io->delay_us(io->ctx, 2);
+    io->write32(io->ctx, b + 0x800, 0);
+    io->write32(io->ctx, b + 0x540, 0x001f0000u);
+    io->write32(io->ctx, b + 0x810, 0);
+    io->write32(io->ctx, b + 0x800, 0x00050201u);
+    for (unsigned i = 0; i < polls; ++i) {
+        if ((io->read32(io->ctx, b + 0x840) & 0x300u) == 0x100u) {
+            io->write32(io->ctx, b + 0x804, 0x88000000u);
+            io->write32(io->ctx, b + 0x808, 0x29000010u);
+            io->write32(io->ctx, b + 0x80c, 0x09000004u);
+            return 0;
+        }
+        io->delay_us(io->ctx, 1);
+    }
+    return -2;
+}

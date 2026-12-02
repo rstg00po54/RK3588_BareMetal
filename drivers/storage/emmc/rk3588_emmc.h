@@ -26,4 +26,5 @@ int rk3588_emmc_clock_set(const struct rk3588_emmc_io *io, uint32_t hz);
 /* -2: DLL 状态等待超时。原厂无界等待改为调用方指定上限。 */
 int rk3588_emmc_phy_set(const struct rk3588_emmc_io *io, uint32_t hz,
                        uint32_t timing, unsigned polls);
+int rk3588_emmc_hs200_phy(const struct rk3588_emmc_io *io, unsigned polls);
 #endif

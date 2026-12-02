@@ -8,6 +8,7 @@ struct model {
     unsigned writes, reset_reads, delays;
     uint32_t completion;
     int stuck_reset;
+    unsigned tuning_mode, tuning_cmds;
 };
 static uint8_t rd8(void *p, uint32_t off) {
     struct model *m = p;
@@ -35,8 +36,15 @@ static void wr16(void *p, uint32_t off, uint16_t v) {
     struct model *m = p;
     ++m->writes;
     put(m, off, v, 2);
-    if (off == 0xe)
-        put(m, 0x30, m->completion, 4);
+    if (off == 0xe) {
+        if (v == 0x153a) {
+            assert(rd16(m,4)==128 && rd16(m,0xc)==0x10 && rd32(m,8)==0);
+            ++m->tuning_cmds;
+            if (m->tuning_mode==1 && m->tuning_cmds==3) put(m,0x3e,0x8b,2);
+            if (m->tuning_mode==3) put(m,0x3e,0x0b,2);
+            put(m,0x30,m->tuning_mode==2?0:m->tuning_mode==4?0x00408000u:0x20,4);
+        } else put(m, 0x30, m->completion, 4);
+    }
 }
 static void wr32(void *p, uint32_t off, uint32_t v) {
     struct model *m = p;
@@ -74,6 +82,8 @@ int main(void) {
     put(&m,0x10,0x900,4);
     assert(!rk3588_sdhci_command(&io,&cmd,4));
     assert(rd16(&m,0xe)==0x061b && rd32(&m,8)==0x03b90100u);
+    cmd.argument=0x03b90200u;
+    assert(!rk3588_sdhci_command(&io,&cmd,4));
     unsigned writes=m.writes;
     cmd.argument=0x03b30100u; /* partition configuration is forbidden */
     assert(rk3588_sdhci_command(&io,&cmd,4)==-1 && m.writes==writes);
@@ -87,6 +97,18 @@ int main(void) {
     put(&m,0x24,1,4);
     writes=m.writes;
     assert(rk3588_sdhci_command(&io,&cmd,4)==-2 && m.writes==writes);
-    puts("RK3588 SDHCI COMMAND MODEL PASS");
+    for (unsigned mode=1;mode<=5;++mode) {
+        m=(struct model){.tuning_mode=mode};
+        put(&m,0x28,0x24,1);
+        put(&m,0x3e,0x0b,2);
+        put(&m,0x34,0x027f003bu,4);
+        unsigned loops;
+        int rc=rk3588_sdhci_tune_hs200(&io,4,&loops);
+        assert(rc==(mode==1?0:mode==2?-2:mode==4?-3:-4));
+        assert(loops==(mode==1?3:mode==5?40:1));
+        assert(rd32(&m,0x34)==0x027f003bu && rd16(&m,0xc)==0);
+        assert((rd16(&m,0x3e)&0xc0)==(mode==1?0x80:0));
+    }
+    puts("RK3588 SDHCI COMMAND + CMD21 MODEL PASS");
     return 0;
 }

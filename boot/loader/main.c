@@ -236,6 +236,9 @@ int emmc_probe_read_lba(uint32_t lba, uint8_t data[512]) {
     return rc;
 }
 
+#ifndef EMMC_HS200
+#define EMMC_HS200 0
+#endif
 #ifndef EMMC_SPEED_TEST
 #define EMMC_SPEED_TEST 0
 #endif
@@ -351,6 +354,70 @@ static int speed_verify(const uint8_t *reference, unsigned hs) {
     return 0;
 }
 
+#if EMMC_HS200
+/* 固定 1.8V eMMC IO 的 LubanCat4 类板卡实验；不控制 PMIC。
+ * 当前 GPLL 已通过 HS SDR 检查，使用 /3 得 198/200MHz。 */
+static int hs200_test(const uint8_t *reference, uint32_t m) {
+    if (!(card.card_type & 0x10u) || !(hr32(0, 0x44) & 2u) ||
+        !(hr8(0, 0x28) & 0x20u) || (hr32(0, 0x24) & 7u))
+        return -1;
+    puts("hs200: fixed 1.8v io; no regulator changes\r\n");
+    uint16_t ctrl = hr16(0, 0x3e);
+    if (ctrl & 0x3c00u) return -1;
+    /* 信号电压选择位，仅控制器内部；板端固定 1.8V。
+     * 保持原有 HS SDR 时钟发送 CMD6，随后才进入 SDR104 host 模式。 */
+    hw16(0, 0x3e, (ctrl & (uint16_t)~0xc0u) | 8u);
+    if (!(hr16(0, 0x3e) & 8u)) return -2;
+    struct rk3588_mmc_cmd cmd = {
+        .index = 6, .argument = 0x03b90200u, .response_type = RK_MMC_R1B
+    };
+    int rc = rk3588_sdhci_command(&host, &cmd, POLLS);
+    hex("hs200 cmd6 r1 ", cmd.response[0]);
+    if (rc || (cmd.response[0] & 0xfdf94080u)) return -3;
+    hw16(0, 0x2c, 0);
+    hw16(0, 0x3e, (hr16(0, 0x3e) & (uint16_t)~0xc7u) | 0x0bu);
+    if ((hr16(0, 0x3e) & 0x0fu) != 0x0bu ||
+        rk3588_emmc_clock_set(&soc, 200000000u) ||
+        (r32(0, 0xfd7c0434u) & 0xff00u) != 0x0200u)
+        return -4;
+    /* 禁用卡时钟期间设置 PHY/DLL；不改变 PLL 本身。 */
+    hw16(0, 0x2c, 1);
+    unsigned i;
+    for (i = 0; i < 20000; ++i) {
+        if (hr16(0, 0x2c) & 2u) break;
+        delay(0, 1);
+    }
+    if (i == 20000) return -5;
+    hw16(0, 0x2c, 0);
+    rc = rk3588_emmc_hs200_phy(&soc, 20000);
+    hex("hs200 dll status ", hr32(0, 0x840));
+    if (rc) return -6;
+    hw16(0, 0x2c, 1);
+    for (i = 0; i < 20000; ++i) {
+        if (hr16(0, 0x2c) & 2u) break;
+        delay(0, 1);
+    }
+    if (i == 20000) return -5;
+    hw16(0, 0x2c, 7);
+    delay(0, 1000);
+    hex("hs200 estimated clock hz ", m * 1000000u);
+    hex("hs200 host control2 ", hr16(0, 0x3e));
+    unsigned loops = 0;
+    puts("hs200 cmd21 tuning start\r\n");
+    rc = rk3588_sdhci_tune_hs200(&host, 50000, &loops);
+    hex("hs200 tuning loops ", loops);
+    hex("hs200 tuning control2 ", hr16(0, 0x3e));
+    if (rc) {
+        hex("hs200 tuning rc ", (uint64_t)(int64_t)rc);
+        return -7;
+    }
+    puts("hs200 cmd21 tuning pass\r\n");
+    if (speed_verify(reference, 2)) return -8;
+    puts("hs200 reference compare pass\r\n");
+    return 0;
+}
+#endif
+
 static int speed_test(void) {
     static uint8_t reference[4096];
     if (card.sectors < 8 || (card.ext_csd[185] & 15u))
@@ -393,8 +460,22 @@ static int speed_test(void) {
         return -6;
     hex("hs estimated clock hz ", m * 250000u);
     puts("speed_test(): hs sdr readback pass\r\n");
-#if EMMC_MULTI_READ
+#if EMMC_HS200
+    rc = hs200_test(reference, m);
+    if (rc) {
+        hex("hs200 failed stage ", (uint64_t)(int64_t)rc);
+        dump_host();
+        /* 没有正在运行的 DMA；停止命令/数据线及卡时钟，不在不明卡状态重试。 */
+        if (rk3588_sdhci_reset(&host, 6, 100000))
+            puts("hs200 line reset failed; cold restart required\r\n");
+        hw16(0, 0x2c, 0);
+        return -9;
+    }
+    puts("multiblock selftest: hs200\r\n");
+#else
     puts("multiblock selftest: hs sdr\r\n");
+#endif
+#if EMMC_MULTI_READ
     if (multi_selftest()) return -8;
 #endif
 #endif

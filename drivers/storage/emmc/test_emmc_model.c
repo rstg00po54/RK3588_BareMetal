@@ -87,6 +87,14 @@ int main(void) {
     m = (struct model){0};
     assert(rk3588_emmc_phy_set(&io, 200000000, 9, 4) == -2);
     assert(m.count == 6 && m.delays == 6);
+    m = (struct model){.dll = 0x100};
+    assert(!rk3588_emmc_hs200_phy(&io,4));
+    assert(m.count==9);
+    check(&m,3,0xfe2e0540u,0x001f0000u);
+    check(&m,5,0xfe2e0800u,0x00050201u);
+    check(&m,7,0xfe2e0808u,0x29000010u);
+    m = (struct model){0};
+    assert(rk3588_emmc_hs200_phy(&io,4)==-2 && m.count==6);
     puts("RK3588 eMMC IO/clock/PHY MODEL PASS");
     return 0;
 }

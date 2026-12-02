@@ -13,3 +13,7 @@ e790d68：在线更新正常，2/4/5/8/128 块自检均与 CMD17 一致，1024 �
 ## 共享 DMA 缓冲与计时
 
 新增可选 `-DEMMC_ADMA_FAST=ON`（要求 ADMA2）。eMMC 与 USB 串行复用已验证的 0x02130000 / 64KiB；普通 128 块请求取消 CPU 填充和二次复制，保留 DMA 描述符和缓冲哨兵，部分请求仍初始化并验证未请求尾部。自检使用同一缓冲，启动时 USB 尚未运行；运行时 CSW 完成才接收下一个 CBW。单块 CMD17 继续使用原 512B USB IN 缓冲。读成功不逐请求打印，错误日志保留。串口 Shell 空闲时执行 perf clear，PC 读取完成后执行 perf；所有数值为十六进制，计时单位 24MHz tick。DMA 为 CMD23/CMD18 之和，storage 含 DMA、哨兵、CMD13、准备和其他处理，usb in 包含提交 IN TRB 至其完成事件，csw 为提交 CSW 至完成，total 为单笔读服务时间总和；span 为第一笔开始至最后一笔完成，包含请求间空闲。未改变 USB 协议或 Flash 内容。尚未实机验证。
+
+## 共享 DMA 实机验证
+
+95815ba：512KiB 70ms，SHA256 与低速参考一致；两次32MiB分别1.950s与1.965s，SHA256相同（71f6985fdc281515473afffa3dd113ece8345c5bd4b941edd331235f33fa5fe0），平均约16.35MiB/s。保留该构建作为回退基线。下一步见 [HS200](emmc-hs200.md)。
