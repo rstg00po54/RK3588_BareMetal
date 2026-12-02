@@ -63,6 +63,6 @@ bad:
     str w0, [x1]
     b 4b
 bad_msg:
-    .asciz "\r\nEMMC CODE472 ENTRY STATE FAIL\r\n"
+    .asciz "\r\nemmc code472 entry state fail\r\n"
 .balign 8
 .ltorg
