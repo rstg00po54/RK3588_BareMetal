@@ -41,6 +41,9 @@ static void base_lp4(uint32_t *p, unsigned freq, unsigned type) {
 }
 int params_lp4(uint32_t *r, uint32_t *p, uint32_t *t, unsigned freq, unsigned type,
                unsigned preserve) {
+#ifdef DDR_COLD_ONLY
+    if (type != 8 || (freq != 528 && freq != 1848)) return -1;
+#endif
     if (!r || !p || !t || (type != 7 && type != 8))
         return -1;
     if (!preserve) {
@@ -136,6 +139,9 @@ void timing_set_override(uint32_t x) {
     override = x;
 }
 int timing_lp4(const uint32_t *p, uint32_t *t, uint32_t type, uint32_t g) {
+#ifdef DDR_COLD_ONLY
+    if (type != 8) return -1;
+#endif
     if (!p || !t || P(0x30) > 4)
         return -1; /* host guard, not in vendor */
     uint32_t f = P(0x2c), x = P(0x10) == 8, wide = P(0x34) == 32, flag = P(0x44) != 0, cap = 0;
