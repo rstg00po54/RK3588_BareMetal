@@ -874,6 +874,37 @@ static int verify_batch(uint32_t lba, unsigned count) {
     write_timing.compare = ticks() - verify_mark;
     return 0;
 }
+#if EMMC_WL_DMA_EXT_CSD
+/* 只在 HS200、总线空闲、缓存关闭时，用独立读回区读 CMD8。
+ * 预填拒绝值，缺失 DMA 数据不能伪造合法写入策略。 */
+static int write_policy_read_dma(void) {
+    volatile uint8_t *d = (volatile uint8_t *)(uintptr_t)VERIFY_DATA;
+    volatile uint32_t *dw = (volatile uint32_t *)(uintptr_t)VERIFY_DATA;
+    volatile uint32_t *desc = (volatile uint32_t *)(uintptr_t)ADMA_TABLE;
+    uint64_t el, sctlr;
+    __asm__ volatile("mrs %0, CurrentEL; mrs %1, sctlr_el3" : "=r"(el), "=r"(sctlr));
+    if (el != 12 || (sctlr & 5u) || adma_guard(VERIFY_DATA, ADMA_BYTES, 0) ||
+        adma_guard(ADMA_DATA, ADMA_BYTES, 0)) return -6;
+    for (unsigned n = 0; n < 128; ++n) dw[n] = 0xffffffffu;
+    for (unsigned n = 128; n < 144; ++n) dw[n] = ADMA_MARK;
+    adma_guard(ADMA_TABLE, 16, 1);
+    if (rk3588_sdhci_adma_plan(desc, VERIFY_DATA, 1)) return -1;
+    __asm__ volatile("dsb sy" ::: "memory");
+    int rc = rk3588_sdhci_adma_ext_csd(&host, ADMA_TABLE, &card.status, POLLS);
+    __asm__ volatile("dsb sy" ::: "memory");
+    if (rc) return rc;
+    if (adma_guard(VERIFY_DATA, ADMA_BYTES, 0) ||
+        adma_guard(ADMA_DATA, ADMA_BYTES, 0) || adma_guard(ADMA_TABLE, 16, 0)) return -6;
+    for (unsigned n = 128; n < 144; ++n)
+        if (dw[n] != ADMA_MARK) return -6;
+    if ((d[179] & 7u) || (d[185] & 15u) != 2u || (d[33] & 1u) ||
+        d[192] != card.ext_csd[192] || d[196] != card.ext_csd[196] ||
+        d[226] != card.ext_csd[226]) return -6;
+    for (unsigned n = 212; n < 216; ++n)
+        if (d[n] != card.ext_csd[n]) return -6;
+    return speed_status();
+}
+#endif
 static int write_verify_selftest(void) {
     /* speed_test 最后一项为128块 LBA0 的 ADMA2/CMD17 对比，
      * ADMA_DATA 仍持有已验证参考数据。只读取，不写 Flash。 */
@@ -935,6 +966,20 @@ static int write_verify_selftest(void) {
         if (verify_compare_pairs(s, d, ADMA_BYTES)) rc = -6;
     }
 #endif
+#if EMMC_WL_DMA_EXT_CSD
+    if (!rc) {
+        uint8_t reference[512];
+        rc = rk3588_sdhci_ext_csd(&host, reference, &card.status, POLLS);
+        if (!rc) rc = write_policy_read_dma();
+        if (!rc) {
+            const volatile uint8_t *d = (const volatile uint8_t *)(uintptr_t)VERIFY_DATA;
+            const unsigned fields[] = {33, 179, 185, 192, 196, 212, 213, 214, 215, 226};
+            for (unsigned n = 0; n < sizeof(fields)/sizeof(fields[0]); ++n)
+                if (d[fields[n]] != reference[fields[n]]) rc = -6;
+        }
+        if (!rc) puts("EXT_CSD: ADMA2 policy self-test PASS\r\n");
+    }
+#endif
     if (!rc) {
         puts("Write verification: batch ADMA2 self-test PASS\r\n");
         return 0;
@@ -985,21 +1030,31 @@ static int emmc_write_verified(uint32_t lba, unsigned count) {
     } else
 #endif
     {
+#if EMMC_WL_DMA_EXT_CSD
+        rc = write_policy_read_dma();
+        if (rc) goto write_failed;
+#else
         rc = rk3588_sdhci_ext_csd(&host, ext, &card.status, POLLS);
         if (rc || (ext[179] & 7u) || (ext[185] & 15u) != 2u || (ext[33] & 1u)) {
             puts("write test refused: EXT_CSD / cache / timing\r\n");
             return -1;
         }
+#endif
 #if EMMC_WL_TUNED_VERIFY
         write_policy_left = 15;
 #endif
     }
+#if EMMC_WL_SECTORS
+    write_timing.policy = ticks() - mark;
+    uint64_t descriptor_start = ticks();
+#endif
     volatile uint32_t *desc = (volatile uint32_t *)(uintptr_t)ADMA_TABLE;
     const volatile uint8_t *src = (const volatile uint8_t *)(uintptr_t)ADMA_DATA;
     adma_guard(ADMA_TABLE, 16, 1);
     if (rk3588_sdhci_adma_plan(desc, ADMA_DATA, count)) return -1;
     __asm__ volatile("dsb sy" ::: "memory");
 #if EMMC_WL_SECTORS
+    write_timing.descriptor = ticks() - descriptor_start;
     write_timing.prepare = ticks() - mark;
     mark = ticks();
 #endif
@@ -1041,6 +1096,9 @@ static int emmc_write_verified(uint32_t lba, unsigned count) {
     write_timing.verify = ticks() - mark;
 #endif
     if (rc) {
+#if EMMC_WL_DMA_EXT_CSD
+write_failed:
+#endif
         hex("write failed lba ", lba);
         hex("write failed blocks ", count);
         hex("write test failed rc ", (uint64_t)(int64_t)rc);

@@ -10,9 +10,12 @@
 #ifndef EMMC_WL_CACHE_VERIFY
 #define EMMC_WL_CACHE_VERIFY 0
 #endif
+#ifndef EMMC_WL_DMA_EXT_CSD
+#define EMMC_WL_DMA_EXT_CSD 0
+#endif
 struct emmc_write_timing {
     uint64_t prepare, program, ready, verify;
-    uint64_t fill, readback, compare, policy_cached;
+    uint64_t fill, readback, compare, policy_cached, policy, descriptor;
 };
 #if EMMC_WL_TUNED_VERIFY
 void emmc_write_policy_invalidate(void);

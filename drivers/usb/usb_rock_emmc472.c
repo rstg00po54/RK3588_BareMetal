@@ -41,7 +41,7 @@ static uint64_t wl_begin, wl_payload_done, wl_storage_done;
 static unsigned wl_perf_bytes, wl_perf_pending;
 static struct {
     uint64_t requests, bytes, usb_out, prepare, program, ready, verify, storage, csw, total, first, last;
-    uint64_t fill, readback, compare, policy_cached;
+    uint64_t fill, readback, compare, policy_cached, policy, descriptor;
 } write_perf;
 #endif
 #if defined(RK3588_EMMC_WRITE_TEST) && RK3588_EMMC_WRITE_TEST
@@ -294,6 +294,9 @@ static void storage_summary(void) {
     msg("eMMC: rl / wl enabled (restricted range)\n");
     dec("Write start LBA: ", EMMC_WRITE_TEST_LBA, "");
     dec("Write sectors: ", EMMC_WL_SECTORS, "");
+#if EMMC_WL_DMA_EXT_CSD
+    msg("Write policy: ADMA2 EXT_CSD\n");
+#endif
 #if EMMC_WL_FAST_VERIFY
 #if EMMC_WL_TUNED_VERIFY
 #if EMMC_WL_CACHE_VERIFY
@@ -394,6 +397,8 @@ static void perf_write_show(void) {
     dec("Write bytes: ", write_perf.bytes, " B");
     ms("USB data OUT: ", write_perf.usb_out);
     ms("Prepare: ", write_perf.prepare);
+    ms("  Card policy checks: ", write_perf.policy);
+    ms("  DMA descriptor setup: ", write_perf.descriptor);
     ms("eMMC program (DMA + busy): ", write_perf.program);
     ms("Card ready check: ", write_perf.ready);
     ms("Readback verification: ", write_perf.verify);
@@ -821,6 +826,8 @@ static int bulk_event(unsigned ep, unsigned type, unsigned st, uint32_t e) {
                 write_perf.bytes += wl_perf_bytes;
                 write_perf.usb_out += wl_payload_done - wl_begin;
                 write_perf.prepare += w->prepare;
+                write_perf.policy += w->policy;
+                write_perf.descriptor += w->descriptor;
                 write_perf.program += w->program;
                 write_perf.ready += w->ready;
                 write_perf.verify += w->verify;

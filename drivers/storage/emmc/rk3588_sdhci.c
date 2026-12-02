@@ -314,10 +314,10 @@ int rk3588_sdhci_adma_plan(volatile uint32_t desc[4], uint32_t addr, unsigned co
 
 /* 描述符由调用者准备并完成内存屏障。调用者保证物理地址及独占缓冲；
  * 错误时必须复位 CMD/DAT，禁止继续 DMA 或使用未完成的缓冲。 */
-int rk3588_sdhci_adma_read(const struct rk3588_sdhci_io *io, uint32_t lba,
-                         unsigned count, uint32_t table, uint32_t *status,
-                         unsigned polls) {
-    if (!valid(io) || !status || !polls || count < 2 || count > 128 ||
+static int adma_read_transfer(const struct rk3588_sdhci_io *io, uint32_t lba,
+                              unsigned count, uint32_t table, uint32_t *status,
+                              unsigned polls, unsigned ext_csd) {
+    if (!valid(io) || !status || !polls || (ext_csd ? count != 1 || lba != 0 : count < 2 || count > 128) ||
         lba > UINT32_MAX - (count - 1) || !table || (table & 63u) ||
         !(io->read32(io->ctx, CAPS) & 0x00080000u) ||
         (io->read16(io->ctx, 0x3e) & 0x3c00u))
@@ -331,14 +331,16 @@ int rk3588_sdhci_adma_read(const struct rk3588_sdhci_io *io, uint32_t lba,
     if (i == polls) return -2;
     uint8_t control = io->read8(io->ctx, 0x28) & (uint8_t)~0x18u;
     io->write16(io->ctx, TRANSFER_MODE, 0);
-    struct rk3588_mmc_cmd set_count = {
-        .index = 23, .argument = count, .response_type = RK_MMC_R1
-    };
-    int rc = rk3588_sdhci_command(io, &set_count, polls);
-    *status = set_count.response[0];
-    if (rc) return rc;
-    if ((*status & 0xfdf94080u) || (*status & 0x1f00u) != 0x900u) return -4;
-    if (io->read32(io->ctx, PRESENT) & 7u) return -3;
+    if (!ext_csd) {
+        struct rk3588_mmc_cmd set_count = {
+            .index = 23, .argument = count, .response_type = RK_MMC_R1
+        };
+        int rc = rk3588_sdhci_command(io, &set_count, polls);
+        *status = set_count.response[0];
+        if (rc) return rc;
+        if ((*status & 0xfdf94080u) || (*status & 0x1f00u) != 0x900u) return -4;
+        if (io->read32(io->ctx, PRESENT) & 7u) return -3;
+    }
 
     io->write8(io->ctx, 0x28, control | 0x10u);
     if ((io->read8(io->ctx, 0x28) & 0x18u) != 0x10u) return -3;
@@ -348,9 +350,9 @@ int rk3588_sdhci_adma_read(const struct rk3588_sdhci_io *io, uint32_t lba,
     io->write16(io->ctx, BLOCK_COUNT, (uint16_t)count);
     io->write32(io->ctx, 0x58, table);
     /* V4 未启用，使用 32 位 ADMA 地址；不修改电压及总线时序。 */
-    io->write16(io->ctx, TRANSFER_MODE, 0x33u);
+    io->write16(io->ctx, TRANSFER_MODE, ext_csd ? 0x13u : 0x33u);
     io->write32(io->ctx, ARGUMENT, lba);
-    io->write16(io->ctx, COMMAND, 0x123au);
+    io->write16(io->ctx, COMMAND, ext_csd ? 0x083au : 0x123au);
     unsigned completed = 0;
     for (i = 0; i < polls; ++i) {
         uint32_t irq = io->read32(io->ctx, IRQ_STATUS);
@@ -377,6 +379,16 @@ int rk3588_sdhci_adma_read(const struct rk3588_sdhci_io *io, uint32_t lba,
         io->delay_us(io->ctx, 1);
     }
     return -2;
+}
+
+int rk3588_sdhci_adma_read(const struct rk3588_sdhci_io *io, uint32_t lba,
+                         unsigned count, uint32_t table, uint32_t *status,
+                         unsigned polls) {
+    return adma_read_transfer(io, lba, count, table, status, polls, 0);
+}
+int rk3588_sdhci_adma_ext_csd(const struct rk3588_sdhci_io *io, uint32_t table,
+                             uint32_t *status, unsigned polls) {
+    return adma_read_transfer(io, 0, 1, table, status, polls, 1);
 }
 
 /* SDHCI 硬件调谐：8bit CMD21，128字节由调谐电路处理，不读 FIFO。

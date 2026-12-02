@@ -1,7 +1,7 @@
 #include "rk3588_sdhci.h"
 #include <assert.h>
 #include <stdio.h>
-struct model { uint8_t r[256]; unsigned commands, mode; };
+struct model { uint8_t r[256]; unsigned commands, mode, ext; };
 static uint8_t r8(void *p,uint32_t a) {return ((struct model *)p)->r[a];}
 static uint16_t r16(void *p,uint32_t a) {return (uint16_t)(r8(p,a)|(uint16_t)r8(p,a+1)<<8);}
 static uint32_t r32(void *p,uint32_t a) {return (uint32_t)r16(p,a)|(uint32_t)r16(p,a+2)<<16;}
@@ -18,8 +18,13 @@ static void w16(void *p,uint32_t a,uint16_t v) {
         assert(r32(p,8)==128 && r16(p,0xc)==0);
         put(m,0x10,0x900,4);put(m,0x30,1,4);
     } else {
-        assert(v==0x123a && m->commands==2 && r32(p,8)==100);
-        assert(r16(p,4)==512 && r16(p,6)==128 && r16(p,0xc)==0x33);
+        if(m->ext) {
+            assert(v==0x083a && m->commands==1 && r32(p,8)==0);
+            assert(r16(p,4)==512 && r16(p,6)==1 && r16(p,0xc)==0x13);
+        } else {
+            assert(v==0x123a && m->commands==2 && r32(p,8)==100);
+            assert(r16(p,4)==512 && r16(p,6)==128 && r16(p,0xc)==0x33);
+        }
         assert(r32(p,0x58)==0x02120000 && (r8(p,0x28)&0x18)==0x10);
         put(m,0x10,m->mode==3?0x80000900u:0x900u,4);
         put(m,0x30,m->mode==1?0x02008000u:m->mode==2?0:3,4);
@@ -50,6 +55,15 @@ int main(void) {
         put(&m,0x28,0x24,1);
         int rc=rk3588_sdhci_adma_read(&io,100,128,0x02120000,&status,10);
         assert(rc==(mode==0?0:mode==2?-2:mode==3?-4:-3));
+        if(!rc)assert(r8(&m,0x28)==0x24 && !r16(&m,0xc));
+    }
+    for(unsigned mode=0;mode<=4;++mode) {
+        m=(struct model){.mode=mode,.ext=1};
+        put(&m,0x40,0x00080000,4);
+        put(&m,0x28,0x24,1);
+        int rc=rk3588_sdhci_adma_ext_csd(&io,0x02120000,&status,10);
+        assert(rc==(mode==0?0:mode==2?-2:mode==3?-4:-3));
+        assert(m.commands==1);
         if(!rc)assert(r8(&m,0x28)==0x24 && !r16(&m,0xc));
     }
     m=(struct model){0};
