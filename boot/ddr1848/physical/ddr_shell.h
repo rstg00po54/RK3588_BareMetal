@@ -1,0 +1,196 @@
+/* Included after RockUSB helpers. Cooperative EL3 apps; trusted lab code only. */
+#include "ddr_app_abi.h"
+#define APP_BASE 0x06000000UL
+#define APP_STRIDE 0x00200000UL
+#define APP_STACK_LO 0x06600000UL
+#define APP_STACK_TOP 0x06604000UL
+
+struct app_slot { unsigned size; uint32_t crc; unsigned runs; uint32_t result; };
+static struct app_slot apps[DDR_APP_COUNT];
+static unsigned app_pending, app_mipi_used;
+static unsigned shell_started, shell_len;
+static char shell_line[80];
+
+static uintptr_t app_base(unsigned id) { return APP_BASE + id * APP_STRIDE; }
+static const char *app_name(unsigned id) {
+    return id == DDR_APP_NORMAL ? "app" : id == DDR_APP_MIPI ? "mipi" : "emmc";
+}
+static void raw_text(const char *s) { while (*s) put(*s++); }
+static void app_puts(const char *s) {
+    raw_text("[app] ");
+    while (*s) {
+        if (*s == '\n') put('\r');
+        put(*s++);
+    }
+}
+static int app_read(uint32_t lba, uint8_t *data) {
+    uintptr_t a = (uintptr_t)data;
+    if (!storage_ready || a < APP_STACK_LO || a > APP_STACK_TOP - 512) return -1;
+    int rc = emmc_probe_read_lba(lba, data);
+    if (rc) storage_ready = 0;
+    return rc;
+}
+static const struct ddr_app_api app_api = { DDR_APP_ABI, sizeof(app_api), app_puts, ticks, app_read };
+extern uint32_t ddr_app_call(uintptr_t, const struct ddr_app_api *, uintptr_t);
+__asm__(".pushsection .text.ddr_app_call,\"ax\",%progbits\n"
+        ".global ddr_app_call\n"
+        "ddr_app_call:\n"
+        "stp x19,x30,[sp,#-16]!\n"
+        "mov x19,sp\n"
+        "mov sp,x2\n"
+        "mov x9,x0\n"
+        "mov x0,x1\n"
+        "blr x9\n"
+        "mov sp,x19\n"
+        "ldp x19,x30,[sp],#16\n"
+        "ret\n.popsection\n");
+
+static uint32_t app_crc(uintptr_t a, unsigned size) {
+    const volatile uint8_t *p = (const volatile uint8_t *)a;
+    uint32_t crc = 0xffffffffu;
+    for (unsigned i = 0; i < size; ++i) {
+        crc ^= p[i];
+        for (unsigned b = 0; b < 8; ++b)
+            crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u)));
+    }
+    return crc ^ 0xffffffffu;
+}
+static int app_header(uintptr_t a, unsigned size, unsigned id) {
+    const volatile uint32_t *h = (const volatile uint32_t *)a;
+    return size >= 20 && size <= DDR_APP_MAX && !(size & 3) &&
+           h[0] == DDR_APP_MAGIC && h[1] == DDR_APP_ABI &&
+           h[2] == DDR_APP_ENTRY && h[3] == id;
+}
+static int app_guard(uintptr_t base, unsigned size) {
+    const volatile uint32_t *lo = (const volatile uint32_t *)(base - 64);
+    const volatile uint32_t *hi = (const volatile uint32_t *)(base + size);
+    for (unsigned i = 0; i < 16; ++i)
+        if (lo[i] != MARK || hi[i] != MARK) return 0;
+    return 1;
+}
+static void app_guard_init(uintptr_t base, unsigned size) {
+    volatile uint32_t *lo = (volatile uint32_t *)(base - 64);
+    volatile uint32_t *hi = (volatile uint32_t *)(base + size);
+    for (unsigned i = 0; i < 16; ++i) lo[i] = hi[i] = MARK;
+}
+static int app_install(unsigned id) {
+    if (id >= DDR_APP_COUNT || hot_state != 2 || hot_done != hot_size ||
+        !hot_cpu_ok() || !hot_guards() || hot_checksum() != hot_crc ||
+        !app_header(HOT_BASE, hot_size, id)) return 0;
+    uintptr_t base = app_base(id);
+    if (!app_guard(base, DDR_APP_MAX)) return 0;
+    apps[id].size = 0;
+    volatile uint8_t *dst = (volatile uint8_t *)base;
+    const volatile uint8_t *src = (const volatile uint8_t *)HOT_BASE;
+    for (unsigned i = 0; i < hot_size; ++i) dst[i] = src[i];
+    barrier();
+    if (app_crc(base, hot_size) != hot_crc || !app_guard(base, DDR_APP_MAX)) return 0;
+    apps[id] = (struct app_slot){.size=hot_size,.crc=hot_crc};
+    raw_text("\r\n[app] installed: "); raw_text(app_name(id)); raw_text("\r\n");
+    return 1;
+}
+static int app_can_run(unsigned id) {
+    if (id >= DDR_APP_COUNT || (id == DDR_APP_MIPI && app_mipi_used)) return 0;
+    uintptr_t base = app_base(id);
+    return hot_cpu_ok() && app_guard(base, DDR_APP_MAX) &&
+           app_guard(APP_STACK_LO, APP_STACK_TOP - APP_STACK_LO) &&
+           app_header(base, apps[id].size, id) &&
+           app_crc(base, apps[id].size) == apps[id].crc;
+}
+static void app_run(unsigned id) {
+    if (!app_can_run(id)) {
+        raw_text("\r\n[app] unavailable, invalid, or mipi already attempted\r\n");
+        return;
+    }
+    if (id == DDR_APP_MIPI) app_mipi_used = 1;
+    raw_text("\r\n========== app start: "); raw_text(app_name(id)); raw_text(" ==========\r\n");
+    __asm__ volatile("dsb sy; ic iallu; dsb sy; isb" ::: "memory");
+    uint32_t rc = ddr_app_call(app_base(id) + DDR_APP_ENTRY, &app_api, APP_STACK_TOP);
+    apps[id].result = rc;
+    ++apps[id].runs;
+    raw_text("\r\n========== app end: "); raw_text(app_name(id)); raw_text(" ==========\r\n");
+    val("app result ", rc);
+    if (!app_guard(app_base(id), DDR_APP_MAX) ||
+        !app_guard(APP_STACK_LO, APP_STACK_TOP - APP_STACK_LO) ||
+        !hot_cpu_ok()) {
+        apps[id].size = 0;
+        storage_ready = 0;
+        msg("app guard or cpu state fail; power cycle required\n");
+        return;
+    }
+    raw_text("[shell] returned to resident loader\r\n");
+}
+static int same(const char *a, const char *b) {
+    while (*a && *a == *b) { ++a; ++b; }
+    return *a == *b;
+}
+static void shell_prompt(void) { raw_text("cc@rk3588:~$ "); }
+static void shell_apps(void) {
+    for (unsigned id = 0; id < DDR_APP_COUNT; ++id) {
+        raw_text(app_name(id)); raw_text(apps[id].size ? ": loaded\r\n" : ": empty\r\n");
+        if (apps[id].size) {
+            val("app bytes ", apps[id].size);
+            val("app runs ", apps[id].runs);
+            val("app last result ", apps[id].result);
+        }
+    }
+}
+static void shell_command(void) {
+    const char *s = shell_line;
+    if (!*s) return;
+    if (same(s,"help")) {
+        raw_text("help | clear | cls | version | status | apps | usb | emmc\r\n"
+                 "run app | run emmc | run mipi | mipi | echo <text>\r\n"
+                 "Ctrl-L: clear; Ctrl-C: cancel input\r\n");
+    } else if (same(s,"clear") || same(s,"cls")) raw_text("\033[2J\033[H");
+    else if (same(s,"version")) raw_text("rk3588 resident loader v11; app abi 1\r\n");
+    else if (same(s,"apps")) shell_apps();
+    else if (same(s,"usb")) snapshot();
+    else if (same(s,"status") || same(s,"emmc")) {
+        val("usb configured ", config4);
+        val("emmc ready ", storage_ready);
+        const struct rk3588_mmc_card *card = emmc_probe_card();
+        if (storage_ready && card) val("emmc sectors ", card->sectors);
+    } else if (same(s,"run app") || same(s,"run emmc") ||
+               same(s,"run mipi") || same(s,"mipi")) {
+        if (S.bulk_phase != 1 || (rd(CNT) & 0xfffcu)) {
+            raw_text("usb busy; retry when idle\r\n");
+            return;
+        }
+        unsigned id = same(s,"run app") ? 0 : same(s,"run emmc") ? 2 : 1;
+        app_run(id);
+    } else if (s[0]=='e' && s[1]=='c' && s[2]=='h' && s[3]=='o' && s[4]==' ') {
+        raw_text(s+5); raw_text("\r\n");
+    } else raw_text("unknown command; type help\r\n");
+}
+static void shell_poll(void) {
+    if (!config_reported || S.bulk_phase != 1) return;
+    if (!shell_started) {
+        shell_started = 1;
+        raw_text("\r\nrk3588 resident shell; type help\r\n");
+        shell_prompt();
+    }
+    if (!(*(volatile uint32_t *)(UART + 0x14) & 1u)) return;
+    unsigned char ch = (unsigned char)*(volatile uint32_t *)UART;
+    if (ch == 3 || ch == 12) {
+        shell_len = 0; shell_line[0] = 0;
+        raw_text(ch == 12 ? "\033[2J\033[H" : "^C\r\n");
+        shell_prompt();
+    } else if (ch == 8 || ch == 127) {
+        if (shell_len) { --shell_len; raw_text("\b \b"); }
+    } else if (ch == '\r' || ch == '\n') {
+        static unsigned last_cr;
+        if (ch == '\n' && last_cr) { last_cr = 0; return; }
+        last_cr = ch == '\r';
+        raw_text("\r\n");
+        shell_line[shell_len] = 0;
+        shell_command();
+        shell_len = 0;
+        shell_line[0] = 0;
+        shell_prompt();
+    } else if (ch >= 32 && ch <= 126 && shell_len < sizeof(shell_line)-1) {
+        shell_line[shell_len++] = (char)ch;
+        shell_line[shell_len] = 0;
+        put((char)ch);
+    }
+}
