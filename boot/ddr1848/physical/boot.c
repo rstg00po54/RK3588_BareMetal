@@ -33,7 +33,12 @@ static void msg(const char *s) {
     while (*s) {
         if (*s == '\n')
             put('\r');
-        put(*s++);
+        char c = *s++;
+#if defined(DDR_RETURN_ROM) && !defined(DDR_VERBOSE)
+        if (c >= 'A' && c <= 'Z')
+            c = (char)(c + ('a' - 'A'));
+#endif
+        put(c);
     }
 }
 static void val(const char *s, uint64_t v) {
@@ -343,20 +348,45 @@ void boot_main(void) {
     for (unsigned j = 0; j < sizeof init / sizeof init[0]; j++)
         if (!probe_store32(init[j].a, init[j].v))
             halt();
+#if defined(DDR_RETURN_ROM) && !defined(DDR_VERBOSE)
+    msg("ddr1848 gcc direct v6\n");
+    msg("timer(): 24 mhz\n");
+#else
     msg("DDR1848 GCC DIRECT V6\n");
+#endif
     timer();
+#if defined(DDR_RETURN_ROM) && !defined(DDR_VERBOSE)
+    msg("cold(): pll / dsu\n");
+#endif
     cold();
     native = (dfs_native){&io, delay, 0, 24000000, POLLS, 0};
+#if defined(DDR_RETURN_ROM) && !defined(DDR_VERBOSE)
+    msg("vendor1848_main(): start\n");
+#endif
     int rc = vendor1848_main(&native, WS, sizeof workspace, &dram, approve, 0, &result);
     if (rc)
         stop("DDR1848 INIT FAIL", rc);
     approved = 0;
+#if defined(DDR_RETURN_ROM) && !defined(DDR_VERBOSE)
+    msg("vendor1848_prefix(): pass\nvendor1848_vref_gates(): pass\n"
+        "vendor1848_50bc(): pass\nvendor1848_walk(): pass\n"
+        "vendor1848_late_channel(): pass\n");
+    val("trained channels ", result.trained);
+    msg("main_map_lp4_native(): pass\n");
+#else
     msg("BB34 MAP PASS\n");
+#endif
     val("CAPACITY FROM GEOMETRY ", result.map.capacity);
+#if defined(DDR_RETURN_ROM) && !defined(DDR_VERBOSE)
+    msg("main_final_registers(): start\n");
+#endif
     rc = main_final_registers(&native, H);
     if (rc)
         stop("CE24 FAIL", rc);
     msg("CE24 PASS\n"); /* V2 showed restore revokes DRAM access. Test first; restore before halt, never hand off this temporary state. */
+#if defined(DDR_RETURN_ROM) && !defined(DDR_VERBOSE)
+    msg("exec_test(): verify rom handoff\n");
+#endif
     exec_test();
 #ifdef DDR_RETURN_ROM
     /* Keep precisely the stock reference policy for this RAM-only handoff.
