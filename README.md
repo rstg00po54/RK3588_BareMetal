@@ -9,7 +9,7 @@
 - BootROM 仅下载 CODE471；自研 DDR 初始化后直接接管 DWC3，使用 EP0 接收 CODE472 并校验 CRC32。
 - 常驻 Loader v11.1 在 DDR 运行，RockUSB 枚举、eMMC 8 bit SDR 初始化与 Shell 均通过。
 - CODE471 64904 字节；LBA 0 起连续读取 1024 扇区（512 KiB）与参考镜像 SHA256 一致。
-- 实测基线提交：`d0d4368c71ca30344b8b7d90c8c79cae35e17487`。
+- 实测基线提交：`d0d4368c71ca30344b8b7d90c8c79cae35e17487`；第一轮整理 `7404cb2` 已通过编译、冷启动及 1024 扇区读取回归。
 - 未验证长期稳定性、其他板卡、Flash 写入或从 Flash 独立启动。
 
 ## 正式构建与启动（推荐）
@@ -17,7 +17,7 @@
 依赖：CMake 3.20+、GNU AArch64 交叉工具链、Python 3、PyUSB。
 
 ```sh
-cmake -S . -B build/direct -DDDR_NO_RETURN=ON
+cmake -S . -B build/direct
 cmake --build build/direct -j
 # 断电后进入 MaskROM，只连接一台目标设备
 sudo python3 tools/direct-boot.py build/direct/bin/code471.bin build/direct/bin/code472.bin
@@ -39,17 +39,18 @@ sudo python3 tools/ddr-shell.py
 ## 兼容构建
 
 ```sh
-cmake -S . -B build/rom-return
+cmake -S . -B build/rom-return -DDDR_NO_RETURN=OFF
 cmake --build build/rom-return -j
 # 仅在 MaskROM 下使用
 sudo rkdeveloptool db build/rom-return/bin/rk3588-loader.bin
 ```
 
-原版、V1–V5 及单板 Native 试验配置仍可单独选择。无返回版默认使用已实测 V4 基线，不继续追求 DDR 镜像压缩。旧 Makefile 仅用于历史实验、模型测试和 MIPI 独立诊断。
+原版、V1–V5 及单板 Native 试验配置仍可单独选择；实验配置应使用 `-DDDR_NO_RETURN=OFF` 和独立构建目录。无返回版默认使用已实测 V4 基线，不继续追求 DDR 镜像压缩。旧 Makefile 仅用于历史实验、模型测试和 MIPI 独立诊断。
 
 ## 工程目录
 
-- `boot/ddr1848/`：DDR 核心、训练、SRAM 入口及原厂对照测试。
+- `drivers/ddr/`：DDR 核心、训练、物理访问与原厂对照测试。
+- `boot/startup/`：SRAM 入口、启动流程、CODE471 链接脚本。
 - `boot/loader/`：常驻 Loader 入口、链接脚本、eMMC 初始化包装及 Shell。
 - `drivers/usb/`：CODE471 自接管 USB 与 CODE472 RockUSB。
 - `drivers/storage/emmc/`：eMMC 主控及卡协议。
@@ -57,10 +58,12 @@ sudo rkdeveloptool db build/rom-return/bin/rk3588-loader.bin
 - `apps/ddr/`：独立应用及入口。
 - `include/`：应用公共 ABI。
 - `archive/usb/`：早期 USB 探测及协议验证源码。
-- `tools/`：主机工具、构建脚本和历史验证工具。
+- `tools/`：主机工具及正式构建辅助。
+- `archive/build/`：旧版构建与兼容脚本。
+- `archive/reverse/`：原厂逻辑逆向、离线对照工具。
 - `reference/rkbin/`：原厂对照固件及打包工具。
 - `docs/`：技术文档。
 
 MIPI 联合启动和重复初始化仍需单独验证。后续重点为 eMMC 提速、多块读写安全验证和从存储自主启动，而非继续压缩 DDR。
 
-详见 [DDR 实机记录](boot/ddr1848/README.md)、[维护边界](docs/repository-layout.md)、[MIPI 整合说明](docs/ddr-mipi-integration.md)。
+详见 [DDR 实机记录](drivers/ddr/README.md)、[维护边界](docs/repository-layout.md)、[MIPI 整合说明](docs/ddr-mipi-integration.md)。

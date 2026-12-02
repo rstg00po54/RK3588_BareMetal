@@ -14,7 +14,7 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
 set(OUT "${CMAKE_CURRENT_BINARY_DIR}/bin")
 set(OBJ "${CMAKE_CURRENT_BINARY_DIR}/obj")
-set(D "${ROOT}/boot/ddr1848")
+set(D "${ROOT}/drivers/ddr")
 set(E "${ROOT}/drivers/storage/emmc")
 set(A "${ROOT}/apps/ddr")
 set(M "${ROOT}/drivers/display/mipi")
@@ -34,7 +34,7 @@ option(DDR_COMPACT "Experimental DDR structural size reduction" OFF)
 option(DDR_RMW_COMPACT "Reuse out-of-line register read-modify-write helpers" OFF)
 option(DDR_TABLE_PARAMS "Generate fixed LPDDR4X 528/1848 MHz parameter tables" OFF)
 option(DDR_BOARD_NATIVE "Use the new fixed-board LPDDR4X cold channel driver" OFF)
-option(DDR_NO_RETURN "Experimental direct USB takeover after DDR training" OFF)
+option(DDR_NO_RETURN "Direct USB takeover after DDR training (validated board baseline)" ON)
 set(ddr_profile "")
 if(DDR_NO_RETURN)
     if(DDR_BOARD_NATIVE)
@@ -129,7 +129,7 @@ set(blob "${OBJ}/stage2-blob.S")
 file(GENERATE OUTPUT "${blob}" CONTENT
 ".section .rodata.stage2,\"a\",%progbits\n.balign 4\n.global stage2_blob_start,stage2_blob_end\nstage2_blob_start:\n.incbin \"${OUT}/stage2.bin\"\nstage2_blob_end:\n")
 compile_object(blob_obj ddr "${blob}" DEPENDS "${OUT}/stage2.bin")
-compile_object(ddr_entry ddr "${D}/sram_probe/entry.S"
+compile_object(ddr_entry ddr "${ROOT}/boot/startup/entry.S"
     FLAGS -DDDR_RETURN_ROM -DDDR1848_COMPACT_VECTORS ${ddr_profile})
 compile_object(ddr_mem ddr "${MEMOPS}"
     FLAGS -Os -std=c11 -ffreestanding -fno-builtin ${ABS_FLAGS} -mgeneral-regs-only -mstrict-align)
@@ -150,8 +150,8 @@ foreach(src IN LISTS core vendor)
         DEPENDS ${params_deps})
     list(APPEND ddr_objects "${obj}")
 endforeach()
-foreach(src boot access)
-    compile_object(obj ddr "${D}/physical/${src}.c" FLAGS ${FREESTANDING} ${ABS_FLAGS}
+foreach(src "${ROOT}/boot/startup/boot.c" "${D}/physical/access.c")
+    compile_object(obj ddr "${src}" FLAGS ${FREESTANDING} ${ABS_FLAGS}
         -flto -ffunction-sections -fdata-sections -DVENDOR1848_PREFIX -DDDR_RETURN_ROM ${ddr_extra} ${ddr_profile}
         "-I${D}/core" "-I${D}/vendor" "-I${D}" "-I${D}/physical")
     list(APPEND ddr_objects "${obj}")
@@ -166,9 +166,9 @@ set(ddr_elf "${OBJ}/code471.elf")
 add_custom_command(OUTPUT "${ddr_elf}"
     COMMAND "${AARCH64_CC}" -Os -flto -nostdlib -static -no-pie -mgeneral-regs-only ${ddr_extra}
         -Wl,--gc-sections,--build-id=none,--no-undefined
-        "-Wl,-T,${D}/physical/physical.ld,-Map,${OBJ}/code471.map"
+        "-Wl,-T,${ROOT}/boot/startup/physical.ld,-Map,${OBJ}/code471.map"
         ${ddr_objects} -o "${ddr_elf}"
-    DEPENDS ${ddr_objects} "${D}/physical/physical.ld" VERBATIM)
+    DEPENDS ${ddr_objects} "${ROOT}/boot/startup/physical.ld" VERBATIM)
 raw_binary(code471 "${ddr_elf}" 65536 raw)
 
 # 常驻 Loader CODE472。

@@ -2,7 +2,9 @@ name: DDR1848 构建回归
 on:
   push:
     paths:
-      - 'boot/ddr1848/**'
+      - 'drivers/ddr/**'
+      - 'boot/startup/**'
+      - 'archive/build/**'
       - 'boot/loader/**'
       - 'drivers/usb/**'
       - 'archive/usb/**'
@@ -14,7 +16,6 @@ on:
       - 'tools/gen-ddr-fixed-params.py'
       - 'drivers/storage/emmc/**'
       - 'tools/test-emmc-model.sh'
-      - 'tools/build-ddr1848-*.sh'
       - 'tools/pack-code471.py'
       - 'boot/sram/**'
       - 'boot/sram_app/**'
@@ -24,7 +25,9 @@ on:
       - '.github/workflows/ddr1848-build.yml'
   pull_request:
     paths:
-      - 'boot/ddr1848/**'
+      - 'drivers/ddr/**'
+      - 'boot/startup/**'
+      - 'archive/build/**'
       - 'boot/loader/**'
       - 'drivers/usb/**'
       - 'archive/usb/**'
@@ -36,7 +39,6 @@ on:
       - 'tools/gen-ddr-fixed-params.py'
       - 'drivers/storage/emmc/**'
       - 'tools/test-emmc-model.sh'
-      - 'tools/build-ddr1848-*.sh'
       - 'tools/pack-code471.py'
       - 'boot/sram/**'
       - 'boot/sram_app/**'
@@ -58,9 +60,9 @@ jobs:
         run: |
           cmake -S . -B build
           cmake --build build -j2
-          cmake -S . -B build/direct -DDDR_NO_RETURN=ON
-          cmake --build build/direct -j2
-          wc -c build/bin/code471.bin build/direct/bin/code471.bin
+          cmake -S . -B build/rom-return -DDDR_NO_RETURN=OFF
+          cmake --build build/rom-return -j2
+          wc -c build/bin/code471.bin build/rom-return/bin/code471.bin
       - name: 自研 DDR 常规构建
         run: make ddr1848
       - name: 自研 DDR 与原厂 USBPlug 集成构建
@@ -70,7 +72,7 @@ jobs:
           wc -c out/ddr1848-physical/physical.bin out/ddr1848-return/physical.bin
           sha256sum out/ddr1848-physical/physical.bin out/ddr1848-return/physical.bin
       - name: 原厂指令对照测试
-        run: python3 boot/ddr1848/tests/test_vendor1848_tempmap.py
+        run: python3 drivers/ddr/tests/test_vendor1848_tempmap.py
       - name: eMMC 主机模型测试与探测镜像
         run: make emmc-model ddr1848-emmc
       - name: SRAM 探测与 DDR 交接构建

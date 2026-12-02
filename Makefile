@@ -40,13 +40,13 @@ mipi-clean:
 # 自研 DDR1848 的统一构建入口（RAM-only）。
 .PHONY: ddr1848 ddr1848-handoff ddr1848-usbplug ddr1848-sram-probe
 ddr1848:
-	CROSS_COMPILE=$(CROSS_COMPILE) sh tools/build-ddr1848-physical.sh
+	CROSS_COMPILE=$(CROSS_COMPILE) sh archive/build/build-ddr1848-physical.sh
 ddr1848-handoff:
-	CROSS_COMPILE=$(CROSS_COMPILE) sh tools/build-ddr1848-handoff.sh
+	CROSS_COMPILE=$(CROSS_COMPILE) sh archive/build/build-ddr1848-handoff.sh
 ddr1848-usbplug:
-	CROSS_COMPILE=$(CROSS_COMPILE) sh tools/build-ddr1848-vendor-usbplug.sh
+	CROSS_COMPILE=$(CROSS_COMPILE) sh archive/build/build-ddr1848-vendor-usbplug.sh
 ddr1848-sram-probe:
-	CROSS_COMPILE=$(CROSS_COMPILE) sh tools/build-ddr1848-sram-probe.sh
+	CROSS_COMPILE=$(CROSS_COMPILE) sh archive/build/build-ddr1848-sram-probe.sh
 
 # SRAM USB Monitor 与通用应用。
 .PHONY: sram sram-pack sram-app sram-probes
@@ -62,15 +62,15 @@ sram-probes:
 # 自研 CODE472：低速 eMMC 只读识别，独立于正式 USBPlug。
 .PHONY: ddr1848-emmc emmc-model
 ddr1848-emmc:
-	CROSS_COMPILE=$(CROSS_COMPILE) sh tools/build-ddr1848-emmc.sh
+	CROSS_COMPILE=$(CROSS_COMPILE) sh archive/build/build-ddr1848-emmc.sh
 emmc-model:
 	sh tools/test-emmc-model.sh
 
 # DDR 常驻 Loader 及独立应用。
 .PHONY: resident-loader resident-hot apps
 resident-loader:
-	CROSS_COMPILE=$(CROSS_COMPILE) sh tools/build-ddr1848-self-usbplug-emmc.sh
+	CROSS_COMPILE=$(CROSS_COMPILE) sh archive/build/build-ddr1848-self-usbplug-emmc.sh
 resident-hot:
-	HOT_ONLY=1 CROSS_COMPILE=$(CROSS_COMPILE) sh tools/build-ddr1848-self-usbplug-emmc.sh
+	HOT_ONLY=1 CROSS_COMPILE=$(CROSS_COMPILE) sh archive/build/build-ddr1848-self-usbplug-emmc.sh
 apps:
-	CROSS_COMPILE=$(CROSS_COMPILE) sh tools/build-ddr-apps.sh
+	CROSS_COMPILE=$(CROSS_COMPILE) sh archive/build/build-ddr-apps.sh
