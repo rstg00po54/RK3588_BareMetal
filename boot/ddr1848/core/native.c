@@ -141,6 +141,7 @@ static void putbyte(dfs_native *s, uint64_t a, uint32_t v) {
 static void field(dfs_native *s, uint64_t a, uint32_t mask, uint32_t v) {
     putbyte(s, a, (byte(s, a) & ~mask) | (v & mask));
 }
+#ifndef DDR_COLD_ONLY
 /* 1b64: mode 1 = DQ delay rows; mode 2 = other delay rows.
  * The original global H pointer is stored at image-base + 12610. */
 static int phy_delay_copy(dfs_native *s, unsigned mode, unsigned ch, unsigned clear,
@@ -180,6 +181,7 @@ static int phy_delay_copy(dfs_native *s, unsigned mode, unsigned ch, unsigned cl
         }
     return 0;
 }
+#endif
 /* c6ec LPDDR4/4X geometry timing packing. LPDDR5 not implemented. */
 static int pack_channel_timing(dfs_native *s, uint64_t h, unsigned ch, uint64_t r) {
     if (ch > 3 || !h || !r)
@@ -375,11 +377,14 @@ static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out) 
             *out = reject;
             return rc ? rc : reject ? -5 : 0;
         }
+#ifndef DDR_COLD_ONLY
         case 0x1b64:
             return phy_delay_copy(s, (unsigned)a[0], (unsigned)a[1], (unsigned)a[2],
                                   (unsigned)a[3]);
+#endif
         case 0xc6ec:
             return pack_channel_timing(s, a[0], (unsigned)a[1], a[2]);
+#ifndef DDR_COLD_ONLY
         case 0xa0c: /* only aligned word-range memset used by DFS */
             if ((a[0] | a[2]) & 3u || a[2] > 0x358)
                 return -1;
@@ -396,6 +401,7 @@ static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out) 
             }
             *out = a[0];
             return 0;
+#endif
         case 0x6dc4:
             if ((a[0] | a[1] | a[2]) & 3u || !a[0] || !a[1] || !a[2] || a[4] < 7 || a[4] > 8)
                 return -1;
@@ -411,11 +417,13 @@ static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out) 
             store(s, a[1], p, 37);
             store(s, a[2], t, 171);
             return 0;
+#ifndef DDR_COLD_ONLY
         case 0x3228:
             if (a[0] < 7 || a[0] > 8)
                 return -1;
             *out = rowaddr(s, (unsigned)a[1]);
             return 0;
+#endif
         case 0x17bc: {
             if (a[1] > 3 || a[2] > 1)
                 return -1;
@@ -451,6 +459,7 @@ static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out) 
             return mrr(s, a[0], (uint32_t)a[1], (uint32_t)a[2], out);
         case 0x2290:
             return mrw(s, a[0], (uint32_t)a[1], (uint32_t)a[2], (uint32_t)a[3]);
+#ifndef DDR_COLD_ONLY
         case 0x6b34: {
             if (a[1] > 3 || (a[2] != 7 && a[2] != 8))
                 return -1;
@@ -474,6 +483,7 @@ static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out) 
             }
             return mrw(s, b, 3, 14, v);
         }
+#endif
         case 0x2748: {
             if (a[1] > 3 || (a[3] != 7 && a[3] != 8))
                 return -1;
@@ -532,8 +542,10 @@ static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out) 
             store(s, a[2], r, 214);
             return 0;
         }
+#ifndef DDR_COLD_ONLY
         case 0xccb4:
             return dfs_state_save(s->base, a[0], (unsigned)a[1], a[2], s->polls);
+#endif
         default:
             if (!s->base->helper)
                 return -3;
