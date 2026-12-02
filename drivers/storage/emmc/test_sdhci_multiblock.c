@@ -45,7 +45,7 @@ static void w16(void *p,uint32_t a,uint16_t v) {
         if (v==0x171a) {
             assert(r16(p,0xc)==0);
             m->preset=r32(p,8);
-            assert(m->preset>=2 && m->preset<=128);
+            assert(m->preset>=2 && m->preset<=RK3588_SDHCI_PIO_MAX_BLOCKS);
             put(m,0x10,m->mode==6?0x80000900u:0x900,4);
             put(m,0x30,m->mode==7?0:1,4);
             return;
@@ -67,12 +67,12 @@ static void delay(void *p,uint32_t n) {(void)p;(void)n;}
 int main(void) {
     struct model m={0};
     struct rk3588_sdhci_io io={&m,r8,r16,r32,w8,w16,w32,delay};
-    static uint8_t buf[128*512+2];
+    static uint8_t buf[4*512+2];
     uint32_t status;
     unsigned done;
     buf[0]=0xa5;buf[sizeof(buf)-1]=0x5a;
-    assert(!rk3588_sdhci_read_blocks(&io,100,128,buf+1,&status,1000,&done));
-    assert(m.words==128*128 && status==0x900 && m.commands==2 && done==128);
+    assert(!rk3588_sdhci_read_blocks(&io,100,4,buf+1,&status,1000,&done));
+    assert(m.words==4*128 && status==0x900 && m.commands==2 && done==4);
     for(unsigned w=0;w<m.words;++w) {
         uint32_t v=0x12340000u+w;
         for(unsigned j=0;j<4;++j)assert(buf[1+4*w+j]==(uint8_t)(v>>(8*j)));
@@ -80,7 +80,7 @@ int main(void) {
     assert(buf[0]==0xa5 && buf[sizeof(buf)-1]==0x5a);
     unsigned writes=m.writes;
     assert(rk3588_sdhci_read_blocks(&io,100,1,buf,&status,10,&done)==-1);
-    assert(rk3588_sdhci_read_blocks(&io,100,129,buf,&status,10,&done)==-1);
+    assert(rk3588_sdhci_read_blocks(&io,100,5,buf,&status,10,&done)==-1);
     assert(rk3588_sdhci_read_blocks(&io,UINT32_MAX,2,buf,&status,10,&done)==-1);
     assert(m.writes==writes);
     for(unsigned mode=1;mode<=8;++mode) {

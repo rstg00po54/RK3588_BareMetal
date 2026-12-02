@@ -53,7 +53,7 @@ static int allowed(const struct rk3588_mmc_cmd *cmd) {
     case 7: return cmd->response_type == RK_MMC_R1B;
     case 9: return cmd->response_type == RK_MMC_R2;
     case 13: return cmd->response_type == RK_MMC_R1;
-    case 23: return cmd->response_type == RK_MMC_R1 && cmd->argument >= 2 && cmd->argument <= 128;
+    case 23: return cmd->response_type == RK_MMC_R1 && cmd->argument >= 2 && cmd->argument <= RK3588_SDHCI_PIO_MAX_BLOCKS;
     default: return 0;
     }
 }
@@ -212,7 +212,7 @@ int rk3588_sdhci_read_blocks(const struct rk3588_sdhci_io *io, uint32_t lba,
                             unsigned count, uint8_t *data, uint32_t *status,
                             unsigned polls, unsigned *done) {
     if (done) *done = 0;
-    if (!valid(io) || !data || !status || !polls || count < 2 || count > 128 ||
+    if (!valid(io) || !data || !status || !polls || count < 2 || count > RK3588_SDHCI_PIO_MAX_BLOCKS ||
         lba > UINT32_MAX - (count - 1))
         return -1;
     *status = 0;

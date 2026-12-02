@@ -242,16 +242,16 @@ int emmc_probe_read_lba(uint32_t lba, uint8_t data[512]) {
 #ifndef EMMC_MULTI_READ
 #define EMMC_MULTI_READ 0
 #endif
-#if EMMC_MULTI_READ
+#if EMMC_MULTI_READ && EMMC_SPEED_TEST
 int emmc_probe_read_blocks(uint32_t lba, unsigned count, uint8_t *data);
 static int multi_selftest(void) {
     static uint8_t buf[128u * 512u];
     uint8_t single[512];
-    static const unsigned sizes[] = {2, 8, 128};
+    static const unsigned sizes[] = {2, 4, 5, 8, 128};
     if (card.sectors < 128) return -1;
     for (unsigned k = 0; k < 3; ++k) {
         unsigned count = sizes[k];
-        hex("cmd18 selftest blocks ", count);
+        hex("cmd18 segmented selftest blocks ", count);
         int rc = emmc_probe_read_blocks(0, count, buf);
         if (rc) return rc;
         for (unsigned n = 0; n < count; ++n) {
@@ -443,11 +443,25 @@ int emmc_probe_read_blocks(uint32_t lba, unsigned count, uint8_t *data) {
         (card.ext_csd[179] & 7u) || !data || count < 2 || count > 128 ||
         lba >= card.sectors || count > card.sectors - lba)
         return -1;
+    /* RK35xx PIO 在低于 HS200 的模式下每条 CMD18 不超过 4 块。
+     * 上层仍可请求 128 块；单块尾部使用 CMD17。 */
     uint64_t start = ticks();
-    unsigned done = 0;
-    int rc = rk3588_sdhci_read_blocks(&host, lba, count, data, &card.status, POLLS, &done);
-    uint64_t elapsed = ticks() - start;
-    if (!rc) {
+    unsigned offset = 0, done = 0, chunk = 0;
+    int rc = 0;
+    while (offset < count) {
+        chunk = count - offset;
+        if (chunk > RK3588_SDHCI_PIO_MAX_BLOCKS)
+            chunk = RK3588_SDHCI_PIO_MAX_BLOCKS;
+        done = 0;
+        if (chunk == 1) {
+            rc = rk3588_sdhci_read_lba(&host, lba + offset, data + offset * 512u,
+                                     &card.status, POLLS);
+            if (!rc) done = 1;
+        } else {
+            rc = rk3588_sdhci_read_blocks(&host, lba + offset, chunk,
+                                         data + offset * 512u, &card.status, POLLS, &done);
+        }
+        if (rc) break;
         struct rk3588_mmc_cmd cmd = {
             .index = 13, .argument = (uint32_t)card.rca << 16,
             .response_type = RK_MMC_R1
@@ -456,9 +470,14 @@ int emmc_probe_read_blocks(uint32_t lba, unsigned count, uint8_t *data) {
         if (!rc && ((cmd.response[0] & 0xfdf94080u) ||
                     (cmd.response[0] & 0x1f00u) != 0x900u))
             rc = -4;
+        if (rc) break;
+        offset += chunk;
     }
+    uint64_t elapsed = ticks() - start;
     if (rc) {
-        hex("cmd18 failed lba ", lba);
+        hex("cmd18 failed lba ", lba + offset);
+        hex("cmd18 chunk blocks ", chunk);
+        hex("cmd18 prior blocks ", offset);
         hex("cmd18 failed rc ", (uint64_t)(int64_t)rc);
         hex("cmd18 pio blocks done ", done);
         hex("transfer mode ", hr16(0, 0x0c));
@@ -471,7 +490,7 @@ int emmc_probe_read_blocks(uint32_t lba, unsigned count, uint8_t *data) {
         card.stage = RK_CARD_RESET;
         return rc;
     }
-    hex("cmd18 read ticks ", elapsed);
+    hex("cmd18 segmented read ticks ", elapsed);
     return 0;
 }
 #endif

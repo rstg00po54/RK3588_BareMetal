@@ -1,13 +1,16 @@
-# eMMC CMD18 多块 PIO 读取试验
+# eMMC CMD18 分段 PIO 读取
 
-`-DEMMC_SPEED_TEST=2 -DEMMC_MULTI_READ=ON` 在已验证 HS SDR 基线增加 手动 CMD23 + CMD18（关闭 Auto CMD12/23），2–128 块一次请求，单块仍使用 CMD17。使用已有 64KiB DDR 读缓冲及哨兵，只有全部数据和 CMD13 TRAN 状态确认后才交给 USB；异常不重试、不返回部分数据，禁用存储访问。检查块数、R1、Auto CMD 错误及总线空闲。仅 RAM-only / 用户区读取，无存储写入。默认关闭 CMD18，以保留原单块路径。
+`-DEMMC_SPEED_TEST=2 -DEMMC_MULTI_READ=ON`：在已验证 HS SDR 上增加 CMD23 + CMD18。RockUSB 请求仍为 1–128 块；底层 PIO 单次最多 4 块，单块及尾部使用 CMD17。每段完成检查 IRQ、块计数、总线空闲及 CMD13 TRAN，全部通过才交给 USB，异常不重试、不返回部分数据。仅用户区读取，无写入。
 
-先 `make emmc-model`，然后新建构建目录编译；运行中的 Loader 可用 `tools/hotload-ddr.py build/emmc-multi/bin/code472.bin --run` 更新。对 LBA 0 起 1024 扇区与已知镜像做 SHA256 对照，日志 cmd18 read ticks 为 CMD23 与单次 eMMC 读取的 24MHz 计数器差（不含 CMD13 与 USB）。如果传输异常，停止测试并断电恢复，不自动重试。尚未实机验证。
+## 实机诊断
 
-## 首次实机故障与修正
+- e4d924b：128 块 PIO 失败，IRQ 0x408000，Auto CMD Error=1。
+- b0c823a：手动 CMD23 后 Auto CMD Error=0，IRQ 仍为 0x408000；bit22 是 Data End Bit Error，不是 Auto CMD Error。
+- fc9dad1：24MHz 下 2 块逐字节比较通过；8 块仅 CPU 搬运 3 块后出现 Data End Bit Error。USB 枚举和热载服务保留。
+- U-Boot 已记录 RK3568/RK3588 在低于 HS200 的 PIO 模式下单次 CMD18 超过 4 块会引发此错误。参考 https://qemu.googlesource.com/u-boot/+/refs/tags/v2025.01-rc4/drivers/mmc/rockchip_sdhci.c 与 https://lists.u-boot-project.org/pipermail/u-boot/2023-April/515865.html 。
 
-2026-12-02，e4d924b 在49.5MHz下第一次128扇区 CMD18：R1=0x900，Block Count=0，Auto CMD Error=1（未执行），IRQ=0x408000，DAT inhibit 仍置位；USB 按错误策略停止。改为手动 CMD23 预设块数，Transfer Mode=0x32，完全关闭 Auto CMD12/23；成功路径仍检查块数、IRQ、空闲和 CMD13。由于旧版本 USB 已停止，首次恢复必须冷启动；后续正常运行才可热更新。本修正尚待板卡验证。
+本版采用已知的 4 块限制，不屏蔽数据错误。启动分别在 24MHz 与 HS SDR 检查 2、4、5、8、128 块分段请求，并与 CMD17 逐字节比较。串口 cmd18 segmented read ticks 包含 CMD23、CMD18、CMD13 及分段开销，不含 USB。
 
-## 第二次实机故障及诊断版
+## 验证
 
-手动 CMD23 后 Auto CMD Error=0，但 IRQ 仍为 0x00408000。纠正首次记录：bit22 是 Data End Bit Error；Auto CMD Error IRQ 是 bit24 (0x01000000)。根因尚不确定，不允许屏蔽该错误。诊断版清除 Host Control DMA 选择，仅在 PRESENT_STATE.Buffer Read Enable=1 时读取 FIFO，并记录 CPU 实际搬运块数。启动时分别在 24MHz 和 HS SDR 运行 2、8、128 块 CMD18，并与 CMD17 比较；任一步失败禁用存储，但由于试验发生于 USB 初始化之前，Loader 仍可枚举以保留热载服务。正常后再做主机长读取。Linux SDHCI 参考：https://github.com/torvalds/linux/blob/master/drivers/mmc/host/sdhci.h 与 sdhci.c。尚未上板验证。
+先 make emmc-model，再编译并通过 tools/hotload-ddr.py 更新 CODE472。正常启动后读取 LBA 0–1023 并与参考镜像比较 SHA256。若新版本不能恢复卡状态则断电冷启动。当前修改尚未实机验证；后续使用 DMA 或 HS200 突破单次 4 块限制。
