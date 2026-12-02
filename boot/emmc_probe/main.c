@@ -80,36 +80,36 @@ static const struct rk3588_sdhci_io host = {
 static struct rk3588_mmc_card card;
 
 static void dump_host(void) {
-    hex("PRESENT ", hr32(0, 0x24));
-    hex("CLOCK ", hr16(0, 0x2c));
-    hex("POWER ", hr8(0, 0x29));
-    hex("IRQ ", hr32(0, 0x30));
-    hex("COMMAND ", hr16(0, 0x0e));
-    hex("ARGUMENT ", hr32(0, 0x08));
-    hex("RESPONSE ", hr32(0, 0x10));
+    hex("present ", hr32(0, 0x24));
+    hex("clock ", hr16(0, 0x2c));
+    hex("power ", hr8(0, 0x29));
+    hex("irq ", hr32(0, 0x30));
+    hex("command ", hr16(0, 0x0e));
+    hex("argument ", hr32(0, 0x08));
+    hex("response ", hr32(0, 0x10));
 }
 static int host_init(void) {
-    puts("IO START\r\n");
+    puts("io start\r\n");
     int rc = rk3588_emmc_iomux(&soc);
     if (rc)
         return rc;
-    puts("IO PASS\r\n");
+    puts("io pass\r\n");
     rc = rk3588_emmc_clock_set(&soc, 375000);
     if (rc)
         return rc;
-    hex("CRU CLK ", r32(0, 0xfd7c0434u));
-    puts("HOST RESET START\r\n");
+    hex("cru clk ", r32(0, 0xfd7c0434u));
+    puts("host reset start\r\n");
     rc = rk3588_sdhci_reset(&host, 1, 100000);
     if (rc)
         return rc;
-    puts("HOST RESET PASS\r\n");
+    puts("host reset pass\r\n");
     struct rk3588_sdhci_caps caps;
     rc = rk3588_sdhci_caps(&host, &caps);
     if (rc)
         return rc;
-    hex("HOST VERSION ", caps.version);
-    hex("HOST CAPS ", caps.caps);
-    hex("HOST CAPS1 ", caps.caps1);
+    hex("host version ", caps.version);
+    hex("host caps ", caps.caps);
+    hex("host caps1 ", caps.caps1);
     if (caps.version == 0xffffu || caps.caps == 0xffffffffu || !caps.caps)
         return -10;
 
@@ -149,39 +149,58 @@ static int host_init(void) {
         return rc;
     hw16(0, 0x2c, hr16(0, 0x2c) | 4u);
     delay(0, 1000);
-    puts("HOST CLOCK PASS\r\n");
+    puts("host clock pass\r\n");
     return 0;
 }
 
 void emmc_probe_main(void) {
-    puts("\r\nSELF CODE472 EMMC PROBE V1 RAM ONLY\r\n");
+    puts("\r\nself code472 emmc probe v2 ram only\r\n");
     uint64_t f;
     __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f));
-    hex("CNTFRQ ", f);
-    if (!f || f > 1000000000u)
+    hex("cntfrq before ", f);
+    /* V5.1/V6 已实测：BootROM 交接时 CNTFRQ 为零，物理计数器仍在运行。
+     * 只恢复频率寄存器，不重置计数器或写 CRU。 */
+    f = 24000000u;
+    __asm__ volatile("msr cntfrq_el0, %0; isb" :: "r"(f) : "memory");
+    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f));
+    hex("cntfrq after ", f);
+    if (f != 24000000u) {
+        puts("timer frequency fail\r\n");
         return;
+    }
+    uint64_t start = ticks();
+    unsigned spin;
+    for (spin = 0; spin < 100000u; ++spin) {
+        if (ticks() != start)
+            break;
+    }
+    if (spin == 100000u) {
+        puts("timer stopped; no emmc access\r\n");
+        return;
+    }
+    puts("timer pass\r\n");
     int rc = host_init();
     if (!rc) {
-        puts("CARD IDENTIFY START\r\n");
+        puts("card identify start\r\n");
         rc = rk3588_mmc_identify(&host, &card, POLLS, 10000);
-        hex("CARD STAGE ", card.stage);
-        hex("OCR ", card.ocr);
-        hex("R1 ", card.status);
+        hex("card stage ", card.stage);
+        hex("ocr ", card.ocr);
+        hex("r1 ", card.status);
     }
     if (rc) {
-        hex("FAIL RC ", (uint64_t)(int64_t)rc);
+        hex("fail rc ", (uint64_t)(int64_t)rc);
         dump_host();
         return;
     }
     for (unsigned i = 0; i < 4; ++i)
-        hex("CID ", card.cid[i]);
+        hex("cid ", card.cid[i]);
     for (unsigned i = 0; i < 4; ++i)
-        hex("CSD ", card.csd[i]);
-    hex("EXT CSD REV ", card.ext_csd_rev);
-    hex("CARD TYPE ", card.card_type);
-    hex("SECTORS ", card.sectors);
-    hex("CAPACITY BYTES ", card.capacity_bytes);
-    hex("BOOT PART BYTES ", card.boot_partition_bytes);
-    puts("EMMC IDENTIFY PASS\r\n");
-    puts("NO STORAGE DATA WRITE; NO USB SERVICE\r\n");
+        hex("csd ", card.csd[i]);
+    hex("ext csd rev ", card.ext_csd_rev);
+    hex("card type ", card.card_type);
+    hex("sectors ", card.sectors);
+    hex("capacity bytes ", card.capacity_bytes);
+    hex("boot part bytes ", card.boot_partition_bytes);
+    puts("emmc identify pass\r\n");
+    puts("no storage data write; no usb service\r\n");
 }
