@@ -3,11 +3,19 @@ on:
   push:
     paths:
       - 'drivers/display/mipi/**'
+      - 'apps/ddr/**'
+      - 'include/**'
+      - 'CMakeLists.txt'
+      - 'cmake/**'
       - 'Makefile'
       - '.github/workflows/mipi-build.yml'
   pull_request:
     paths:
       - 'drivers/display/mipi/**'
+      - 'apps/ddr/**'
+      - 'include/**'
+      - 'CMakeLists.txt'
+      - 'cmake/**'
       - 'Makefile'
       - '.github/workflows/mipi-build.yml'
   workflow_dispatch:
@@ -25,5 +33,5 @@ jobs:
         run: make mipi-test
       - name: ARM64 C 驱动编译
         run: make mipi-build
-      - name: 第45阶段 CODE472 编译
-        run: make mipi-c-draw
+      - name: 正式 MIPI C 应用编译
+        run: make mipi-app

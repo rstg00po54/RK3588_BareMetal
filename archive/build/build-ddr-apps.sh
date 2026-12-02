@@ -19,13 +19,12 @@ for name in hello emmc; do
     "$LD" -T "$A/link.ld" "$O/$name-entry.o" "$O/$name.o" -o "$O/$name.elf"
     "$OBJCOPY" -O binary "$O/$name.elf" "$O/$name.bin"
 done
-defs='-DMIPI_DDR_APP -DMIPI_PMU_TEST -DMIPI_REG_PROBE -DMIPI_PLL_TEST -DMIPI_LANE_TEST -DMIPI_HOST_TEST -DMIPI_PANEL_GPIO_TEST -DMIPI_PANEL_INIT_TEST -DMIPI_PANEL_READ_TEST -DMIPI_VIDEO_TEST -DMIPI_IPI_TEST -DMIPI_FB_TEST -DMIPI_FB_ROUTE_TEST -DMIPI_FB_AXI_TEST -DMIPI_FB_BUS_TEST -DMIPI_FB_WINDOW_TEST -DMIPI_ORDERED_STOP_TEST -DMIPI_C_DRAW_TEST'
-"$CC" $defs -c "$M/diag/code472.S" -o "$O/mipi-entry.o"
+"$CC" -DAPP_KIND=1 -c "$A/entry.S" -o "$O/mipi-entry.o"
+"$CC" $flags -ffixed-x18 -fno-tree-loop-distribute-patterns -I"$M/include" -Iinclude -c "$A/mipi.c" -o "$O/mipi-main.o"
 "$CC" $flags -ffixed-x18 -fno-tree-loop-distribute-patterns -I"$M/include" -c "$M/src/fb_draw.c" -o "$O/mipi-draw.o"
-"$CC" $flags -ffixed-x18 -I"$M/include" -c "$M/diag/fb_demo.c" -o "$O/mipi-demo.o"
 "$CC" $flags -ffixed-x18 -fno-tree-loop-distribute-patterns -c drivers/ddr/physical/memops.c -o "$O/mipi-memops.o"
-"$LD" -T "$M/diag/code472_c.ld" "$O/mipi-entry.o" "$O/mipi-draw.o" "$O/mipi-demo.o" "$O/mipi-memops.o" -o "$O/mipi.elf"
-"$OBJCOPY" -O binary -j .text "$O/mipi.elf" "$O/mipi.bin"
+"$LD" -T "$A/link.ld" "$O/mipi-entry.o" "$O/mipi-main.o" "$O/mipi-draw.o" "$O/mipi-memops.o" -o "$O/mipi.elf"
+"$OBJCOPY" -O binary "$O/mipi.elf" "$O/mipi.bin"
 python3 - "$O" <<'PY'
 import pathlib, struct, sys
 for name, kind in [('hello', 0), ('emmc', 2), ('mipi', 1)]:

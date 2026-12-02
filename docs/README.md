@@ -6,7 +6,8 @@
 - [工程维护边界](repository-layout.md)
 - [DDR 实机记录](../drivers/ddr/README.md)
 - [常驻 Loader v11](ddr-resident-v11.md)
-- [MIPI 整合](ddr-mipi-integration.md)
+- [MIPI 原生 C 驱动](mipi-c-port.md)
+- [MIPI 历史整合](ddr-mipi-integration.md)
 
 ## 历史技术记录
 

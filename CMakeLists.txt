@@ -205,38 +205,22 @@ foreach(name hello emmc)
     raw_binary("${name}" "${elf}" 65536 "${kind}")
 endforeach()
 
-# MIPI 独立应用：复用已验证的绘图诊断源文件。
-set(mipi_defs -DMIPI_DDR_APP -DMIPI_PMU_TEST -DMIPI_REG_PROBE -DMIPI_PLL_TEST
-    -DMIPI_LANE_TEST -DMIPI_HOST_TEST -DMIPI_PANEL_GPIO_TEST -DMIPI_PANEL_INIT_TEST
-    -DMIPI_PANEL_READ_TEST -DMIPI_VIDEO_TEST -DMIPI_IPI_TEST -DMIPI_FB_TEST
-    -DMIPI_FB_ROUTE_TEST -DMIPI_FB_AXI_TEST -DMIPI_FB_BUS_TEST -DMIPI_FB_WINDOW_TEST
-    -DMIPI_ORDERED_STOP_TEST -DMIPI_C_DRAW_TEST)
-compile_object(mipi_entry mipi "${M}/diag/code472.S" FLAGS ${mipi_defs})
+# MIPI：原生 C 实机验证版本，复用通用 DAP1 入口。
+compile_object(mipi_entry mipi-c "${A}/entry.S" FLAGS -DAPP_KIND=1)
+compile_object(mipi_main mipi-c "${A}/mipi.c" FLAGS ${FREESTANDING} -fpie
+    -ffixed-x18 -fno-tree-loop-distribute-patterns "-I${M}/include" "-I${ROOT}/include")
 compile_object(mipi_draw mipi "${M}/src/fb_draw.c" FLAGS ${FREESTANDING} -fpie
     -ffixed-x18 -fno-tree-loop-distribute-patterns "-I${M}/include")
-compile_object(mipi_demo mipi "${M}/diag/fb_demo.c" FLAGS ${FREESTANDING} -fpie
-    -ffixed-x18 "-I${M}/include")
 compile_object(mipi_mem mipi "${MEMOPS}" FLAGS ${FREESTANDING} -fpie
     -ffixed-x18 -fno-tree-loop-distribute-patterns)
 set(mipi_elf "${OBJ}/mipi.elf")
 add_custom_command(OUTPUT "${mipi_elf}"
-    COMMAND "${AARCH64_LD}" -T "${M}/diag/code472_c.ld"
-        "${mipi_entry}" "${mipi_draw}" "${mipi_demo}" "${mipi_mem}" -o "${mipi_elf}"
-    DEPENDS "${mipi_entry}" "${mipi_draw}" "${mipi_demo}" "${mipi_mem}" "${M}/diag/code472_c.ld"
-    VERBATIM)
-raw_binary(mipi "${mipi_elf}" 65536 1 -j .text)
-
-# C 语言移植候选：复用 DAP1 入口，尚未上板验证。
-compile_object(mipi_c_entry mipi-c "${A}/entry.S" FLAGS -DAPP_KIND=1)
-compile_object(mipi_c_main mipi-c "${A}/mipi.c" FLAGS ${FREESTANDING} -fpie
-    -ffixed-x18 -fno-tree-loop-distribute-patterns "-I${M}/include" "-I${ROOT}/include")
-set(mipi_c_elf "${OBJ}/mipi-c.elf")
-add_custom_command(OUTPUT "${mipi_c_elf}"
     COMMAND "${AARCH64_LD}" -T "${A}/link.ld"
-        "${mipi_c_entry}" "${mipi_c_main}" "${mipi_draw}" "${mipi_mem}" -o "${mipi_c_elf}"
-    DEPENDS "${mipi_c_entry}" "${mipi_c_main}" "${mipi_draw}" "${mipi_mem}" "${A}/link.ld"
+        "${mipi_entry}" "${mipi_main}" "${mipi_draw}" "${mipi_mem}" -o "${mipi_elf}"
+    DEPENDS "${mipi_entry}" "${mipi_main}" "${mipi_draw}" "${mipi_mem}" "${A}/link.ld"
     VERBATIM)
-raw_binary(mipi-c "${mipi_c_elf}" 65536 1)
+raw_binary(mipi "${mipi_elf}" 65536 1)
+add_custom_target(mipi-app DEPENDS "${OUT}/mipi.bin")
 
 # 自动打包冷启动镜像；直连实验只生成原始镜像，禁止误用 db。
 set(packed_loader "")
@@ -253,6 +237,6 @@ endif()
 
 add_custom_target(firmware ALL DEPENDS
     ${packed_loader} "${OUT}/code471.bin" "${OUT}/code472.bin"
-    "${OUT}/hello.bin" "${OUT}/emmc.bin" "${OUT}/mipi.bin" "${OUT}/mipi-c.bin")
+    "${OUT}/hello.bin" "${OUT}/emmc.bin" "${OUT}/mipi.bin")
 message(STATUS "GNU cross compiler: ${AARCH64_CC}")
 message(STATUS "All firmware output: ${OUT}")
