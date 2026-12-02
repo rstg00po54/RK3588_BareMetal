@@ -7,6 +7,8 @@
 #define DDR_APP_MAX 65536u
 #define DDR_APP_NORMAL 0u
 #define DDR_APP_MIPI 1u
+#define DDR_APP_EMMC 2u
+#define DDR_APP_COUNT 3u
 struct ddr_app_api {
     uint32_t abi;
     uint32_t size;
