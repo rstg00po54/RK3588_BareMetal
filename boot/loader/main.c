@@ -239,6 +239,37 @@ int emmc_probe_read_lba(uint32_t lba, uint8_t data[512]) {
 #define EMMC_SPEED_TEST 0
 #endif
 
+#ifndef EMMC_MULTI_READ
+#define EMMC_MULTI_READ 0
+#endif
+#if EMMC_MULTI_READ
+int emmc_probe_read_blocks(uint32_t lba, unsigned count, uint8_t *data);
+static int multi_selftest(void) {
+    static uint8_t buf[128u * 512u];
+    uint8_t single[512];
+    static const unsigned sizes[] = {2, 8, 128};
+    if (card.sectors < 128) return -1;
+    for (unsigned k = 0; k < 3; ++k) {
+        unsigned count = sizes[k];
+        hex("cmd18 selftest blocks ", count);
+        int rc = emmc_probe_read_blocks(0, count, buf);
+        if (rc) return rc;
+        for (unsigned n = 0; n < count; ++n) {
+            rc = rk3588_sdhci_read_lba(&host, n, single, &card.status, POLLS);
+            if (rc) return rc;
+            for (unsigned j = 0; j < 512; ++j)
+                if (single[j] != buf[n * 512u + j]) {
+                    hex("cmd18 mismatch lba ", n);
+                    hex("cmd18 mismatch byte ", j);
+                    return -4;
+                }
+        }
+        puts("cmd18 selftest compare pass\r\n");
+    }
+    return 0;
+}
+#endif
+
 #if EMMC_SPEED_TEST
 /* 只读试验：不改变电压、分区、写保护或存储内容。失败时禁用数据访问。 */
 static int speed_clock(uint32_t hz, unsigned timing) {
@@ -313,6 +344,10 @@ static int speed_test(void) {
     if (speed_clock(24000000u, 0) || speed_verify(reference, 0))
         return -3;
     puts("speed_test(): 24 mhz legacy sdr readback pass\r\n");
+#if EMMC_MULTI_READ
+    puts("cmd18 selftest: 24 mhz\r\n");
+    if (multi_selftest()) return -7;
+#endif
 #if EMMC_SPEED_TEST == 2
     /* source 0 对应已知 GPLL；只接受 594/600MHz 整数 PLL 配置。
      * 除 12 后约 49.5/50MHz，低于卡的 52MHz HS 上限。 */
@@ -340,6 +375,10 @@ static int speed_test(void) {
         return -6;
     hex("hs estimated clock hz ", m * 250000u);
     puts("speed_test(): hs sdr readback pass\r\n");
+#if EMMC_MULTI_READ
+    puts("cmd18 selftest: hs sdr\r\n");
+    if (multi_selftest()) return -8;
+#endif
 #endif
     return 0;
 }
@@ -405,7 +444,8 @@ int emmc_probe_read_blocks(uint32_t lba, unsigned count, uint8_t *data) {
         lba >= card.sectors || count > card.sectors - lba)
         return -1;
     uint64_t start = ticks();
-    int rc = rk3588_sdhci_read_blocks(&host, lba, count, data, &card.status, POLLS);
+    unsigned done = 0;
+    int rc = rk3588_sdhci_read_blocks(&host, lba, count, data, &card.status, POLLS, &done);
     uint64_t elapsed = ticks() - start;
     if (!rc) {
         struct rk3588_mmc_cmd cmd = {
@@ -420,6 +460,11 @@ int emmc_probe_read_blocks(uint32_t lba, unsigned count, uint8_t *data) {
     if (rc) {
         hex("cmd18 failed lba ", lba);
         hex("cmd18 failed rc ", (uint64_t)(int64_t)rc);
+        hex("cmd18 pio blocks done ", done);
+        hex("transfer mode ", hr16(0, 0x0c));
+        hex("host control ", hr8(0, 0x28));
+        hex("host control2 ", hr16(0, 0x3e));
+        if (hr32(0, 0x30) & 0x00400000u) puts("cmd18 data end bit error\r\n");
         hex("auto cmd error ", hr16(0, 0x3c));
         hex("block count remaining ", hr16(0, 6));
         dump_host();

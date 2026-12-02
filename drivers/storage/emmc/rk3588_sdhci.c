@@ -210,7 +210,8 @@ int rk3588_sdhci_read_lba(const struct rk3588_sdhci_io *io, uint32_t lba,
  * 失败后不重试；调用者必须停止存储访问并恢复硬件。 */
 int rk3588_sdhci_read_blocks(const struct rk3588_sdhci_io *io, uint32_t lba,
                             unsigned count, uint8_t *data, uint32_t *status,
-                            unsigned polls) {
+                            unsigned polls, unsigned *done) {
+    if (done) *done = 0;
     if (!valid(io) || !data || !status || !polls || count < 2 || count > 128 ||
         lba > UINT32_MAX - (count - 1))
         return -1;
@@ -224,6 +225,8 @@ int rk3588_sdhci_read_blocks(const struct rk3588_sdhci_io *io, uint32_t lba,
     if (i == polls)
         return -2;
     /* 卡端预设块数；明确关闭 Auto CMD12/23，PIO 仅使用主机块计数。 */
+    io->write8(io->ctx, 0x28, io->read8(io->ctx, 0x28) & (uint8_t)~0x18u);
+    if (io->read8(io->ctx, 0x28) & 0x18u) return -3;
     io->write16(io->ctx, TRANSFER_MODE, 0);
     struct rk3588_mmc_cmd set_count = {
         .index = 23, .argument = count, .response_type = RK_MMC_R1
@@ -257,9 +260,8 @@ int rk3588_sdhci_read_blocks(const struct rk3588_sdhci_io *io, uint32_t lba,
                 return -4;
             cmd_done = 1;
         }
-        if (irq & 0x20u) {
-            if (!cmd_done || blocks >= count)
-                return -3;
+        if (cmd_done && blocks < count && (io->read32(io->ctx, PRESENT) & 0x800u)) {
+            /* PRESENT_STATE 表示 FIFO 可读，不能只依赖边沿中断。 */
             /* 在读取 FIFO 前清除本块事件，避免丢失下一块的事件。 */
             io->write32(io->ctx, IRQ_STATUS, 0x20u);
             uint8_t *dst = data + blocks * 512u;
@@ -271,6 +273,8 @@ int rk3588_sdhci_read_blocks(const struct rk3588_sdhci_io *io, uint32_t lba,
                 dst[4*w+3] = (uint8_t)(v >> 24);
             }
             ++blocks;
+            if (done) *done = blocks;
+            continue;
         }
         if (irq & 2u) {
             /* 必须完成全部预设块，且无控制器错误。 */
@@ -288,8 +292,7 @@ int rk3588_sdhci_read_blocks(const struct rk3588_sdhci_io *io, uint32_t lba,
             }
             return -2;
         }
-        if (!(irq & 0x20u))
-            io->delay_us(io->ctx, 1);
+        io->delay_us(io->ctx, 1);
     }
     return -2;
 }

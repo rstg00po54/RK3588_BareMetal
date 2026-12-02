@@ -24,6 +24,7 @@ static uint32_t r32(void *p,uint32_t a) {
             unsigned left=m->count-m->words/128;
             put(m,6,left,2);
             put(m,0x30,left?0x20u:2u,4);
+            if (m->mode==8 && left) put(m,0x30,0x00408000u,4);
             if (!left) {
                 put(m,0x24,0,4);
                 if (m->mode==2) put(m,0x3c,2,2);
@@ -54,7 +55,7 @@ static void w16(void *p,uint32_t a,uint16_t v) {
         assert(r32(p,8)==100);
         m->count=r16(p,6);
         put(m,0x10,m->mode==4?0x80000900u:0x900,4);
-        put(m,0x24,2,4);
+        put(m,0x24,(m->mode==1||m->mode==5)?2:0x802,4);
         put(m,0x30,m->mode==1?3:m->mode==5?0:0x21,4);
     }
 }
@@ -68,25 +69,27 @@ int main(void) {
     struct rk3588_sdhci_io io={&m,r8,r16,r32,w8,w16,w32,delay};
     static uint8_t buf[128*512+2];
     uint32_t status;
+    unsigned done;
     buf[0]=0xa5;buf[sizeof(buf)-1]=0x5a;
-    assert(!rk3588_sdhci_read_blocks(&io,100,128,buf+1,&status,1000));
-    assert(m.words==128*128 && status==0x900 && m.commands==2);
+    assert(!rk3588_sdhci_read_blocks(&io,100,128,buf+1,&status,1000,&done));
+    assert(m.words==128*128 && status==0x900 && m.commands==2 && done==128);
     for(unsigned w=0;w<m.words;++w) {
         uint32_t v=0x12340000u+w;
         for(unsigned j=0;j<4;++j)assert(buf[1+4*w+j]==(uint8_t)(v>>(8*j)));
     }
     assert(buf[0]==0xa5 && buf[sizeof(buf)-1]==0x5a);
     unsigned writes=m.writes;
-    assert(rk3588_sdhci_read_blocks(&io,100,1,buf,&status,10)==-1);
-    assert(rk3588_sdhci_read_blocks(&io,100,129,buf,&status,10)==-1);
-    assert(rk3588_sdhci_read_blocks(&io,UINT32_MAX,2,buf,&status,10)==-1);
+    assert(rk3588_sdhci_read_blocks(&io,100,1,buf,&status,10,&done)==-1);
+    assert(rk3588_sdhci_read_blocks(&io,100,129,buf,&status,10,&done)==-1);
+    assert(rk3588_sdhci_read_blocks(&io,UINT32_MAX,2,buf,&status,10,&done)==-1);
     assert(m.writes==writes);
-    for(unsigned mode=1;mode<=7;++mode) {
+    for(unsigned mode=1;mode<=8;++mode) {
         m=(struct model){.mode=mode};
-        int rc=rk3588_sdhci_read_blocks(&io,100,2,buf,&status,10);
+        int rc=rk3588_sdhci_read_blocks(&io,100,2,buf,&status,10,&done);
         assert(rc==((mode==4||mode==6)?-4:(mode==5||mode==7)?-2:-3));
-        if(mode==1||mode>=4)assert(!m.words);
-        if(mode>=6)assert(m.commands==1);
+        if(mode==1||(mode>=4&&mode<=7))assert(!m.words);
+        if(mode==8)assert(done==1 && m.words==128);
+        if(mode==6||mode==7)assert(m.commands==1);
     }
     puts("RK3588 SDHCI CMD23 + CMD18 MODEL PASS");
     return 0;

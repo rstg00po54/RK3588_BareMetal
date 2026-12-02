@@ -46,5 +46,5 @@ int rk3588_sdhci_read_lba(const struct rk3588_sdhci_io *, uint32_t lba,
  * 仅已识别高容量卡用户区；失败后缓冲不可用，不自动重试。 */
 int rk3588_sdhci_read_blocks(const struct rk3588_sdhci_io *, uint32_t lba,
                             unsigned count, uint8_t *data, uint32_t *status,
-                            unsigned polls);
+                            unsigned polls, unsigned *done);
 #endif

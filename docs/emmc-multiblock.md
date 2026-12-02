@@ -7,3 +7,7 @@
 ## 首次实机故障与修正
 
 2026-12-02，e4d924b 在49.5MHz下第一次128扇区 CMD18：R1=0x900，Block Count=0，Auto CMD Error=1（未执行），IRQ=0x408000，DAT inhibit 仍置位；USB 按错误策略停止。改为手动 CMD23 预设块数，Transfer Mode=0x32，完全关闭 Auto CMD12/23；成功路径仍检查块数、IRQ、空闲和 CMD13。由于旧版本 USB 已停止，首次恢复必须冷启动；后续正常运行才可热更新。本修正尚待板卡验证。
+
+## 第二次实机故障及诊断版
+
+手动 CMD23 后 Auto CMD Error=0，但 IRQ 仍为 0x00408000。纠正首次记录：bit22 是 Data End Bit Error；Auto CMD Error IRQ 是 bit24 (0x01000000)。根因尚不确定，不允许屏蔽该错误。诊断版清除 Host Control DMA 选择，仅在 PRESENT_STATE.Buffer Read Enable=1 时读取 FIFO，并记录 CPU 实际搬运块数。启动时分别在 24MHz 和 HS SDR 运行 2、8、128 块 CMD18，并与 CMD17 比较；任一步失败禁用存储，但由于试验发生于 USB 初始化之前，Loader 仍可枚举以保留热载服务。正常后再做主机长读取。Linux SDHCI 参考：https://github.com/torvalds/linux/blob/master/drivers/mmc/host/sdhci.h 与 sdhci.c。尚未上板验证。
