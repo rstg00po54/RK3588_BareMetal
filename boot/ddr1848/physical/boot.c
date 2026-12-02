@@ -413,7 +413,12 @@ void boot_main(void) {
     msg("exec_test(): verify rom handoff\n");
 #endif
     exec_test();
-#ifdef DDR_RETURN_ROM
+#ifdef DDR_NO_RETURN
+    extern void direct_usb_main(void);
+    msg("ddr ready; usb takeover\n");
+    direct_usb_main();
+    stop("usb takeover failed", -1);
+#elif defined(DDR_RETURN_ROM)
     /* Keep precisely the stock reference policy for this RAM-only handoff.
   * Error exits still restore cold state. No permanent security policy claim. */
     msg("RETURN TO BOOTROM\n");
