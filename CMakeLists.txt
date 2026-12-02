@@ -34,7 +34,18 @@ option(DDR_COMPACT "Experimental DDR structural size reduction" OFF)
 option(DDR_RMW_COMPACT "Reuse out-of-line register read-modify-write helpers" OFF)
 option(DDR_TABLE_PARAMS "Generate fixed LPDDR4X 528/1848 MHz parameter tables" OFF)
 option(DDR_BOARD_NATIVE "Use the new fixed-board LPDDR4X cold channel driver" OFF)
+option(DDR_NO_RETURN "Experimental direct USB takeover after DDR training" OFF)
 set(ddr_profile "")
+if(DDR_NO_RETURN)
+    if(DDR_BOARD_NATIVE)
+        message(FATAL_ERROR "DDR_NO_RETURN uses the validated V4 base, disable DDR_BOARD_NATIVE")
+    endif()
+    set(DDR_COLD_ONLY ON)
+    set(DDR_COMPACT ON)
+    set(DDR_RMW_COMPACT ON)
+    list(APPEND ddr_profile -DDDR_NO_RETURN)
+    message(STATUS "DDR: direct USB takeover; use tools/direct-boot.py, not rkdeveloptool db")
+endif()
 if(DDR_BOARD_NATIVE)
     # 单板驱动建立在 V4 已验证结构上；预计算表可独立打开。
     set(DDR_COLD_ONLY ON)
@@ -119,7 +130,7 @@ file(GENERATE OUTPUT "${blob}" CONTENT
 ".section .rodata.stage2,\"a\",%progbits\n.balign 4\n.global stage2_blob_start,stage2_blob_end\nstage2_blob_start:\n.incbin \"${OUT}/stage2.bin\"\nstage2_blob_end:\n")
 compile_object(blob_obj ddr "${blob}" DEPENDS "${OUT}/stage2.bin")
 compile_object(ddr_entry ddr "${D}/sram_probe/entry.S"
-    FLAGS -DDDR_RETURN_ROM -DDDR1848_COMPACT_VECTORS)
+    FLAGS -DDDR_RETURN_ROM -DDDR1848_COMPACT_VECTORS ${ddr_profile})
 compile_object(ddr_mem ddr "${MEMOPS}"
     FLAGS -Os -std=c11 -ffreestanding -fno-builtin ${ABS_FLAGS} -mgeneral-regs-only -mstrict-align)
 file(GLOB core CONFIGURE_DEPENDS "${D}/core/*.c")
@@ -145,6 +156,11 @@ foreach(src boot access)
         "-I${D}/core" "-I${D}/vendor" "-I${D}" "-I${D}/physical")
     list(APPEND ddr_objects "${obj}")
 endforeach()
+if(DDR_NO_RETURN)
+    compile_object(direct_usb ddr "${D}/physical/usb_direct471.c"
+        FLAGS ${FREESTANDING} ${ABS_FLAGS} -flto -ffunction-sections -fdata-sections ${ddr_extra})
+    list(APPEND ddr_objects "${direct_usb}")
+endif()
 list(SORT ddr_objects)
 set(ddr_elf "${OBJ}/code471.elf")
 add_custom_command(OUTPUT "${ddr_elf}"
@@ -210,7 +226,9 @@ add_custom_command(OUTPUT "${mipi_elf}"
     VERBATIM)
 raw_binary(mipi "${mipi_elf}" 65536 1 -j .text)
 
-# 自动打包冷启动镜像；所有当前正式程序默认一起生成。
+# 自动打包冷启动镜像；直连实验只生成原始镜像，禁止误用 db。
+set(packed_loader "")
+if(NOT DDR_NO_RETURN)
 add_custom_command(OUTPUT "${OUT}/rk3588-loader.bin"
     COMMAND "${CMAKE_COMMAND}" "-DRKBIN=${R}" "-DDDR_BIN=${OUT}/code471.bin"
         "-DUSB_BIN=${OUT}/code472.bin" "-DLOADER_BIN=${OUT}/rk3588-loader.bin"
@@ -218,9 +236,11 @@ add_custom_command(OUTPUT "${OUT}/rk3588-loader.bin"
     DEPENDS "${OUT}/code471.bin" "${OUT}/code472.bin"
         "${R}/RKBOOT/RK3588MINIALL.ini" "${R}/tools/boot_merger" "${ROOT}/cmake/PackLoader.cmake"
     BYPRODUCTS "${OBJ}/loader.ini" VERBATIM)
+    set(packed_loader "${OUT}/rk3588-loader.bin")
+endif()
 
 add_custom_target(firmware ALL DEPENDS
-    "${OUT}/rk3588-loader.bin" "${OUT}/code471.bin" "${OUT}/code472.bin"
+    ${packed_loader} "${OUT}/code471.bin" "${OUT}/code472.bin"
     "${OUT}/hello.bin" "${OUT}/emmc.bin" "${OUT}/mipi.bin")
 message(STATUS "GNU cross compiler: ${AARCH64_CC}")
 message(STATUS "All firmware output: ${OUT}")
