@@ -313,7 +313,14 @@ static const unsigned char cfgfs[] = {
     7, 5, 0x01, 2, 64, 0, 0,
     7, 5, 0x81, 2, 64, 0, 0
 };
-static const unsigned char qual4[] = {10, 6, 0, 2, 0, 0, 0, 64, 1, 0};
+static const unsigned char qual4[] = {10, 6, 1, 2, 0, 0, 0, 64, 1, 0};
+/* bcdUSB=0x0201 是 rkdeveloptool 的 Loader 识别约定。
+ * BOS 含 USB 2.0 Extension，不宣告尚未实现的 LPM 或 SuperSpeed。
+ * 总长 12 字节；reply4 按 wLength 截断，兼容先读 5 字节头部。 */
+static const unsigned char bos4[] = {
+    5, 0x0f, 12, 0, 1,
+    7, 0x10, 2, 0, 0, 0, 0
+};
 static int reply4(const unsigned char *p, unsigned n, unsigned len, unsigned other) {
     if (n > len)
         n = len;
@@ -348,6 +355,9 @@ static int handle4(void) {
                 return reply4(qual4, sizeof(qual4), len, 0);
             case 7:
                 return reply4(S.speed == 0 ? cfgfs : cfg4, sizeof(cfg4), len, 1);
+            case 0x0f:
+                val("BOS REPLY LENGTH ", len < sizeof(bos4) ? len : sizeof(bos4));
+                return reply4(bos4, sizeof(bos4), len, 0);
         }
     }
     if (bm == 0 && req == 5 && v <= 127 && !idx && !len && !config4) {
@@ -463,7 +473,7 @@ void usb_main(void) {
     uint64_t hz, pc;
     __asm__ volatile("mrs %0,cntfrq_el0" : "=r"(hz));
     __asm__ volatile("adr %0,_start" : "=r"(pc));
-    msg("\nSELF USBPLUG ROCKUSB V5\n");
+    msg("\nSELF USBPLUG ROCKUSB V5.1\n");
     val("CODE472 BASE ", pc);
     val("CNTFRQ BEFORE ", hz);
     val("GSNPSID ", rd(0xc120));
