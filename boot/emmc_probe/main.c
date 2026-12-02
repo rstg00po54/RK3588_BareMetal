@@ -226,3 +226,46 @@ int emmc_probe_read_lba(uint32_t lba, uint8_t data[512]) {
     }
     return rc;
 }
+
+/* V10：只切换易失 BUS_WIDTH[183]，保留 375 kHz SDR/PIO。
+ * 此函数只在完整识别后调用；失败不继续数据访问。 */
+int emmc_probe_bus8(void) {
+    if (card.stage != RK_CARD_COMPLETE || !(hr32(0, 0x40) & (1u << 18)) ||
+        (card.ext_csd[179] & 7u)) return -1;
+    puts("emmc cmd6: bus_width 8 bit sdr\r\n");
+    struct rk3588_mmc_cmd cmd = {
+        .index = 6, .argument = 0x03b70200u, .response_type = RK_MMC_R1B
+    };
+    int rc = rk3588_sdhci_command(&host, &cmd, POLLS);
+    hex("cmd6 r1 ", cmd.response[0]);
+    if (rc || (cmd.response[0] & 0xfdf94080u)) goto failed;
+    /* 卡完成切换后才修改 host 的 8-bit 位；清除 4-bit 位。 */
+    hw8(0, 0x28, (hr8(0, 0x28) & (uint8_t)~2u) | 0x20u);
+    if ((hr8(0, 0x28) & 0x22u) != 0x20u) goto failed;
+    cmd = (struct rk3588_mmc_cmd){
+        .index = 13, .argument = (uint32_t)card.rca << 16,
+        .response_type = RK_MMC_R1
+    };
+    rc = rk3588_sdhci_command(&host, &cmd, POLLS);
+    hex("cmd13 r1 ", cmd.response[0]);
+    if (rc || (cmd.response[0] & 0xfdf94080u) ||
+        (cmd.response[0] & 0x1f00u) != 0x900u) goto failed;
+    uint8_t check[512];
+    rc = rk3588_sdhci_ext_csd(&host, check, &card.status, POLLS);
+    if (rc) goto failed;
+    /* BUS_WIDTH 是 write-only，不把它的读回值当作证明；
+     * 验证 8-bit 数据路径读回的稳定字段与原 1-bit 一致。 */
+    if (check[192] != card.ext_csd[192] ||
+        check[196] != card.ext_csd[196] ||
+        check[226] != card.ext_csd[226]) goto failed;
+    for (unsigned i = 212; i < 216; ++i)
+        if (check[i] != card.ext_csd[i]) goto failed;
+    puts("emmc bus 8 bit sdr pass\r\n");
+    return 0;
+failed:
+    puts("emmc bus width fail\r\n");
+    hex("fail rc ", (uint64_t)(int64_t)(rc ? rc : -4));
+    dump_host();
+    card.stage = RK_CARD_RESET;
+    return rc ? rc : -4;
+}
