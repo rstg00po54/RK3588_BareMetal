@@ -8,7 +8,15 @@ static const uint32_t maps[2][10] = {{0x3f3f3f19, 0x70707, 0x3f3f, 0x1f000000, 0
 #define RD(a) io->read(io->ctx, (a))
 #define WR(a, v) io->write(io->ctx, (a), (v))
 #define DEL(v) io->delay(io->ctx, (v))
+#ifdef DDR_RMW_COMPACT
+static __attribute__((noinline, noclone)) void channel_rmw(const struct channel_io *io, uint64_t addr, uint32_t mask, uint32_t bits) {
+    uint32_t old = io->read(io->ctx, addr);
+    io->write(io->ctx, addr, (old & mask) | bits);
+}
+#define RMW(a, m, v) channel_rmw(io, (a), (m), (v))
+#else
 #define RMW(a, m, v) WR((a), (RD(a) & (uint32_t)(m)) | (uint32_t)(v))
+#endif
 #define CALL(fn, a, b, c, d, e, f)                                                                 \
     do {                                                                                           \
         const uint64_t aa[6] = {(a), (b), (c), (d), (e), (f)};                                     \
