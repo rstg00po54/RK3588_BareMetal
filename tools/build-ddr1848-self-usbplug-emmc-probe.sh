@@ -25,7 +25,7 @@ ASSERT(. <= 16384, "CODE472 too large")
 EOF
 "$CC" -Os -std=c11 -ffreestanding -fpie -fno-builtin -fno-stack-protector \
     -fno-unwind-tables -fno-asynchronous-unwind-tables -mgeneral-regs-only \
-    -Wall -Wextra -Werror -c boot/ddr1848/physical/usb_emmc_probe472.c -o "$O/usb_emmc_probe472.o"
+    -Wall -Wextra -Werror -c archive/usb/usb_emmc_probe472.c -o "$O/usb_emmc_probe472.o"
 "$CC" -nostdlib -static -no-pie -Wl,--build-id=none,--no-undefined,-T,"$O/usb_emmc_probe472.ld" \
     "$O/usb_emmc_probe472.o" -o "$O/usb_emmc_probe472.elf"
 "$OBJCOPY" -O binary "$O/usb_emmc_probe472.elf" "$O/usb_emmc_probe472.bin"

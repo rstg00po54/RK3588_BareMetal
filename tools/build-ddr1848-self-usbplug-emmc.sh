@@ -6,7 +6,7 @@ if [ "${HOT_ONLY:-0}" != 1 ]; then
     DDR_STAGE2=return sh tools/build-ddr1848-physical.sh
 fi
 O=out/self-usbplug-emmc
-D=boot/emmc_probe
+D=boot/loader
 E=drivers/storage/emmc
 R=reference/rkbin
 CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
@@ -17,8 +17,8 @@ obj=$(mktemp -d "$O/objects.XXXXXX")
 trap 'rm -rf "$obj"' EXIT
 flags='-Os -std=c11 -ffreestanding -fno-builtin -fno-pie -fno-pic -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -mgeneral-regs-only -mstrict-align -Wall -Wextra -Werror'
 "$CC" -Demmc_probe_main=usb_main -c "$D/entry.S" -o "$obj/entry.o"
-for f in boot/ddr1848/physical/usb_rock_emmc472.c "$D/main.c" "$E/rk3588_emmc.c" "$E/rk3588_sdhci.c" "$E/rk3588_mmc_card.c" boot/ddr1848/physical/memops.c; do
-    "$CC" $flags -I"$E" -c "$f" -o "$obj/$(basename "${f%.c}").o"
+for f in drivers/usb/usb_rock_emmc472.c "$D/main.c" "$E/rk3588_emmc.c" "$E/rk3588_sdhci.c" "$E/rk3588_mmc_card.c" boot/ddr1848/physical/memops.c; do
+    "$CC" $flags -I"$E" -I"$D" -Iinclude -c "$f" -o "$obj/$(basename "${f%.c}").o"
 done
 "$CC" -nostdlib -static -no-pie -Wl,--build-id=none,--no-undefined,-T,"$D/probe.ld",-Map,"$O/code472.map" "$obj"/*.o -o "$O/code472.elf"
 "$OBJCOPY" -O binary "$O/code472.elf" "$O/code472.bin"

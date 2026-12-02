@@ -1,79 +1,66 @@
-# RK3588 裸机开发
+# RK3588 裸机系统
 
-面向 Rockchip RK3588/RK3588S 的独立裸机系统与 Bootloader。
+面向 RK3588/RK3588S 的自研 Bootloader 与裸机系统。当前开发基线为无 BootROM 返回的 RAM-only 启动链。
 
-## 开发路线
+## 当前实机基线
 
-- MaskROM 与 USB 下载
-- SRAM 程序执行
-- ARM64 启动
-- UART 与时钟
-- DDR 初始化
-- 异常级别
-- MMU 与 Cache
-- GICv3 与定时器
-- SMP 多核
-- 内核与 Shell
-- 外设驱动
+2026-12-02，RK3588S、四通道 LPDDR4X 1848 MHz、4 GiB：
 
-## 当前进展
+- BootROM 仅下载 CODE471；自研 DDR 初始化后直接接管 DWC3，使用 EP0 接收 CODE472 并校验 CRC32。
+- 常驻 Loader v11.1 在 DDR 运行，RockUSB 枚举、eMMC 8 bit SDR 初始化与 Shell 均通过。
+- CODE471 64904 字节；LBA 0 起连续读取 1024 扇区（512 KiB）与参考镜像 SHA256 一致。
+- 实测基线提交：`d0d4368c71ca30344b8b7d90c8c79cae35e17487`。
+- 未验证长期稳定性、其他板卡、Flash 写入或从 Flash 独立启动。
 
-自研 DDR1848 初始化已在当前 RK3588S 板卡上通过 DDR 读写、C 程序执行、BootROM 交接及原厂 USBPlug 集成测试。详见 [DDR1848 实机验证记录](boot/ddr1848/README.md)。
+## 正式构建与启动（推荐）
 
-## 默认构建（CMake）
-
-需要 CMake 3.20+、GNU AArch64 交叉工具链和 Python 3。默认一次生成当前系统的所有正式镜像，不需要分别指定目标：
+依赖：CMake 3.20+、GNU AArch64 交叉工具链、Python 3、PyUSB。
 
 ```sh
-cmake -S . -B build
-cmake --build build -j
+cmake -S . -B build/direct -DDDR_NO_RETURN=ON
+cmake --build build/direct -j
+# 断电后进入 MaskROM，只连接一台目标设备
+sudo python3 tools/direct-boot.py build/direct/bin/code471.bin build/direct/bin/code472.bin
+sudo rkdeveloptool rl 0 1024 read-direct.bin
 ```
 
-产物统一在 `build/bin/`：`code471.bin`、`code472.bin`、`rk3588-loader.bin`、`hello.bin`、`emmc.bin`、`mipi.bin`，以及 DDR 内部使用的 `stage2.bin`。CMake 直接调用 GCC/LD/objcopy 与打包工具，Python 只用于镜像检查及 USB 通信。
+本模式不产生 rkdeveloptool db 打包镜像。所有操作仅限 RAM 下载及 eMMC 只读，不使用 ul、wl、擦除等命令。
+
+已运行 Loader 时可热更新、上传独立应用并查看 Shell：
 
 ```sh
-# 已运行 Loader 时，仅热更新，不断电
-sudo python3 tools/hotload-ddr.py build/bin/code472.bin --run
-# USB 重新枚举后，上传独立应用
-sudo python3 tools/ddr-app.py build/bin/hello.bin
-sudo python3 tools/ddr-app.py build/bin/emmc.bin
-sudo python3 tools/ddr-app.py build/bin/mipi.bin
-sudo python3 tools/ddr-shell.py apps
+sudo python3 tools/hotload-ddr.py build/direct/bin/code472.bin --run
+sudo python3 tools/ddr-app.py build/direct/bin/hello.bin
+sudo python3 tools/ddr-app.py build/direct/bin/emmc.bin
+sudo python3 tools/ddr-app.py build/direct/bin/mipi.bin
+sudo python3 tools/ddr-shell.py
 ```
 
-冷启动时只允许在 MaskROM 使用 `sudo rkdeveloptool db build/bin/rk3588-loader.bin`，禁止用于 Flash 写入。旧 Makefile 与脚本保留用于历史诊断，不再作为默认构建入口。CMake 迁移尚需 GNU 工具链编译与板卡验证。
-
-## MIPI-DSI 显示驱动
-
-原 [RK3588_MIPI_BareMetal](https://github.com/rstg00po54/RK3588_MIPI_BareMetal/tree/84a8f6596c59dbe2e087ee52a3c35c1ec07f82aa) 的完整文件快照已导入 [drivers/display/mipi](drivers/display/mipi)，保留原目录、源码、测试、诊断程序与文档。
-
-- `make mipi-build`：交叉编译 MIPI C 驱动对象。
-- `make mipi-test`：运行 MIPI 主机单元测试。
-- `make mipi-c-draw`：编译第45阶段 CODE472 绘图诊断（尚待目标编译与实机复验）。
-- `make mipi-clean`：清理 MIPI 模块构建产物。
-
-当前为仓库级整合；MIPI 原有打包脚本仍使用原厂 DDR，不代表自研 DDR + MIPI 联合启动已验证。后续须验证 CODE471/CODE472 交接、显存和栈地址、板级电源与时钟配置。诊断镜像仅限 RAM 执行，不得用于 Flash 写入。
-
-详见 [整合说明](docs/ddr-mipi-integration.md)。
-
-## 工程目录与常用命令
-
-- `boot/ddr1848/`：当前自研 DDR 驱动，正式代码在 `core/`、`vendor/`、`physical/`。
-- `boot/ddr1848/tests/`：DDR 单元测试和原始对照夹具。
-- `boot/sram/`：可复用的 SRAM Shell、USB Monitor 与应用 ABI。
-- `boot/sram_app/`：通用应用示例与只读 DDR 探测。
-- `drivers/display/mipi/`：MIPI 显示模块。
-- `reference/rkbin/`：必要的原厂固件及打包工具。
-- `docs/`：技术记录。
+## 兼容构建
 
 ```sh
-make ddr1848       # 自研 DDR RAM-only 构建
-make ddr1848-handoff
-make ddr1848-usbplug
-make mipi-build
-make mipi-test
-make sram
-make sram-app
+cmake -S . -B build/rom-return
+cmake --build build/rom-return -j
+# 仅在 MaskROM 下使用
+sudo rkdeveloptool db build/rom-return/bin/rk3588-loader.bin
 ```
 
-早期 v02–v09 和独立 DDR528 实验已移出主分支。正式 DDR1848 内部的低频初始化、训练和升频流程仍然保留。详见 [工程整理说明](docs/repository-layout.md)。
+原版、V1–V5 及单板 Native 试验配置仍可单独选择。无返回版默认使用已实测 V4 基线，不继续追求 DDR 镜像压缩。旧 Makefile 仅用于历史实验、模型测试和 MIPI 独立诊断。
+
+## 工程目录
+
+- `boot/ddr1848/`：DDR 核心、训练、SRAM 入口及原厂对照测试。
+- `boot/loader/`：常驻 Loader 入口、链接脚本、eMMC 初始化包装及 Shell。
+- `drivers/usb/`：CODE471 自接管 USB 与 CODE472 RockUSB。
+- `drivers/storage/emmc/`：eMMC 主控及卡协议。
+- `drivers/display/mipi/`：MIPI-DSI、VOP 显示驱动与诊断。
+- `apps/ddr/`：独立应用及入口。
+- `include/`：应用公共 ABI。
+- `archive/usb/`：早期 USB 探测及协议验证源码。
+- `tools/`：主机工具、构建脚本和历史验证工具。
+- `reference/rkbin/`：原厂对照固件及打包工具。
+- `docs/`：技术文档。
+
+MIPI 联合启动和重复初始化仍需单独验证。后续重点为 eMMC 提速、多块读写安全验证和从存储自主启动，而非继续压缩 DDR。
+
+详见 [DDR 实机记录](boot/ddr1848/README.md)、[维护边界](docs/repository-layout.md)、[MIPI 整合说明](docs/ddr-mipi-integration.md)。

@@ -16,7 +16,7 @@ set(OUT "${CMAKE_CURRENT_BINARY_DIR}/bin")
 set(OBJ "${CMAKE_CURRENT_BINARY_DIR}/obj")
 set(D "${ROOT}/boot/ddr1848")
 set(E "${ROOT}/drivers/storage/emmc")
-set(A "${ROOT}/boot/ddr_app")
+set(A "${ROOT}/apps/ddr")
 set(M "${ROOT}/drivers/display/mipi")
 set(R "${ROOT}/reference/rkbin")
 set(MEMOPS "${D}/physical/memops.c")
@@ -157,7 +157,7 @@ foreach(src boot access)
     list(APPEND ddr_objects "${obj}")
 endforeach()
 if(DDR_NO_RETURN)
-    compile_object(direct_usb ddr "${D}/physical/usb_direct471.c"
+    compile_object(direct_usb ddr "${ROOT}/drivers/usb/usb_direct471.c"
         FLAGS ${FREESTANDING} ${ABS_FLAGS} -flto -ffunction-sections -fdata-sections ${ddr_extra})
     list(APPEND ddr_objects "${direct_usb}")
 endif()
@@ -172,12 +172,12 @@ add_custom_command(OUTPUT "${ddr_elf}"
 raw_binary(code471 "${ddr_elf}" 65536 raw)
 
 # 常驻 Loader CODE472。
-set(P "${ROOT}/boot/emmc_probe")
+set(P "${ROOT}/boot/loader")
 compile_object(loader_entry loader "${P}/entry.S" FLAGS -Demmc_probe_main=usb_main)
 set(loader_objects "${loader_entry}")
-foreach(src "${D}/physical/usb_rock_emmc472.c" "${P}/main.c"
+foreach(src "${ROOT}/drivers/usb/usb_rock_emmc472.c" "${P}/main.c"
     "${E}/rk3588_emmc.c" "${E}/rk3588_sdhci.c" "${E}/rk3588_mmc_card.c" "${MEMOPS}")
-    compile_object(obj loader "${src}" FLAGS ${FREESTANDING} ${ABS_FLAGS} "-I${E}")
+    compile_object(obj loader "${src}" FLAGS ${FREESTANDING} ${ABS_FLAGS} "-I${E}" "-I${P}" "-I${ROOT}/include")
     list(APPEND loader_objects "${obj}")
 endforeach()
 list(SORT loader_objects)

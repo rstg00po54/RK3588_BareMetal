@@ -3,7 +3,15 @@ on:
   push:
     paths:
       - 'boot/ddr1848/**'
-      - 'boot/emmc_probe/**'
+      - 'boot/loader/**'
+      - 'drivers/usb/**'
+      - 'archive/usb/**'
+      - 'apps/ddr/**'
+      - 'include/**'
+      - 'CMakeLists.txt'
+      - 'cmake/**'
+      - 'tools/direct-boot.py'
+      - 'tools/gen-ddr-fixed-params.py'
       - 'drivers/storage/emmc/**'
       - 'tools/test-emmc-model.sh'
       - 'tools/build-ddr1848-*.sh'
@@ -17,7 +25,15 @@ on:
   pull_request:
     paths:
       - 'boot/ddr1848/**'
-      - 'boot/emmc_probe/**'
+      - 'boot/loader/**'
+      - 'drivers/usb/**'
+      - 'archive/usb/**'
+      - 'apps/ddr/**'
+      - 'include/**'
+      - 'CMakeLists.txt'
+      - 'cmake/**'
+      - 'tools/direct-boot.py'
+      - 'tools/gen-ddr-fixed-params.py'
       - 'drivers/storage/emmc/**'
       - 'tools/test-emmc-model.sh'
       - 'tools/build-ddr1848-*.sh'
@@ -38,6 +54,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: 安装 GNU AArch64 工具链
         run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
+      - name: 正式 CMake 构建及无返回版本
+        run: |
+          cmake -S . -B build
+          cmake --build build -j2
+          cmake -S . -B build/direct -DDDR_NO_RETURN=ON
+          cmake --build build/direct -j2
+          wc -c build/bin/code471.bin build/direct/bin/code471.bin
       - name: 自研 DDR 常规构建
         run: make ddr1848
       - name: 自研 DDR 与原厂 USBPlug 集成构建

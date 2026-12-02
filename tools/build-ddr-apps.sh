@@ -3,7 +3,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 O=out/ddr-apps
-A=boot/ddr_app
+A=apps/ddr
 M=drivers/display/mipi
 CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
 CC=${AARCH64_CC:-${CROSS_COMPILE}gcc}

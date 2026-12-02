@@ -25,7 +25,7 @@ ASSERT(. <= 16384, "CODE472 too large")
 EOF
 "$CC" -Os -std=c11 -ffreestanding -fpie -fno-builtin -fno-stack-protector \
     -fno-unwind-tables -fno-asynchronous-unwind-tables -mgeneral-regs-only \
-    -Wall -Wextra -Werror -c boot/ddr1848/physical/usb_bulk472.c -o "$O/usb_bulk472.o"
+    -Wall -Wextra -Werror -c archive/usb/usb_bulk472.c -o "$O/usb_bulk472.o"
 "$CC" -nostdlib -static -no-pie -Wl,--build-id=none,--no-undefined,-T,"$O/usb_bulk472.ld" \
     "$O/usb_bulk472.o" -o "$O/usb_bulk472.elf"
 "$OBJCOPY" -O binary "$O/usb_bulk472.elf" "$O/usb_bulk472.bin"
