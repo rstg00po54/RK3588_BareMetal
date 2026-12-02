@@ -136,8 +136,8 @@ int rk3588_sdhci_command(const struct rk3588_sdhci_io *io, struct rk3588_mmc_cmd
 
 /* 原厂 d0b4..d10c 构造 CMD8/512 字节请求，ec10..ec88 为 PIO 数据路径。
  * 使用标准 SDHCI 单块 PIO，不依赖 DMA、DDR 对齐或原厂私有对象。 */
-int rk3588_sdhci_ext_csd(const struct rk3588_sdhci_io *io, uint8_t data[512],
-                        uint32_t *status, unsigned polls) {
+static int read_single(const struct rk3588_sdhci_io *io, uint8_t data[512],
+                       uint32_t *status, unsigned polls, unsigned index, uint32_t arg) {
     if (!valid(io) || !data || !status || !polls)
         return -1;
     *status = 0;
@@ -155,8 +155,8 @@ int rk3588_sdhci_ext_csd(const struct rk3588_sdhci_io *io, uint8_t data[512],
     io->write16(io->ctx, BLOCK_SIZE, 512);
     io->write16(io->ctx, BLOCK_COUNT, 1);
     io->write16(io->ctx, TRANSFER_MODE, 0x10u); /* 单块、读、PIO */
-    io->write32(io->ctx, ARGUMENT, 0);
-    io->write16(io->ctx, COMMAND, 0x083au); /* CMD8、R1、DATA_PRESENT */
+    io->write32(io->ctx, ARGUMENT, arg);
+    io->write16(io->ctx, COMMAND, (uint16_t)((index << 8) | 0x3au)); /* R1 + DATA_PRESENT */
 
     unsigned words = 0;
     int cmd_done = 0, data_done = 0;
@@ -192,4 +192,14 @@ int rk3588_sdhci_ext_csd(const struct rk3588_sdhci_io *io, uint8_t data[512],
         io->delay_us(io->ctx, 1);
     }
     return -2;
+}
+
+int rk3588_sdhci_ext_csd(const struct rk3588_sdhci_io *io, uint8_t data[512],
+                        uint32_t *status, unsigned polls) {
+    return read_single(io, data, status, polls, 8, 0);
+}
+
+int rk3588_sdhci_read_lba(const struct rk3588_sdhci_io *io, uint32_t lba,
+                         uint8_t data[512], uint32_t *status, unsigned polls) {
+    return read_single(io, data, status, polls, 17, lba);
 }
