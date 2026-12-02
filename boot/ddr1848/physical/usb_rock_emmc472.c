@@ -98,7 +98,7 @@ static void msg(const char *s) {
         if (log_line_start) {
             const char *prefix = (s[0] == 'h' && s[1] == 'o' &&
                                   s[2] == 't' && s[3] == ' ') ?
-                                  "[hotload] " : "[loader v10.1] ";
+                                  "[hotload] " : "[loader v11] ";
             while (*prefix) put(*prefix++);
             log_line_start = 0;
         }
@@ -284,7 +284,9 @@ static int rock_data(unsigned len) {
     S.in_len = len;
     return bulk_xfer(3, len);
 }
-/* 私有 CBW 命令 d0..d4，非原厂 rkdeveloptool 扩展。
+#include "ddr_shell.h"
+
+/* 私有 CBW 命令 d0..d6，非原厂 rkdeveloptool 扩展。
  * d0: size/crc32 (CDB+1/+5 LE); d1: offset LE + 512B OUT;
  * d2: verify; d3: run after CSW; d4: 20B status IN.
  * 状态 0 idle, 1 receiving, 2 verified, 3 invalid. */
@@ -309,7 +311,15 @@ static int hot_command(const volatile unsigned char *p, unsigned op) {
         return bulk_xfer(2, HOT_CHUNK);
     }
     if (S.residue) return 0;
-    if (op == 0xd0) {
+    if (op == 0xd5) {
+        if (app_install(get_le(p + 16))) S.csw_status = 0;
+    } else if (op == 0xd6) {
+        unsigned id = get_le(p + 16);
+        if (app_can_run(id)) {
+            app_pending = id + 1;
+            S.csw_status = 0;
+        }
+    } else if (op == 0xd0) {
         unsigned size = get_le(p + 16);
         hot_state = 3;
         hot_done = hot_size = 0;
@@ -333,7 +343,8 @@ static int hot_command(const volatile unsigned char *p, unsigned op) {
         }
     } else if (op == 0xd3) {
         if (hot_state == 2 && hot_done == hot_size && hot_size &&
-            hot_checksum() == hot_crc) {
+            hot_checksum() == hot_crc &&
+            *(const volatile uint32_t *)HOT_BASE == 0xd5034fdfu) {
             S.csw_status = 0;
             hot_jump = 1;
         }
@@ -359,7 +370,7 @@ static int rock_cbw(unsigned actual) {
         val("rockusb tag ", S.tag);
         val("rockusb length ", S.residue);
     }
-    if (op >= 0xd0 && op <= 0xd4) return hot_command(p, op);
+    if (op >= 0xd0 && op <= 0xd6) return hot_command(p, op);
     if (op == 0 && S.residue == 0 && p[14] == 6 && p[12] == 0x80) {
         S.csw_status = 0;
         return rock_csw();
@@ -466,6 +477,7 @@ static int bulk_event(unsigned ep, unsigned type, unsigned st, uint32_t e) {
                 hot_jump = 2; /* host has received CSW; no new OUT DMA */
                 return 0;
             }
+            if (app_pending) { S.bulk_phase = 5; return 1; }
             S.bulk_phase = 1;
             return bulk_xfer(2, BULK_LEN);
         }
@@ -488,7 +500,7 @@ static int reject4(void) {
     return cmd4(0, 4, 0, 0, 0) && arm4();
 }
 
-static const unsigned char dev4[] = {18, 1, 1, 2, 0, 0, 0, 64, 0x07, 0x22, 0x0b, 0x35, 1, 10, 0, 0, 0, 1};
+static const unsigned char dev4[] = {18, 1, 1, 2, 0, 0, 0, 64, 0x07, 0x22, 0x0b, 0x35, 0, 0x11, 0, 0, 0, 1};
 static const unsigned char cfg4[] = {
     9, 2, 32, 0, 1, 1, 0, 0x80, 50,
     9, 4, 0, 0, 2, 0xff, 6, 5, 0,
@@ -527,7 +539,7 @@ static int handle4(void) {
              idx = setup4[4] | (setup4[5] << 8), len = setup4[6] | (setup4[7] << 8);
     ++setups4;
     if (bm == 0xc0 && req == 0x51 && !v && !idx && len && config4) {
-        static const unsigned char pong[] = {'D','D','R','U','S','B','V','A'};
+        static const unsigned char pong[] = {'D','D','R','U','S','B','V','B'};
         return reply4(pong, sizeof(pong), len, 0);
     }
     if (setups4 <= 16)
@@ -661,7 +673,7 @@ void usb_main(void) {
     uint64_t hz, pc;
     __asm__ volatile("mrs %0,cntfrq_el0" : "=r"(hz));
     __asm__ volatile("adr %0,_start" : "=r"(pc));
-    msg("\n========== code472 start: loader v10.1 ==========\n");
+    msg("\n========== code472 start: resident loader v11 ==========\n");
     val("code472 base ", pc);
     val("cntfrq before ", hz);
     val("gsnpsid ", rd(0xc120));
@@ -764,6 +776,10 @@ void usb_main(void) {
     if (!read_guards() || !hot_guards()) goto fail;
     msg("read buffer guard pass\n");
     msg("hot slot 0x05000000; 64 kib\n");
+    for (unsigned id = 0; id < DDR_APP_COUNT; ++id)
+        app_guard_init(app_base(id), DDR_APP_MAX);
+    app_guard_init(APP_STACK_LO, APP_STACK_TOP - APP_STACK_LO);
+    barrier();
     if (!cmd4(0, 9, 0, 0, 0)) goto fail;
     for (unsigned ep = 0; ep < 2; ++ep) {
         if (!cmd4(ep, 1, 64 << 3, (ep << 25) | (1 << 8) | (1 << 10), 0) ||
@@ -776,7 +792,18 @@ void usb_main(void) {
     msg("ddr ep0 trb armed\n");
     wr(DCTL, rd(DCTL) | RUN);
     msg("usb run; rockusb vid:pid 2207:350b\n");
-    while (poll_ep()) {}
+    while (poll_ep()) {
+        if (app_pending && S.bulk_phase == 5) {
+            unsigned id = app_pending - 1;
+            app_pending = 0;
+            app_run(id);
+            if (!hot_cpu_ok()) goto fail;
+            S.bulk_phase = 1;
+            if (!bulk_xfer(2, BULK_LEN)) goto fail;
+            shell_prompt();
+        }
+        shell_poll();
+    }
     if (hot_jump == 2 && hot_state == 2 && hot_cpu_ok() && hot_guards() &&
         hot_checksum() == hot_crc) {
         /* ACK/CSW 已完成；确认 USB 停止后清除旧 DMA 配置，再跳转。
