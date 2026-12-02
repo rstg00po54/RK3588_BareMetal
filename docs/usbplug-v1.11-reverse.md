@@ -53,7 +53,7 @@
 | 0xe89c | SDHCI 命令与 DMA，0xea90 引用 sdhci_setup_adma，0xedc4 引用 sdhci_complete_adma |
 | 0xefd4 | SDHCI 时钟，0xf020 引用 sdhci_set_clock |
 | 0xf3b0 附近 | SDHCI 时序及相邻初始化函数；边界待细分 |
-| 0xe3d4 | SDHCI tuning，0xe4bc 引用 sdhci_send_tuning |
+| 0xe3d4 | SDHCI 响应提取；0xe454 才是 tuning 入口，0xe4bc 引用 sdhci_send_tuning |
 | 0xd34c | MMC 卡初始化，含电压选择、容量、总线宽度日志 |
 | 0xdd70 | MMC switch，0xddd4 引用 mmc_switch index |
 | 0xd284 | 卡就绪等待，0xd320 引用 Timeout waiting card ready |

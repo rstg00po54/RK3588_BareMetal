@@ -26,7 +26,7 @@ int rk3588_emmc_clock_plan(uint32_t hz, struct rk3588_emmc_clock *out) {
         out->divider = 12;
     } else {
         out->source = 2;
-        out->divider = hz < 24000000u ? 64u : 0u;
+        out->divider = hz < 24000000u ? 64u : 1u;
     }
     /* 835c..8374：保持原厂 ADD、ORR 的计算顺序，不改写成猜测的位域。 */
     out->cru_value = (0x00ffff00u + (out->divider << 8)) |

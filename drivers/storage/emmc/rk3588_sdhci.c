@@ -1,0 +1,131 @@
+#include "rk3588_sdhci.h"
+
+#define ARGUMENT 0x08u
+#define COMMAND 0x0eu
+#define RESPONSE 0x10u
+#define PRESENT 0x24u
+#define TIMEOUT_CONTROL 0x2eu
+#define RESET 0x2fu
+#define IRQ_STATUS 0x30u
+#define CAPS 0x40u
+#define CAPS1 0x44u
+#define HOST_VERSION 0xfeu
+
+static int valid(const struct rk3588_sdhci_io *io) {
+    return io && io->read8 && io->read16 && io->read32 &&
+           io->write8 && io->write16 && io->write32 && io->delay_us;
+}
+
+/* 原厂 0xe820：写入复位掩码后等待硬件清零。 */
+int rk3588_sdhci_reset(const struct rk3588_sdhci_io *io, uint8_t mask, unsigned polls) {
+    if (!valid(io) || !mask || (mask & ~7u) || !polls)
+        return -1;
+    io->write8(io->ctx, RESET, mask);
+    for (unsigned i = 0; i < polls; ++i) {
+        if (!(io->read8(io->ctx, RESET) & mask))
+            return 0;
+        io->delay_us(io->ctx, 1);
+    }
+    return -2;
+}
+
+int rk3588_sdhci_caps(const struct rk3588_sdhci_io *io, struct rk3588_sdhci_caps *out) {
+    if (!valid(io) || !out)
+        return -1;
+    out->version = io->read16(io->ctx, HOST_VERSION);
+    out->caps = io->read32(io->ctx, CAPS);
+    out->caps1 = io->read32(io->ctx, CAPS1);
+    return 0;
+}
+
+/* 初期仅开放 eMMC 无数据识别命令；不包含 CMD6、块读写或擦除。 */
+static int allowed(const struct rk3588_mmc_cmd *cmd) {
+    switch (cmd->index) {
+    case 0: return cmd->response_type == RK_MMC_NONE && cmd->argument == 0;
+    case 1: return cmd->response_type == RK_MMC_R3;
+    case 2: return cmd->response_type == RK_MMC_R2 && cmd->argument == 0;
+    case 3: return cmd->response_type == RK_MMC_R1;
+    case 7: return cmd->response_type == RK_MMC_R1B;
+    case 9: return cmd->response_type == RK_MMC_R2;
+    case 13: return cmd->response_type == RK_MMC_R1;
+    default: return 0;
+    }
+}
+
+/* 0xe3d4：136 位响应按字节补齐；SDHCI 不返回最末 CRC 字节。 */
+static void response(const struct rk3588_sdhci_io *io, struct rk3588_mmc_cmd *cmd) {
+    if (cmd->response_type == RK_MMC_NONE)
+        return;
+    if (cmd->response_type != RK_MMC_R2) {
+        cmd->response[0] = io->read32(io->ctx, RESPONSE);
+        return;
+    }
+    for (unsigned i = 0; i < 4; ++i) {
+        uint32_t off = RESPONSE + (3u - i) * 4u;
+        cmd->response[i] = io->read32(io->ctx, off) << 8;
+        if (i != 3)
+            cmd->response[i] |= io->read8(io->ctx, off - 1);
+    }
+}
+
+int rk3588_sdhci_command(const struct rk3588_sdhci_io *io, struct rk3588_mmc_cmd *cmd,
+                         unsigned polls) {
+    static const uint16_t flags[] = {0, 0x1a, 0x1b, 0x09, 0x02};
+    if (!valid(io) || !cmd || !polls || !allowed(cmd))
+        return -1;
+
+    for (unsigned i = 0; i < 4; ++i)
+        cmd->response[i] = 0;
+    cmd->irq_status = 0;
+    unsigned i;
+    /* 原厂 e89c..e924 等待 inhibit；本实现对 R1b 也检查 DAT inhibit。 */
+    uint32_t inhibit = cmd->response_type == RK_MMC_R1B ? 3u : 1u;
+    for (i = 0; i < polls; ++i) {
+        if (!(io->read32(io->ctx, PRESENT) & inhibit))
+            break;
+        io->delay_us(io->ctx, 1);
+    }
+    if (i == polls)
+        return -2;
+
+    io->write32(io->ctx, IRQ_STATUS, 0xffffffffu);
+    if (cmd->response_type == RK_MMC_R1B)
+        io->write8(io->ctx, TIMEOUT_CONTROL, 0x0e);
+    io->write32(io->ctx, ARGUMENT, cmd->argument);
+    io->write16(io->ctx, COMMAND,
+                (uint16_t)((cmd->index << 8) | flags[cmd->response_type]));
+
+    for (i = 0; i < polls; ++i) {
+        cmd->irq_status |= io->read32(io->ctx, IRQ_STATUS);
+        if (cmd->irq_status & 0xffff8000u) {
+            io->write32(io->ctx, IRQ_STATUS, cmd->irq_status);
+            return -3;
+        }
+        if (cmd->irq_status & 1u)
+            break;
+        io->delay_us(io->ctx, 1);
+    }
+    if (i == polls)
+        return -2;
+    response(io, cmd);
+    io->write32(io->ctx, IRQ_STATUS, 1);
+    /* R1b 的忙等待是标准 SDHCI 简化实现，非原厂完整 DMA 路径。 */
+    if (cmd->response_type == RK_MMC_R1B) {
+        for (i = 0; i < polls; ++i) {
+            cmd->irq_status |= io->read32(io->ctx, IRQ_STATUS);
+            if (cmd->irq_status & 0xffff8000u) {
+                io->write32(io->ctx, IRQ_STATUS, cmd->irq_status);
+                return -3;
+            }
+            if ((cmd->irq_status & 2u) ||
+                !(io->read32(io->ctx, PRESENT) & 2u)) {
+                if (cmd->irq_status & 2u)
+                    io->write32(io->ctx, IRQ_STATUS, 2);
+                return 0;
+            }
+            io->delay_us(io->ctx, 1);
+        }
+        return -2;
+    }
+    return 0;
+}

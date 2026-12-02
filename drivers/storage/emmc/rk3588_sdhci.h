@@ -1,0 +1,39 @@
+#ifndef RK3588_SDHCI_H
+#define RK3588_SDHCI_H
+#include <stdint.h>
+
+/* 回调偏移相对于 0xfe2e0000；访问宽度必须与 SDHCI 寄存器一致。 */
+struct rk3588_sdhci_io {
+    void *ctx;
+    uint8_t (*read8)(void *, uint32_t);
+    uint16_t (*read16)(void *, uint32_t);
+    uint32_t (*read32)(void *, uint32_t);
+    void (*write8)(void *, uint32_t, uint8_t);
+    void (*write16)(void *, uint32_t, uint16_t);
+    void (*write32)(void *, uint32_t, uint32_t);
+    void (*delay_us)(void *, uint32_t);
+};
+
+enum rk3588_mmc_response {
+    RK_MMC_NONE = 0, RK_MMC_R1, RK_MMC_R1B, RK_MMC_R2, RK_MMC_R3
+};
+
+struct rk3588_mmc_cmd {
+    unsigned index;
+    uint32_t argument;
+    enum rk3588_mmc_response response_type;
+    uint32_t response[4]; /* R2 按最高有效字至最低有效字排列。 */
+    uint32_t irq_status;
+};
+
+struct rk3588_sdhci_caps {
+    uint16_t version;
+    uint32_t caps, caps1;
+};
+
+/* -1 参数错误，-2 超时，-3 控制器报告错误；失败后不自动重试。 */
+int rk3588_sdhci_reset(const struct rk3588_sdhci_io *, uint8_t mask, unsigned polls);
+int rk3588_sdhci_caps(const struct rk3588_sdhci_io *, struct rk3588_sdhci_caps *);
+int rk3588_sdhci_command(const struct rk3588_sdhci_io *, struct rk3588_mmc_cmd *,
+                         unsigned polls);
+#endif
