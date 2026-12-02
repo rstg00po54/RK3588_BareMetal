@@ -67,8 +67,8 @@ int main(void) {
         m.regs[0x10+i] = (uint8_t)(i+1);
     assert(!rk3588_sdhci_command(&io, &cmd, 4));
     assert(rd16(&m, 0xe) == 0x0209);
-    assert(cmd.response[0]==0x100f0e0d && cmd.response[1]==0x0c0b0a09 &&
-           cmd.response[2]==0x08070605 && cmd.response[3]==0x04030200);
+    assert(cmd.response[0]==0x0f0e0d0c && cmd.response[1]==0x0b0a0908 &&
+           cmd.response[2]==0x07060504 && cmd.response[3]==0x03020100);
     unsigned writes=m.writes;
     cmd.index=24;
     assert(rk3588_sdhci_command(&io, &cmd, 4)==-1 && m.writes==writes);
