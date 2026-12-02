@@ -109,20 +109,44 @@ static int reset_device(void) {
 void usb_main(void) {
     volatile uint32_t *ring = (volatile uint32_t *)RING;
     uint64_t hz, pc;
-    __asm__ volatile("mrs %0,cntfrq_el0; adr %1,_start" : "=r"(hz), "=r"(pc));
-    msg("\nSELF USBPLUG DDR DMA V1\n");
+    __asm__ volatile("mrs %0,cntfrq_el0" : "=r"(hz));
+    __asm__ volatile("adr %0,_start" : "=r"(pc));
+    msg("\nSELF USBPLUG DDR DMA V2\n");
     val("CODE472 BASE ", pc);
-    val("CNTFRQ ", hz);
-    if (hz != 24000000u || rd(0xc120) != 0x5533300au) {
-        msg("ENTRY GUARD FAIL\n");
+    val("CNTFRQ BEFORE ", hz);
+    val("GSNPSID ", rd(0xc120));
+    if (rd(0xc120) != 0x5533300au) {
+        msg("USB ID GUARD FAIL\n");
+        return;
+    }
+    /* BootROM 交接后可能清除 CNTFRQ_EL0；先恢复频率，不重置运行中的计数器。 */
+    hz = 24000000u;
+    __asm__ volatile("msr cntfrq_el0,%0; isb" :: "r"(hz) : "memory");
+    __asm__ volatile("mrs %0,cntfrq_el0" : "=r"(hz));
+    val("CNTFRQ AFTER ", hz);
+    if (hz != 24000000u) {
+        msg("CNTFRQ WRITE FAIL\n");
         return;
     }
     uint64_t t = ticks();
     for (unsigned i = 0; i < 10000u && ticks() == t; ++i) {}
     if (ticks() == t) {
-        msg("TIMER FAIL\n");
-        return;
+        /* 复用已通过的 DDR CODE471 系统计数器启动序列。 */
+        msg("COUNTER STOPPED; INIT\n");
+        static const unsigned off[] = {4, 0x14, 0x18, 8, 4};
+        static const uint32_t v[] = {0, ~0u, ~0u, 0, 1};
+        for (unsigned i = 0; i < 5; ++i) {
+            *(volatile uint32_t *)(0xfd8c8000UL + off[i]) = v[i];
+            barrier();
+        }
+        t = ticks();
+        for (unsigned i = 0; i < 10000u && ticks() == t; ++i) {}
+        if (ticks() == t) {
+            msg("TIMER FAIL\n");
+            return;
+        }
     }
+    msg("CODE472 TIMER PASS\n");
     snapshot();
     if (halt_device()) {
         msg("OLD HALT PASS\n");
