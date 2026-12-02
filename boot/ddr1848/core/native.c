@@ -233,17 +233,69 @@ static int pack_channel_timing(dfs_native *s, uint64_t h, unsigned ch, uint64_t 
         W(dst + off[i] - 0x2c, R(g + off[i]));
     return 0;
 }
+#ifdef DDR_COMPACT
+/* 直接调用共享配置函数，不再递归进入通用 helper 调度器。 */
+static __attribute__((noinline)) int compact_ctl_config(dfs_native *s, const uint64_t a[6]) {
+    uint32_t p[37], t[171];
+    uint8_t row[21];
+    if (a[1] > 3 || a[3] > 3)
+        return -1;
+    uint64_t pp = Q(a[2] + 0x228), tt = Q(a[2] + 0x230), ctl = Q(a[0] + 32 * a[1]);
+    load(s, pp, p, 37);
+    load(s, tt, t, 171);
+    readrow(s, p[0x2c / 4], row);
+    struct ctl_write tr[32];
+    int n = ctl_pack_lp4(p, t, R(a[0] + 0xf0), R(a[0] + 0xf4), (uint32_t)a[3], row, 0, tr);
+    if (n < 0)
+        return -2;
+    for (int i = 0; i < n; i++) {
+        uint32_t v = tr[i].value, o = tr[i].offset;
+        if ((o & 0xfffff) == 0x5a4)
+            v |= R(ctl + o) & 0xffffe0e0u;
+        W(ctl + o, v);
+    }
+    W(tt + 0x134, t[0x134 / 4]);
+    return 0;
+}
+static __attribute__((noinline)) int compact_phy_reset(dfs_native *s, const uint64_t a[6]) {
+    if (a[1] > 3 || a[3] > 2 || R(a[2] + 0x1b4) < 7 || R(a[2] + 0x1b4) > 8)
+        return -1;
+    W(Q(a[0] + 32 * a[1] + 8) + (a[3] == 1 ? 0xbf0 : a[3] == 2 ? 0xbf4 : 0xa94), 9);
+    return 0;
+}
+static __attribute__((noinline)) int compact_phy_config(dfs_native *s, const uint64_t a[6]) {
+    uint32_t p[37], t[171];
+    uint8_t row[21];
+    if (a[1] > 3 || a[3] > 2 || a[4] > 3)
+        return -1;
+    load(s, Q(a[2] + 0x228), p, 37);
+    load(s, Q(a[2] + 0x230), t, 171);
+    readrow(s, p[0x2c / 4], row);
+    struct native_channel_io c = {s, Q(a[0] + 32 * a[1]), Q(a[0] + 32 * a[1] + 8)};
+    struct phy_io io = {&c, pr, pw, cr};
+    uint64_t g = a[2] + 108 * a[1];
+    return phy_lp4(&io, p, t, row, R(g), R(g + 0x18), R(g + 0x1c), (unsigned)a[3],
+                   (unsigned)a[4], (unsigned)a[5]);
+}
+#endif
 static int impl(dfs_native *, uint32_t, const uint64_t[6], uint64_t *);
 static int cold_controller(dfs_native *s, const uint64_t a[6]) {
     if (a[1] > 3 || a[3] > 1 || !a[0] || !a[2])
         return -1;
     uint64_t h = a[0], r = a[2], b = Q(h + 32 * a[1]), p = Q(r + 0x228), t = Q(r + 0x230),
-             c = b + 0x10000, g = r + 108 * a[1], out;
+             c = b + 0x10000, g = r + 108 * a[1];
+#ifndef DDR_COMPACT
+    uint64_t out;
+#endif
     uint32_t f = R(r + 0x1b0), type = R(p + 0x28), d = f / 24u;
     if (!b || !p || !t || !d || (type != 7 && type != 8))
         return -1;
     const uint64_t args[6] = {h, a[1], r, 0, 0, 0};
+#ifdef DDR_COMPACT
+    int rc = compact_ctl_config(s, args);
+#else
     int rc = impl(s, 0x53e4, args, &out);
+#endif
     if (rc)
         return rc;
 #define COLD_M(o, mask, bits) W(c + (o), (R(c + (o)) & (uint32_t)(mask)) | (uint32_t)(bits))
@@ -283,7 +335,9 @@ static int cold_controller(dfs_native *s, const uint64_t a[6]) {
 }
 static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out) {
     uint32_t r[214], p[37], t[171];
+#ifndef DDR_COMPACT
     uint8_t row[21];
+#endif
     *out = 0;
     switch (fn) {
         case 0xbad8: {
@@ -334,7 +388,11 @@ static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out) 
             if (type != 7 && type != 8)
                 return -1;
             const uint64_t args[6] = {a[0], a[1], a[2], 0, 0, a[4]};
+#ifdef DDR_COMPACT
+            int rc = a[3] ? compact_phy_reset(s, args) : compact_phy_config(s, args);
+#else
             int rc = impl(s, a[3] ? 0x6180 : 0x6214, args, out);
+#endif
             if (rc)
                 return rc;
             if (a[3])
@@ -432,6 +490,10 @@ static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out) 
             return pll_program(&io, Q(a[0] + 32 * a[1] + 0x10), Q(a[0] + 0x88), s->ref_hz,
                                (uint32_t)a[3], (uint32_t)a[2], h, 1);
         }
+#ifdef DDR_COMPACT
+        case 0x53e4:
+            return compact_ctl_config(s, a);
+#else
         case 0x53e4: {
             if (a[1] > 3 || a[3] > 3)
                 return -1;
@@ -452,6 +514,7 @@ static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out) 
             W(tt + 0x134, t[0x134 / 4]);
             return 0;
         }
+#endif
         case 0x2730:
             W(a[0] + 0x10c80, 1);
             return wait(s, a[0] + 0x10c84, 1, 1);
@@ -512,6 +575,12 @@ static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out) 
             return wait(s, c + 0xc84, 1, 1);
         }
 
+#ifdef DDR_COMPACT
+        case 0x6180:
+            return compact_phy_reset(s, a);
+        case 0x6214:
+            return compact_phy_config(s, a);
+#else
         case 0x6180:
             if (a[1] > 3 || a[3] > 2 || R(a[2] + 0x1b4) < 7 || R(a[2] + 0x1b4) > 8)
                 return -1;
@@ -529,6 +598,7 @@ static int impl(dfs_native *s, uint32_t fn, const uint64_t a[6], uint64_t *out) 
             return phy_lp4(&io, p, t, row, R(g), R(g + 0x18), R(g + 0x1c), (unsigned)a[3],
                            (unsigned)a[4], (unsigned)a[5]);
         }
+#endif
         case 0x32a0: {
             if (a[1] > 3 || a[3] > 3 || a[4] > 2)
                 return -1;
