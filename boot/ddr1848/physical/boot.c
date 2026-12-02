@@ -11,8 +11,12 @@ extern int probe32(uint64_t, uint32_t *), probe_store32(uint64_t, uint32_t);
 static unsigned char workspace[SRAM_WORK_SIZE] __attribute__((aligned(16)));
 static struct vendor1848_main_result result;
 static uint64_t last_a;
-static uint32_t last_v, reads, writes;
-static unsigned stage, channel, sub, approved, pending, reporting;
+static uint32_t last_v;
+#ifndef DDR_COMPACT
+static uint32_t reads, writes;
+static unsigned stage, channel, sub;
+#endif
+static unsigned approved, pending, reporting;
 static uint32_t dsu_saved[4];
 static dfs_native native;
 #ifdef DDR_ENTRY_ABI
@@ -66,8 +70,10 @@ static _Noreturn void stop(const char *why, int rc) {
     msg("\n");
     val("rc ", (uint32_t)rc);
     val("stage ", result.stage);
+#ifndef DDR_COMPACT
     val("last ch ", channel);
     val("last sub ", sub);
+#endif
     val("prefix ", result.prefix.stage);
     val("first ", result.prefix.cold.first.stage);
     val("second ", result.prefix.cold.second.stage);
@@ -78,8 +84,10 @@ static _Noreturn void stop(const char *why, int rc) {
     val("helper ", native.last_failed);
     val("address ", last_a);
     val("value ", last_v);
+#ifndef DDR_COMPACT
     val("reads ", reads);
     val("writes ", writes);
+#endif
     if (restore())
         msg("DSU RESTORE FAIL\n");
     msg("POWER CYCLE REQUIRED\n");
@@ -109,6 +117,7 @@ static void raw_write(uint64_t a, uint32_t v) {
     if (!probe_store32(a, v))
         stop("WRITE ABORT", -1);
 }
+#ifndef DDR_COMPACT
 static void progress(void) {
     unsigned s = result.stage, c = result.ch, p = 0;
     if (s == V1848_MAIN_PREFIX)
@@ -128,6 +137,7 @@ static void progress(void) {
 #endif
     }
 }
+#endif
 static int in_ws(uint64_t a) {
     return !(a & 3) && a >= WS && a - WS <= sizeof workspace - 4;
 }
@@ -135,11 +145,15 @@ static uint32_t rd(void *x, uint64_t a) {
     (void)x;
     if (in_ws(a))
         return *(volatile uint32_t *)(uintptr_t)a;
+#ifndef DDR_COMPACT
     progress();
+#endif
     last_a = a;
     if (!vendor1848_mmio_allowed(a, 0))
         stop("DENIED READ", -1);
+#ifndef DDR_COMPACT
     reads++;
+#endif
     return raw_read(a);
 }
 static void wr(void *x, uint64_t a, uint32_t v) {
@@ -148,12 +162,16 @@ static void wr(void *x, uint64_t a, uint32_t v) {
         *(volatile uint32_t *)(uintptr_t)a = v;
         return;
     }
+#ifndef DDR_COMPACT
     progress();
+#endif
     last_a = a;
     last_v = v;
     if (!vendor1848_mmio_allowed(a, 1))
         stop("DENIED WRITE", -1);
+#ifndef DDR_COMPACT
     writes++;
+#endif
     raw_write(a, v);
 }
 static uint64_t rq(void *x, uint64_t a) {
@@ -161,7 +179,14 @@ static uint64_t rq(void *x, uint64_t a) {
         last_a = a;
         stop("DENIED SRAM64", -1);
     }
+#ifdef DDR_COMPACT
+    (void)x;
+    /* 前面已验证完整 8 字节范围和 4 字节对齐。保留两次 32 位访问。 */
+    uint64_t lo = *(volatile uint32_t *)(uintptr_t)a;
+    uint64_t hi = *(volatile uint32_t *)(uintptr_t)(a + 4);
+#else
     uint64_t lo = rd(x, a), hi = rd(x, a + 4);
+#endif
     return lo | (hi << 32);
 }
 static uint64_t counter(void) {
