@@ -1,6 +1,10 @@
 #ifndef VENDOR1848_BRIDGE_H
 #define VENDOR1848_BRIDGE_H
+#if __has_include("internal.h")
+#include "internal.h"
+#else
 #include "dfs_native.h"
+#endif
 /* A250..A268; header points at vendor file offset 115d0. Length is
  * the actual accessible header byte count, not an untrusted header field. */
 int vendor1848_vref_gates(const dfs_prepare_io *, uint64_t header, unsigned header_bytes,

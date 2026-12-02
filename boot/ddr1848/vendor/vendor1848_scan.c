@@ -1,7 +1,11 @@
 #include "vendor1848_scan.h"
 #include "vendor1848_set.h"
 #include "vendor1848_voltage.h"
+#if __has_include("internal.h")
+#include "internal.h"
+#else
 #include "adjust_full.h"
+#endif
 struct measure_ctx {
     dfs_native *s;
     uint64_t ctl, phy;

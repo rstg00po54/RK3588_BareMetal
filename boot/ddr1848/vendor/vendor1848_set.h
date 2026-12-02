@@ -1,6 +1,10 @@
 #ifndef VENDOR1848_SET_H
 #define VENDOR1848_SET_H
+#if __has_include("internal.h")
+#include "internal.h"
+#else
 #include "dfs_native.h"
+#endif
 /* Original 93a4, fixed four-channel LP4/LP4X. rank 0/1 or 3 (both).
  * Reuse V36 native 2290/16c0; returns quantized voltage via actual.
  * On helper failure do not continue the scan; no rollback. */

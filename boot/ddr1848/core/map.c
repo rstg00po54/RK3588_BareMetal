@@ -1,4 +1,6 @@
-#include "map.h"
+#include "internal.h"
+
+/* map */
 static uint32_t sh(uint32_t x, uint32_t n) {
     return x << (n & 31);
 }
@@ -137,3 +139,5 @@ int channel_map(const map_io *io, const map_input *p) {
 #undef W
 #undef R
 }
+#undef W
+#undef R

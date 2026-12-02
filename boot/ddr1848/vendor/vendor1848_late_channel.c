@@ -1,5 +1,9 @@
 #include "vendor1848_late_channel.h"
+#if __has_include("internal.h")
+#include "internal.h"
+#else
 #include "dfs_post.h"
+#endif
 #define STEP(st, call)                                                                             \
     do {                                                                                           \
         out->stage = (st);                                                                         \

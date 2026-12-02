@@ -1,5 +1,9 @@
 #include "vendor1848_delay.h"
+#if __has_include("internal.h")
+#include "internal.h"
+#else
 #include "training_high_dispatch.h"
+#endif
 struct ctx {
     dfs_native *s;
     uint64_t ctl, phy;

@@ -1,7 +1,11 @@
 #include "vendor1848_50bc.h"
 #include "vendor1848_tempmap.h"
 #include "vendor1848_cb78.h"
+#if __has_include("internal.h")
+#include "internal.h"
+#else
 #include "map.h"
+#endif
 #define R(a) io->read(io->ctx, (a))
 #define Q(a) io->read64(io->ctx, (a))
 #define W(a, v) io->write(io->ctx, (a), (v))

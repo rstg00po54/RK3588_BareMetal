@@ -36,6 +36,10 @@ jobs:
         run: make ddr1848
       - name: 自研 DDR 与原厂 USBPlug 集成构建
         run: make ddr1848-usbplug
+      - name: 检查 CODE471 大小及哈希
+        run: |
+          wc -c out/ddr1848-physical/physical.bin out/ddr1848-return/physical.bin
+          sha256sum out/ddr1848-physical/physical.bin out/ddr1848-return/physical.bin
       - name: 原厂指令对照测试
         run: python3 boot/ddr1848/tests/test_vendor1848_tempmap.py
       - name: SRAM 探测与 DDR 交接构建

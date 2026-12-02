@@ -1,5 +1,9 @@
 #include "vendor1848_group.h"
+#if __has_include("internal.h")
+#include "internal.h"
+#else
 #include "training_high_dispatch.h"
+#endif
 static uint32_t rd(const struct cold_io *io, uint32_t o) {
     return io->read(io->ctx, COLD_PHY, o);
 }

@@ -18,12 +18,12 @@ OBJCOPY=${AARCH64_OBJCOPY:-${CROSS_COMPILE}objcopy}
 for tool in "$CC" "$OBJCOPY"; do
  command -v "$tool" >/dev/null || { echo "Missing GNU cross tool: $tool" >&2; exit 1; }
 done
-[ -f "$S/dfs_native.c" ] && [ -f "$S/probe.c" ] || {
- echo "Missing tracked V36 sources in $S; check the repository checkout." >&2
+[ -f "$S/native.c" ] && [ -f "$S/channel.c" ] || {
+ echo "Missing DDR1848 sources in $S; check the repository checkout." >&2
  exit 1
 }
 echo "Using DDR core source: $S"
-grep -q "#ifndef VENDOR1848_PREFIX" "$S/probe.c"
+grep -q "#ifndef VENDOR1848_PREFIX" "$S/channel.c"
 mkdir -p "$O"
 obj=$(mktemp -d "$O/objects.XXXXXX")
 trap 'rm -rf "$obj"' EXIT

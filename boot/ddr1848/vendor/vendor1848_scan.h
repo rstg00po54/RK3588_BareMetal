@@ -1,6 +1,10 @@
 #ifndef VENDOR1848_SCAN_H
 #define VENDOR1848_SCAN_H
+#if __has_include("internal.h")
+#include "internal.h"
+#else
 #include "dfs_native.h"
+#endif
 #include "vendor1848_vref.h"
 /* Narrow original DRAM VREF fragment adc0..afc8, LPDDR4X 1848,
  * single rank. Caller must already be in the original paused late state.

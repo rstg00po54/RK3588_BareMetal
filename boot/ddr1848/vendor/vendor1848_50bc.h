@@ -1,6 +1,10 @@
 #ifndef VENDOR1848_50BC_H
 #define VENDOR1848_50BC_H
+#if __has_include("internal.h")
+#include "internal.h"
+#else
 #include "dfs_native.h"
+#endif
 /* Original 50BC, narrow four identity channels, 1 GiB each, LP4X 1848.
  * Callback-only. The caller owns cold-state and MMIO access validation.
  * Failure after stage 0 requires cold restart. No final map publication. */

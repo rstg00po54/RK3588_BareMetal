@@ -1,16 +1,6 @@
-#include "dfs_native.h"
-#include "dfs_post.h"
-#include "params.h"
-#include "controller.h"
-#include "phy_lp4.h"
-#include "electrical.h"
-#include "pll.h"
-#include "map.h"
-#include "adjust_full.h"
-#include "dfs_training.h"
-#include "dfs_finish.h"
-#include "channel.h"
-#include "switch.h"
+#include "internal.h"
+
+/* dfs_native */
 #define R(a) s->base->read(s->base->ctx, (a))
 #define W(a, v) s->base->write(s->base->ctx, (a), (v))
 #define Q(a) s->base->read64(s->base->ctx, (a))
@@ -729,7 +719,7 @@ int dfs_native_high(dfs_native *s, const dfs_prepare_mem *m, uint32_t freq, uint
     return 0;
 }
 
-#include "main_second.h"
+
 typedef struct {
     dfs_native *s;
     main_helper9 external;
@@ -789,8 +779,8 @@ int main_second_cold_native(dfs_native *s, uint64_t h, uint64_t r, uint64_t p, u
     return main_second_lp4(&io, h, r, p, t, res);
 }
 
-#include "probe.h"
-#include "main_first.h"
+
+
 struct native_probe_ctx {
     dfs_native *s;
     uint64_t h;
@@ -938,3 +928,7 @@ int main_cold_lp4_native(dfs_native *s, uint64_t h, uint64_t r, uint64_t p, uint
         return rc;
     return main_second_cold_native(s, h, r, p, t, 0, 0, &res->second);
 }
+#undef R
+#undef W
+#undef Q
+#undef COLD_M
