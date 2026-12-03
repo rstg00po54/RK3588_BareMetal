@@ -169,14 +169,14 @@ static uint16_t crc16(const unsigned char *p, unsigned n) {
     }
     return c;
 }
-static int raw_image(const char *path,unsigned char *buf,unsigned *len,int code472) {
+static int raw_image_limit(const char *path,unsigned char *buf,unsigned *len,int code472,unsigned limit) {
     FILE *f=fopen(path,"rb");
     if (!f) { perror(path); return -1; }
-    size_t n=fread(buf,1,65536,f);
+    size_t n=fread(buf,1,limit,f);
     int invalid=ferror(f) || fgetc(f)!=EOF || ferror(f);
     fclose(f);
     if (invalid || n<4 || n%4 || (code472 && le32(buf)!=0xd5034fdfu)) {
-        fprintf(stderr,"镜像格式不符：%s（要求原始镜像、4字节对齐、最多64KiB）\n",path);
+        fprintf(stderr,"镜像格式不符：%s（要求原始镜像、4字节对齐、最多%u KiB）\n",path,limit/1024u);
         return -1;
     }
     *len=(unsigned)n;
@@ -186,6 +186,9 @@ static int raw_image(const char *path,unsigned char *buf,unsigned *len,int code4
         *len=padded;
     }
     return 0;
+}
+static int raw_image(const char *path,unsigned char *buf,unsigned *len,int code472) {
+    return raw_image_limit(path,buf,len,code472,65536u);
 }
 static int upload_verified(struct link *l,unsigned char *image,unsigned len) {
     unsigned char status[20], args[8];
@@ -493,9 +496,10 @@ static int control_exact(libusb_device_handle *dev,uint8_t type,uint8_t request,
     return 0;
 }
 static int direct_boot(libusb_context *ctx,const char *first,const char *second) {
-    unsigned char a[65538], b[65536], sig[8];
+    static unsigned char a[524288u+2u];
+    unsigned char b[65536], sig[8];
     unsigned alen,blen;
-    if (raw_image(first,a,&alen,0) || raw_image(second,b,&blen,1)) return -1;
+    if (raw_image_limit(first,a,&alen,0,524288u) || raw_image(second,b,&blen,1)) return -1;
     uint16_t crc=crc16(a,alen);
     a[alen]=(unsigned char)(crc>>8); a[alen+1]=(unsigned char)crc;
     libusb_device_handle *dev=NULL;

@@ -25,10 +25,10 @@ def find(vid, pid, timeout, predicate=lambda d: True):
         time.sleep(0.2)
 
 
-def raw_image(path):
+def raw_image(path, limit=65536):
     data = path.read_bytes()
-    if not data or len(data) > 65536 or len(data) % 4:
-        raise ValueError("需要 4 字节对齐且不超过 64 KiB 的原始镜像")
+    if not data or len(data) > limit or len(data) % 4:
+        raise ValueError(f"需要 4 字节对齐且不超过 {limit//1024} KiB 的原始镜像")
     return data
 
 
@@ -55,7 +55,7 @@ def main():
     parser.add_argument("code471", type=pathlib.Path)
     parser.add_argument("code472", type=pathlib.Path)
     args = parser.parse_args()
-    first, second = raw_image(args.code471), raw_image(args.code472)
+    first, second = raw_image(args.code471, 524288), raw_image(args.code472)
     if second[:4] != struct.pack("<I", 0xd5034fdf):
         raise ValueError("不是当前自研 CODE472 入口")
     second += bytes((-len(second)) % 512)

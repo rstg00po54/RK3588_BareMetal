@@ -43,6 +43,17 @@ option(DDR_TABLE_PARAMS "Generate fixed LPDDR4X 528/1848 MHz parameter tables" O
 option(DDR_BOARD_NATIVE "Use the new fixed-board LPDDR4X cold channel driver" OFF)
 option(DDR_NO_RETURN "Direct USB takeover after DDR training (validated board baseline)" ON)
 set(ddr_profile "")
+option(DDR_LARGE_SRAM "Experimental 512KiB code + 256KiB SRAM state layout" OFF)
+set(ddr_link "${ROOT}/boot/startup/physical.ld")
+set(ddr_limit 65536)
+if(DDR_LARGE_SRAM)
+    if(NOT DDR_NO_RETURN)
+        message(FATAL_ERROR "Large SRAM experiment requires DDR_NO_RETURN=ON")
+    endif()
+    set(ddr_link "${ROOT}/boot/startup/physical-large.ld")
+    set(ddr_limit 524288)
+    list(APPEND ddr_profile -DDDR_LARGE_SRAM)
+endif()
 if(DDR_NO_RETURN)
     if(DDR_BOARD_NATIVE)
         message(FATAL_ERROR "DDR_NO_RETURN uses the validated V4 base, disable DDR_BOARD_NATIVE")
@@ -173,10 +184,10 @@ set(ddr_elf "${OBJ}/code471.elf")
 add_custom_command(OUTPUT "${ddr_elf}"
     COMMAND "${AARCH64_CC}" -Os -flto -nostdlib -static -no-pie -mgeneral-regs-only ${ddr_extra}
         -Wl,--gc-sections,--build-id=none,--no-undefined
-        "-Wl,-T,${ROOT}/boot/startup/physical.ld,-Map,${OBJ}/code471.map"
+        "-Wl,-T,${ddr_link},-Map,${OBJ}/code471.map"
         ${ddr_objects} -o "${ddr_elf}"
-    DEPENDS ${ddr_objects} "${ROOT}/boot/startup/physical.ld" VERBATIM)
-raw_binary(code471 "${ddr_elf}" 65536 raw)
+    DEPENDS ${ddr_objects} "${ddr_link}" VERBATIM)
+raw_binary(code471 "${ddr_elf}" ${ddr_limit} raw)
 
 # 常驻 Loader CODE472。
 option(LOADER_VERBOSE_LOG "Verbose register and USB protocol logs at boot" OFF)
