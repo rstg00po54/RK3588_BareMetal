@@ -56,6 +56,13 @@ int main(void) {
     assert(!emmc_write_window_ok(65536,2048,100000,65536,129));
     assert(!emmc_write_window_ok(65536,2048,66000,65536,1));
     assert(!emmc_write_window_ok(0xfffffff0u,32,0xffffffffu,0xfffffff0u,1));
+    /* 全用户区窗口仍必须满足卡容量和单次请求上限。 */
+    assert(emmc_write_window_ok(0,61472768u,61472768u,0,1));
+    assert(emmc_write_window_ok(0,61472768u,61472768u,61472767u,1));
+    assert(emmc_write_window_ok(0,61472768u,61472768u,61472640u,128));
+    assert(!emmc_write_window_ok(0,61472768u,61472768u,61472767u,2));
+    assert(!emmc_write_window_ok(0,61472768u,61472768u,61472768u,1));
+    assert(!emmc_write_window_ok(0,61472768u,61472767u,0,1));
     puts("RK3588 SDHCI CMD24/CMD25 WRITE MODEL PASS");
     return 0;
 }
