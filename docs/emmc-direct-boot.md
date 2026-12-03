@@ -67,3 +67,5 @@ DDR 四通道、flashboot CRC32 和 resident shell，随后再接 USB。
 实机回归 f05b0bd：UTMI 输入时钟切换成功，DWC3 端点命令不再超时，UART shell 保持运行，但 Windows 无法取得设备描述符，串口 debug 拔插无新事件。新增 USB 诊断计数/初始事件记录及 UART 命令 usb retry8、usb retry16，默认采用冷态 8bit turnaround=9，16bit turnaround=5 可在未配置且无活动应用/热载时重新试验；不改变 UTMI 输入时钟选择与其他 PHY 位。两种配置均保留 U2_FREECLK_EXISTS 清零。仅在停止 DMA 后重新初始化 USB，不重启 DDR/eMMC，不改 Flash。未实机验证。
 
 实机回归 c60eb0a：出现 18 个设备事件（9 次 reset、9 次 connect done），SETUP 仍为零，事件环能够接收设备事件。与旧可枚举代码相比，新版在两个位宽中均强制清除 GUSB2PHYCFG bit30（U2_FREECLK_EXISTS）。本次默认恢复 8bit/bit30=1，保留已验证 UTMI 时钟选择。UART usb retry8、usb retry16 保持 bit30=0，新增 usb retry8free、usb retry16free 为 bit30=1；四种可原地对照。未验证实际枚举，不修改 EP0 状态机和 DDR/eMMC。
+
+实机回归 69de18c：8/16bit、bit30=1 仍无 SETUP；之前 c60eb0a 已收到 9 次 reset/connect，证明设备事件 DMA 并非完全失效。新增参考 Linux dwc3_gadget_conndone_interrupt 的 EP0 IN/OUT SETEPCONFIG MODIFY（HS/FS 64 字节），保留已 armed SETUP TRB 和现有资源分配；记录 STARTTRANSFER 命令返回值/资源索引、FIFO/总线配置及 modify 次数。没有再调整 PHY 参数；当前无 connect 事件的情况下该修改不会触发，仍需比较真实主机插拔事件。未实机验证。

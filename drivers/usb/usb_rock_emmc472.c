@@ -78,6 +78,8 @@ static unsigned reboot_pending;
 static unsigned usb_service, usb_mmio_ok;
 static unsigned usb_retry, usb_phy_width=8, usb_freeclk=1;
 static unsigned usb_events, usb_device_events;
+static uint32_t ep0_start_cmd[2];
+static unsigned ep0_modify_count;
 static uint32_t usb_trace[16];
 static uint32_t hot_crc;
 
@@ -301,6 +303,17 @@ static void usb_diag(void) {
     val("DALEPENA ",rd(0xc720));
     val("DEPCMD0 ",rd(0xc80c));
     val("DEPCMD1 ",rd(0xc81c));
+    val("EP0 OUT start result ",ep0_start_cmd[0]);
+    val("EP0 IN start result ",ep0_start_cmd[1]);
+    val("EP0 OUT resource ",(ep0_start_cmd[0]>>16)&127u);
+    val("EP0 IN resource ",(ep0_start_cmd[1]>>16)&127u);
+    val("EP0 connect modify count ",ep0_modify_count);
+    val("GTXFIFOSIZ0 ",rd(0xc300));
+    val("GTXFIFOSIZ1 ",rd(0xc304));
+    val("GRXFIFOSIZ0 ",rd(0xc380));
+    val("GSBUSCFG0 ",rd(0xc100));
+    val("GSBUSCFG1 ",rd(0xc104));
+    val("GUSB3PIPECTL0 ",rd(0xc2c0));
     val("USB3OTG0 CON1 ",soc_read(0xfd5ac01cul));
     val("USB2 UTMI status ",soc_read(USB2_GRF+0xc0));
     val("link state ",(rd(DSTS)>>18)&15u);
@@ -332,10 +345,12 @@ static int cmd4(unsigned ep, unsigned cmd, uint32_t p0, uint32_t p1, uint32_t p2
     wr(b + 12, cmd | (1 << 10));
     if (!wait(b + 12, 1 << 10, 0, 50))
         return 0;
-    if (rd(b + 12) & 0xf000) {
-        val("ep cmd error ", rd(b + 12));
+    uint32_t result=rd(b+12);
+    if (result & 0xf000) {
+        val("ep cmd error ",result);
         return 0;
     }
+    if (ep<2 && cmd==6) ep0_start_cmd[ep]=result;
     return 1;
 }
 
@@ -1205,6 +1220,23 @@ static int handle4(void) {
     return reject4();
 }
 
+/* Connect Done establishes the negotiated speed. DWC3 gadget drivers
+ * modify both control endpoint configurations at this point, without
+ * resetting resource allocation or overwriting the live SETUP TRB. */
+static int ep0_connect_config(unsigned speed) {
+    if (speed>1) return 0;
+    for (unsigned ep=0;ep<2;++ep) {
+        if (!cmd4(ep,1,(2u<<30)|(64u<<3),
+                  (ep<<25)|(1u<<8)|(1u<<10),0)) return 0;
+    }
+    ++ep0_modify_count;
+    if (ep0_modify_count<=8 || loader_log_verbose) {
+        val("EP0 connect modify ",ep0_modify_count);
+        val("EP0 setup start result ",ep0_start_cmd[0]);
+        debug_val("EP0 setup HWO ",trb4[3]&1u);
+    }
+    return 1;
+}
 static int poll_ep(void) {
     unsigned count = rd(CNT) & 0xfffcu;
     if (count > 256) {
@@ -1237,7 +1269,7 @@ static int poll_ep(void) {
                 unsigned speed = rd(DSTS) & 7;
                 S.speed = speed;
                 debug_val("usb connect speed ", speed);
-                if (speed > 1) ok = 0;
+                ok=ep0_connect_config(speed);
             } else if (type == 0) {
 #if EMMC_WL_TUNED_VERIFY
                 emmc_write_policy_invalidate();
@@ -1329,6 +1361,8 @@ void usb_main(void) {
 usb_start:
     usb_service=0;
     usb_events=usb_device_events=0;
+    ep0_start_cmd[0]=ep0_start_cmd[1]=0;
+    ep0_modify_count=0;
     S.config = S.reported = S.bulk_phase = 0;
     if (rd(0xc120) != 0x5533300au) {
         msg("usb id guard fail; UART only\n");
@@ -1432,6 +1466,9 @@ usb_start:
         if (!cmd4(ep, 2, 1, 0, 0)) goto fail;
     wr(0xc720, 3);
     if (!arm4()) goto fail;
+    val("EP0 initial setup start result ",ep0_start_cmd[0]);
+    val("USB TXFIFO0 ",rd(0xc300));
+    val("USB RXFIFO0 ",rd(0xc380));
     debug_msg("ddr ep0 trb armed\n");
     wr(DCTL, rd(DCTL) | RUN);
     usb_service=1;
