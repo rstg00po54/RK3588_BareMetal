@@ -8,7 +8,7 @@
 .global loader_mmu_probe
 .type loader_mmu_probe,%function
 loader_mmu_probe:
-    // x0 table PA, x1 scratch PA, x2 result[8], x3 TCR, x4 MAIR, x5 mode
+    // x0 table PA, x1 scratch PA, x2 result[10], x3 TCR, x4 MAIR, x5 mode
     mrs x9, sctlr_el3
     mrs x10, tcr_el3
     mrs x11, mair_el3
@@ -60,6 +60,13 @@ loader_mmu_probe:
     isb
 2:
     cbz x5, 5f
+    // Sample effective attributes only after the requested C state is active.
+    mrs x16, sctlr_el3
+    str x16, [x2,#64]
+    at s1e3r, x1
+    isb
+    mrs x16, par_el1
+    str x16, [x2,#72]
     // 16 passes over the same 4 KiB, sum all 8192 64-bit loads.
     mov x7, #0
     mov x8, #16

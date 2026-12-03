@@ -118,3 +118,7 @@ UART `cpu` / `mmu status` 只读显示 EL、MIDR、MPIDR、SCTLR、CTR、MMFR0�
 ## 局部 DCache 实验（daily-20261203-13）
 
 -12 实测 mmu test PASS：PAR DDR 0x4400000007004900、UART 0xfeb50900、未映射0x80b，SCTLR 恢复0xc52838。-13 增加 cache test：保留 0x07200000..0x073fffff 专用2MiB block，实际只触碰首4KiB，分别用 NC 与 WBWA 映射执行16遍8192个64位读取，计时并校验累加、PAR属性及写回。仅 WB 阶段开启 C，进入前逐64B invalidate，退出前逐64B clean+invalidate；页表、代码、栈及 USB/eMMC DMA 仍 NC。WB 同步异常不尝试不安全的脏缓存恢复，需硬件RESET。测试前禁止运行过可信应用、USB忙、显示、上传等状态；仅验证CPU局部缓存，不是DMA一致性或系统吞吐基准。默认启动不启用MMU/DCache，原 mmu test 保留。尚未编译或实机验证-13，需关注64KiB镜像限制。
+
+## DCache 实验诊断修正（daily-20261203-14）
+
+-13 用户实测 NC 40424 ticks（约1684.33us），WB 1352 ticks（约56.33us），局部读取耗时比约29.9；两个 PAR 都是0x4400000007200900，SCTLR 恢复0xc52838，ESR/FAR=0，测试 FAIL。原代码两阶段都在 C=0 时执行 AT，PAR 可反映实际有效属性而非页表原始配置；因此旧 WB PAR=0x44 不能证明 WB 页表错误，也不能直接宣布完整测试通过。-14 保留开启前 PAR，增加实际 C 状态下的 SCTLR 与 PAR，输出页表描述符、累加值和写回结果；校验 active PAR、M/C 位、原描述符属性、地址、累加与写回，未放宽 PASS 判定。保留相同测试区、计时循环和 cache 维护流程。参考 Arm SCTLR_EL3.C 与 PAR_EL1.ATTR 定义。尚未编译/实机验证 -14；若 active PAR 仍不同，记录原值再分析，不忽略数据一致性问题。默认 MMU/DCache OFF 不变。

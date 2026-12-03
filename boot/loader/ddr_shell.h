@@ -242,7 +242,7 @@ static void shell_cpu_status(void) {
 
 /* Manual short MMU-only probe; production runtime still requires M=C=0. */
 extern int loader_mmu_probe(uint64_t tables, uint64_t scratch,
-                            uint64_t result[8], uint64_t tcr, uint64_t mair, unsigned mode);
+                            uint64_t result[10], uint64_t tcr, uint64_t mair, unsigned mode);
 static void shell_mmu_test(unsigned cache) {
     uint64_t sctlr, daif, mmfr, spsel;
     if (!hot_cpu_ok() || shell_usb_busy() || !storage_ready || hot_state ||
@@ -267,7 +267,7 @@ static void shell_mmu_test(unsigned cache) {
     struct loader_mmu_tables *t=(struct loader_mmu_tables *)LM_MMU_TABLE_BASE;
     volatile uint64_t *scratch=(volatile uint64_t *)LM_MMU_TEST_BASE;
     const uint64_t pattern=0x524b333538384d4dull;
-    uint64_t result[8]={0};
+    uint64_t result[10]={0};
     if (cache) {
         uint64_t ctr;
         __asm__ volatile("mrs %0,ctr_el0" : "=r"(ctr));
@@ -285,19 +285,28 @@ static void shell_mmu_test(unsigned cache) {
                 return;
             }
             for (unsigned n=0;n<LM_CACHE_TEST_BYTES/8u;++n) scratch[n]=1;
-            for (unsigned n=0;n<8;++n) result[n]=0;
+            for (unsigned n=0;n<10;++n) result[n]=0;
             barrier();
             int ok=loader_mmu_probe(LM_MMU_TABLE_BASE, LM_CACHE_TEST_BASE,
                                   result, LM_MMU_TCR, LM_MMU_MAIR, phase?1u:2u);
             uint64_t after;
             __asm__ volatile("mrs %0,sctlr_el3" : "=r"(after));
-            val(phase?"Cache WB PAR ":"Cache NC PAR ",result[0]);
+            val("Cache block descriptor ",t->low_l2[LM_CACHE_TEST_BASE>>21]);
+            val("Cache PAR before C ",result[0]);
+            val(phase?"Cache WB PAR active ":"Cache NC PAR active ",result[9]);
+            val("Cache SCTLR active ",result[8]);
             val("Cache SCTLR restored ",after);
             elapsed[phase]=result[6];
             dec(phase?"WB ticks: ":"NC ticks: ",elapsed[phase],"");
-            if (!ok || after!=sctlr || (result[0]&1u) ||
+            dec("Cache sum: ",result[7],"");
+            val("Cache first before write ",result[3]);
+            val("Cache first after clean ",scratch[0]);
+            if (!ok || after!=sctlr || (result[0]&1u) || (result[9]&1u) ||
                 (result[0]&0x0000fffffffff000ull)!=LM_CACHE_TEST_BASE ||
-                (result[0]>>56)!=(phase?0xffu:0x44u) ||
+                (result[9]&0x0000fffffffff000ull)!=LM_CACHE_TEST_BASE ||
+                (result[8]&5u)!=(phase?5u:1u) ||
+                (result[9]>>56)!=(phase?0xffu:0x44u) ||
+                (t->low_l2[LM_CACHE_TEST_BASE>>21]&0x1cu)!=(phase?8u:4u) ||
                 !elapsed[phase] || result[7]!=8192u ||
                 result[3]!=1u || scratch[0]!=~1ull) {
                 val("Cache ESR ",result[4]); val("Cache FAR ",result[5]);
