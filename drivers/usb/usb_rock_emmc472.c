@@ -76,7 +76,7 @@ uint64_t emmc_probe_dma_ticks(void);
 static unsigned hot_state, hot_size, hot_done, hot_jump;
 static unsigned reboot_pending;
 static unsigned usb_service, usb_mmio_ok;
-static unsigned usb_retry, usb_phy_width=8;
+static unsigned usb_retry, usb_phy_width=8, usb_freeclk=1;
 static unsigned usb_events, usb_device_events;
 static uint32_t usb_trace[16];
 static uint32_t hot_crc;
@@ -306,6 +306,7 @@ static void usb_diag(void) {
     val("link state ",(rd(DSTS)>>18)&15u);
     val("frame ",(rd(DSTS)>>3)&0x3fffu);
     val("UTMI width ",usb_phy_width);
+    val("UTMI free clock ",usb_freeclk);
     val("events total ",usb_events);
     val("device events ",usb_device_events);
     val("bus resets ",resets4);
@@ -1363,11 +1364,12 @@ usb_start:
     delay(300);
     wr(0xc110, (rd(0xc110) & ~((3u << 12) | (1u << 11))) | (2u << 12));
     val("GUSB2PHYCFG before ", rd(0xc200));
-    /* Keep the UTMI clock selection fix. A/B interface width only:
-     * 8-bit + turnaround 9 (reset baseline), 16-bit + turnaround 5.
-     * Both retain the RK3588 dis-u2-freeclk-exists quirk. */
+    /* Keep UTMI clock select. Restore the previous working 8-bit
+     * GUSB2PHYCFG baseline (bit30 set); test bit30 independently.
+     * This is a board experiment, not a claim that the Linux quirk is wrong. */
     uint32_t phy_cfg=rd(0xc200)&~((1u<<3)|(1u<<6)|(1u<<8)|(1u<<30)|(1u<<31)|(15u<<10));
     phy_cfg|=usb_phy_width==16 ? ((1u<<3)|(5u<<10)) : (9u<<10);
+    if (usb_freeclk) phy_cfg|=1u<<30;
     wr(0xc200,phy_cfg);
     val("USB2 UTMI width ",usb_phy_width);
     val("GUSB2PHYCFG awake ", rd(0xc200));
@@ -1457,7 +1459,8 @@ usb_start:
         wr(0xc408,0x80000000u);
         wr(0xc400,0);
         wr(0xc404,0);
-        usb_phy_width=usb_retry;
+        usb_phy_width=usb_retry&255u;
+        usb_freeclk=!!(usb_retry&256u);
         usb_retry=0;
         delay(300);
         goto usb_start;
@@ -1520,7 +1523,8 @@ shell_only:
     storage_summary();
     while (reboot_pending!=2 && !usb_retry) shell_poll();
     if (usb_retry) {
-        usb_phy_width=usb_retry;
+        usb_phy_width=usb_retry&255u;
+        usb_freeclk=!!(usb_retry&256u);
         usb_retry=0;
         goto usb_start;
     }

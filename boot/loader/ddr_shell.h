@@ -224,7 +224,8 @@ static void shell_command(void) {
         raw_text("help | clear | cls | version | status | apps | usb | emmc\r\n"
                  "run app | run emmc | run mipi | mipi | echo <text>\r\n"
                  "log info | log debug | log status | reboot\r\n"
-                 "usb retry8 | usb retry16 (before USB configuration)\r\n"
+                 "usb retry8 | usb retry16 | usb retry8free | usb retry16free\r\n"
+                 "USB retry only before configuration; free = bit30 set\r\n"
                  "Ctrl-L: clear; Ctrl-C: cancel input\r\n"
 #if EMMC_ADMA_FAST
                  "perf | perf raw | perf clear\r\n"
@@ -244,12 +245,15 @@ static void shell_command(void) {
     else if (same(s,"usb")) {
         if (usb_mmio_ok) usb_diag();
         else raw_text("USB registers unavailable\r\n");
-    } else if (same(s,"usb retry8") || same(s,"usb retry16")) {
+    } else if (same(s,"usb retry8") || same(s,"usb retry16") ||
+               same(s,"usb retry8free") || same(s,"usb retry16free")) {
         if (!usb_mmio_ok || config4 || config_reported || S.bulk_phase ||
             hot_state || hot_jump || app_pending || app_mipi_used || reboot_pending)
             raw_text("USB retry refused: configured/busy or display attempted; cold boot required\r\n");
         else {
-            usb_retry=same(s,"usb retry8")?8:16;
+            usb_retry=(same(s,"usb retry8") || same(s,"usb retry8free"))?8u:16u;
+            if (same(s,"usb retry8free") || same(s,"usb retry16free"))
+                usb_retry|=256u;
             raw_text("USB pre-configuration retry requested\r\n");
         }
     }
