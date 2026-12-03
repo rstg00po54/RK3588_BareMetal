@@ -9,7 +9,8 @@
 #define LOADER_USB_LEGACY 0
 #endif
 #define UART 0xfeb50000UL
-#define RING 0x02002000UL
+#include "loader_usb_memory.h"
+#define RING USB_DMA_BASE
 #define DCTL 0xc704
 #define DSTS 0xc70c
 #define CNT 0xc40c
@@ -293,9 +294,9 @@ static const struct rk3588_usb2_io usb_hw_io = {
 
 /* 保留 V2 的事件环，独立的固定 DDR TRB、SETUP、DATA 和状态区域。 */
 #define ring4 ((volatile uint32_t *)RING)
-#define trb4 ((volatile uint32_t *)0x02002200UL)
-#define setup4 ((volatile unsigned char *)0x02002240UL)
-#define data4 ((volatile unsigned char *)0x02002280UL)
+#define trb4 ((volatile uint32_t *)USB_DMA_ADDR(0x200u))
+#define setup4 ((volatile unsigned char *)USB_DMA_ADDR(0x240u))
+#define data4 ((volatile unsigned char *)USB_DMA_ADDR(0x280u))
 struct epstate {
     unsigned cursor, phase, config, reported, status_ep, three;
     unsigned setups, resets, connects, stalls;
@@ -303,7 +304,7 @@ struct epstate {
     uint32_t tag, residue;
     unsigned in_len, csw_status, opcode;
 };
-#define S (*(volatile struct epstate *)0x02002300UL)
+#define S (*(volatile struct epstate *)USB_DMA_ADDR(0x300u))
 #define cursor4 S.cursor
 #define phase4 S.phase
 #define config4 S.config
@@ -391,22 +392,28 @@ static int xfer4(unsigned ep, volatile unsigned char *buf, unsigned len, unsigne
 
 /* EP1 OUT/IN 对应物理端点 2/3；各有独立 TRB 和缓冲区。 */
 #define BULK_LEN 512u
-#define BULK_OUT ((volatile uint32_t *)0x02002800UL)
-#define BULK_IN ((volatile uint32_t *)0x02002c00UL)
-#define OUT_TRB ((volatile uint32_t *)0x02002400UL)
-#define IN_TRB ((volatile uint32_t *)0x02002440UL)
+#define BULK_OUT ((volatile uint32_t *)USB_DMA_ADDR(0x800u))
+#define BULK_IN ((volatile uint32_t *)USB_DMA_ADDR(0xc00u))
+#define OUT_TRB ((volatile uint32_t *)USB_DMA_ADDR(0x400u))
+#define IN_TRB ((volatile uint32_t *)USB_DMA_ADDR(0x440u))
 static int bulk_guards(void) {
     for (unsigned j = 0; j < 16; ++j) {
-        if (((volatile uint32_t *)0x020027c0UL)[j] != MARK ||
-            ((volatile uint32_t *)0x02002a00UL)[j] != MARK ||
-            ((volatile uint32_t *)0x02002bc0UL)[j] != MARK ||
-            ((volatile uint32_t *)0x02002e00UL)[j] != MARK) return 0;
+        if (((volatile uint32_t *)USB_DMA_ADDR(0x7c0u))[j] != MARK ||
+            ((volatile uint32_t *)USB_DMA_ADDR(0xa00u))[j] != MARK ||
+            ((volatile uint32_t *)USB_DMA_ADDR(0xbc0u))[j] != MARK ||
+            ((volatile uint32_t *)USB_DMA_ADDR(0xe00u))[j] != MARK) return 0;
     }
     return 1;
 }
 static int read_guards(void) {
-    for (unsigned j = 0; j < 16; ++j)
+    for (unsigned j = 0; j < 16; ++j) {
         if (READ_PRE[j] != MARK || READ_POST[j] != MARK) return 0;
+#if LOADER_IRAM
+        if (((volatile uint32_t *)(USB_LARGE_BUF-64))[j] != MARK ||
+            ((volatile uint32_t *)(USB_LARGE_BUF+READ_MAX_SECTORS*512u))[j] != MARK)
+            return 0;
+#endif
+    }
     return 1;
 }
 static int bulk_xfer(unsigned ep, unsigned len) {
@@ -420,6 +427,19 @@ static int bulk_xfer(unsigned ep, unsigned len) {
     volatile uint32_t *trb = ep == 2 ? OUT_TRB : IN_TRB;
     uintptr_t a = ep == 3 && len > BULK_LEN ? READ_BUF_ADDR :
                   (uintptr_t)(ep == 2 ? BULK_OUT : BULK_IN);
+#if LOADER_IRAM
+    /* The eMMC master keeps the proven DDR ADMA area. CPU copies
+     * finished data to IRAM, so USB never accesses DDR. */
+    if (ep == 3 && len > BULK_LEN) {
+        if (!read_guards()) return 0;
+        const volatile uint8_t *src = (const volatile uint8_t *)READ_BUF_ADDR;
+        volatile uint8_t *dst = (volatile uint8_t *)USB_LARGE_BUF;
+        for (unsigned i=0;i<len;++i) dst[i]=src[i];
+        barrier();
+        if (!read_guards()) return 0;
+        a=USB_LARGE_BUF;
+    }
+#endif
     uintptr_t t = (uintptr_t)trb;
     trb[0] = (uint32_t)a;
     trb[1] = (uint32_t)(a >> 32);
@@ -1367,7 +1387,15 @@ void usb_main(void) {
     __asm__ volatile("mrs %0,cntfrq_el0" : "=r"(hz));
     __asm__ volatile("adr %0,_start" : "=r"(pc));
     msg("\n===== RK3588 Resident Loader v11.1 =====\n");
+#if LOADER_IRAM
+    msg("IRAM resident / USB DMA (eMMC ADMA stays DDR)\n");
+    val("CODE472 entry ",pc);
+    val("USB IRAM event ring ",RING);
+    val("USB IRAM EP0 TRB ",USB_DMA_ADDR(0x200u));
+    val("USB IRAM large buffer ",USB_LARGE_BUF);
+#else
     debug_val("code472 base ", pc);
+#endif
     debug_val("cntfrq before ", hz);
     debug_val("gsnpsid ", rd(0xc120));
     /* BootROM 交接后可能清除 CNTFRQ_EL0；先恢复频率，不重置运行中的计数器。 */
@@ -1462,11 +1490,11 @@ usb_start:
     barrier();
     for (int i = -16; i < 80; ++i) {
         if (ring[i] != MARK) {
-            msg("ddr ring cpu test fail\n");
+            msg("USB ring CPU test fail\n");
             goto fail;
         }
     }
-    debug_msg("ddr ring cpu test pass\n");
+    msg("USB ring CPU test PASS\n");
     wr(0xc400, RING);
     wr(0xc404, 0);
     wr(0xc408, 0x80000100u);
@@ -1476,19 +1504,23 @@ usb_start:
         msg("ring reg readback fail\n");
         goto fail;
     }
-    debug_msg("ddr ring reg pass\n");
+    debug_msg("USB ring register test pass\n");
     /* 在控制器仍停止时初始化 DMA 工作区。 */
     for (unsigned i = 0; i < 0xf00 / 4; ++i)
-        ((volatile uint32_t *)0x02002200UL)[i] = 0;
+        ((volatile uint32_t *)USB_DMA_ADDR(0x200u))[i] = 0;
     for (unsigned j = 0; j < 16; ++j) {
-        ((volatile uint32_t *)0x020027c0UL)[j] = MARK;
-        ((volatile uint32_t *)0x02002a00UL)[j] = MARK;
-        ((volatile uint32_t *)0x02002bc0UL)[j] = MARK;
-        ((volatile uint32_t *)0x02002e00UL)[j] = MARK;
+        ((volatile uint32_t *)USB_DMA_ADDR(0x7c0u))[j] = MARK;
+        ((volatile uint32_t *)USB_DMA_ADDR(0xa00u))[j] = MARK;
+        ((volatile uint32_t *)USB_DMA_ADDR(0xbc0u))[j] = MARK;
+        ((volatile uint32_t *)USB_DMA_ADDR(0xe00u))[j] = MARK;
     }
     for (unsigned j = 0; j < 16; ++j) {
         READ_PRE[j] = MARK;
         READ_POST[j] = MARK;
+#if LOADER_IRAM
+        ((volatile uint32_t *)(USB_LARGE_BUF-64))[j]=MARK;
+        ((volatile uint32_t *)(USB_LARGE_BUF+READ_MAX_SECTORS*512u))[j]=MARK;
+#endif
         HOT_PRE[j] = MARK;
         HOT_POST[j] = MARK;
     }
@@ -1508,7 +1540,7 @@ usb_start:
     val("EP0 initial setup start result ",ep0_start_cmd[0]);
     val("USB TXFIFO0 ",rd(0xc300));
     val("USB RXFIFO0 ",rd(0xc380));
-    debug_msg("ddr ep0 trb armed\n");
+    debug_msg("USB EP0 TRB armed\n");
     usb_reg_capture(usb_reg_armed);
     usb_armed_valid=1;
     wr(DCTL, rd(DCTL) | RUN);

@@ -310,12 +310,23 @@ if(LOADER_DISPLAY AND (EMMC_WL_SECTORS GREATER 0 OR NOT EMMC_WRITE_TEST_LBA STRE
     message(FATAL_ERROR "Resident display first-stage validation requires read-only eMMC")
 endif()
 set(P "${ROOT}/boot/loader")
-compile_object(loader_entry loader "${P}/entry.S" FLAGS -Demmc_probe_main=usb_main)
+option(LOADER_IRAM "Experimental CODE472 and all USB DMA in System SRAM" OFF)
+set(loader_link "${P}/probe.ld")
+if(LOADER_IRAM)
+    if(NOT DDR_LARGE_SRAM OR NOT DDR_EMMC_BOOT OR LOADER_USB_LEGACY)
+        message(FATAL_ERROR "LOADER_IRAM requires DDR_LARGE_SRAM=ON, DDR_EMMC_BOOT=ON, LOADER_USB_LEGACY=OFF")
+    endif()
+    if(EMMC_WL_SECTORS GREATER 0 OR NOT EMMC_WRITE_TEST_LBA STREQUAL "" OR NOT EMMC_ERASE_TEST_LBA STREQUAL "")
+        message(FATAL_ERROR "LOADER_IRAM first validation is read-only; use known-good DDR rescue writer")
+    endif()
+    set(loader_link "${P}/probe-iram.ld")
+endif()
+compile_object(loader_entry loader "${P}/entry.S" FLAGS -Demmc_probe_main=usb_main "-DLOADER_IRAM=$<BOOL:${LOADER_IRAM}>")
 set(loader_objects "${loader_entry}")
 foreach(src "${ROOT}/drivers/usb/usb_rock_emmc472.c"
     "${ROOT}/drivers/usb/rk3588_usb2_hw.c" "${P}/main.c"
     "${E}/rk3588_emmc.c" "${E}/rk3588_sdhci.c" "${E}/rk3588_mmc_card.c" "${MEMOPS}")
-    compile_object(obj loader "${src}" FLAGS ${FREESTANDING} ${ABS_FLAGS} "-DLOADER_VERBOSE_LOG=$<BOOL:${LOADER_VERBOSE_LOG}>" "-DEMMC_SPEED_TEST=${EMMC_SPEED_TEST}" "-DEMMC_MULTI_READ=$<BOOL:${EMMC_MULTI_READ}>" "-DEMMC_ADMA2=$<BOOL:${EMMC_ADMA2}>" "-DEMMC_ADMA_FAST=$<BOOL:${EMMC_ADMA_FAST}>" "-DEMMC_HS200=$<BOOL:${EMMC_HS200}>" ${emmc_write_flags} "-DLOADER_DISPLAY=$<BOOL:${LOADER_DISPLAY}>" "-DLOADER_USB_LEGACY=$<BOOL:${LOADER_USB_LEGACY}>" "-I${E}" "-I${P}" "-I${ROOT}/include" "-I${M}/include")
+    compile_object(obj loader "${src}" FLAGS ${FREESTANDING} ${ABS_FLAGS} "-DLOADER_VERBOSE_LOG=$<BOOL:${LOADER_VERBOSE_LOG}>" "-DEMMC_SPEED_TEST=${EMMC_SPEED_TEST}" "-DEMMC_MULTI_READ=$<BOOL:${EMMC_MULTI_READ}>" "-DEMMC_ADMA2=$<BOOL:${EMMC_ADMA2}>" "-DEMMC_ADMA_FAST=$<BOOL:${EMMC_ADMA_FAST}>" "-DEMMC_HS200=$<BOOL:${EMMC_HS200}>" ${emmc_write_flags} "-DLOADER_DISPLAY=$<BOOL:${LOADER_DISPLAY}>" "-DLOADER_USB_LEGACY=$<BOOL:${LOADER_USB_LEGACY}>" "-DLOADER_IRAM=$<BOOL:${LOADER_IRAM}>" "-I${E}" "-I${P}" "-I${ROOT}/include" "-I${M}/include")
     list(APPEND loader_objects "${obj}")
 endforeach()
 if(LOADER_DISPLAY)
@@ -327,9 +338,9 @@ list(SORT loader_objects)
 set(loader_elf "${OBJ}/code472.elf")
 add_custom_command(OUTPUT "${loader_elf}"
     COMMAND "${AARCH64_CC}" -nostdlib -static -no-pie
-        "-Wl,--build-id=none,--no-undefined,-T,${P}/probe.ld,-Map,${OBJ}/code472.map"
+        "-Wl,--build-id=none,--no-undefined,-T,${loader_link},-Map,${OBJ}/code472.map"
         ${loader_objects} -o "${loader_elf}"
-    DEPENDS ${loader_objects} "${P}/probe.ld" VERBATIM)
+    DEPENDS ${loader_objects} "${loader_link}" VERBATIM)
 raw_binary(code472 "${loader_elf}" 65536 raw)
 set(emmc_payload "")
 if(DDR_EMMC_BOOT)

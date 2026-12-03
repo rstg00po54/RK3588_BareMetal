@@ -104,3 +104,14 @@ daf2579 实机的 0x0188 和 0x0189 均未见 RockUSB ready。停止把多个初
 实机 a9c63df：RAM 已完成 High Speed/RockUSB ready；usb probe 100ms 得到 803 个 SOF 事件，GBUSERRADDR0/1=0，证明 RAM 环境事件 DMA 正常。之后 rockusb unsupported; no storage access / final halt pass，rounds=2，原实现对未知带数据 CBW 返回 0，导致控制器主动停止。新增无条件记录 opcode、方向、请求长度及 CDB 字节；对落入 unknown 分支的 data-IN 请求发送 ZLP 终止数据阶段，再发送 failed CSW，保留完整 residue，不伪造数据；未知带数据 OUT 仍停机拒绝，不开放存储访问。仅修改通用 unknown 分支，不改变有效命令、写入边界、USB 硬件或 SOF 诊断。尚未确认实际未知 opcode 或方向，ZLP/CSW 兼容性尚未实机验证；若仍 halt，查看新日志。eMMC 冷启动 SOF 数据仍待确认。
 
 实机冷启动：SOF delta=0，frame 0x1049->0x1376（+813），GBUSERRADDR0=0x02002200（EP0 TRB）；RAM SOF=803、frame+813、GBUSERRADDR=0。冷启动错误在 EP0 STARTTRANSFER 后/armed 快照即出现，非 CPU DDR 校验能覆盖的问题。U-Boot RK3588 arch_cpu_init 配置 DDR/SYSMEM master 权限；TF-A secure.h 定义 DDR base 0xfe030000 region16/master42/control1，SYSMEM 0xfe038000 region8/master43/control1，DSU 0xfe010000 region16/master2/control4。新增 usb fw，只读打印上述寄存器地址和值及 USB 总线错误。不得盲目照搬 U-Boot 对其他 master 的放行；先对照相同 CODE472 RAM/eMMC 状态并确认 USB master 编号。未改变任何权限、PHY、DDR、IDB、写入策略。未交叉编译/实机验证。
+
+## IRAM resident / USB DMA 对照（LOADER_IRAM=ON）
+
+不变更原 DDR 版和已验证的 build/flash 救援写入器。CODE471 大 SRAM CODE/STATE 保留 0xff001000..0xff0c0fff。CODE472 由现有 DDR staging 0x05000000 重定位到 0xff0c1000，代码/BSS 上界 0xff0d7000，24KiB 独立栈到 0xff0dd000；所有 USB DMA（事件环 0xff0dd100，EP0 TRB 0xff0dd300，SETUP 0xff0dd340，DATA 0xff0dd380，bulk TRB/小缓冲等）使用同一偏移布局。64KiB 大 USB IN 缓冲 0xff0de400，前后哨兵；最大地址 0xff0ee440 以下，避开 0xff0f0000..0xff0fffff。链接期 ASSERT 检查代码、BSS、栈与 DMA 不重叠，仍限制 CODE472 64KiB 传输。USB 所有 DMA 地址均为 SRAM，eMMC 仍保留已实测 DDR ADMA2 共享缓冲，CPU 完成大数据复制后 USB IN；首轮只读配置，禁止写入/擦除构建，避免遗漏写入 DMA 路径。DDR hotload staging、应用及显示仍保留，暂非完全 DDR-free。CODE471、IDB、DDR 和 firewall 权限未修改。SRAM 尾部 CPU/DMA 可访问性仍须实测；未交叉编译或实机验证。
+
+```sh
+cmake -S . -B build/iramboot -DDDR_LARGE_SRAM=ON -DDDR_EMMC_BOOT=ON -DLOADER_IRAM=ON -DLOADER_DISPLAY=ON -DEMMC_SPEED_TEST=2 -DEMMC_MULTI_READ=ON -DEMMC_ADMA2=ON -DEMMC_ADMA_FAST=ON -DEMMC_HS200=ON
+cmake --build build/iramboot -j
+# MaskROM RAM 对照: old build/flash CODE471 + build/iramboot CODE472
+# 冷启动安装: old build/flash CODE471+CODE472 writer, only LBA2048 payload
+```

@@ -1,4 +1,4 @@
-/* CODE472 最小入口：PIC 复制到原厂主体使用的 DDR 地址。
+/* CODE472 最小入口：PIC 复制到链接地址（DDR 或实验 IRAM）。
  * 不依赖 BootROM 栈，未开启 MMU 或数据缓存，不返回 BootROM。 */
 .section .text.boot,"ax",%progbits
 .global _start
@@ -28,8 +28,12 @@ _start:
     ldr x0, =enter
     br x0
 enter:
+#if LOADER_IRAM
+    ldr x0, =__loader_stack_top
+#else
     movz x0, #0x1000
     movk x0, #0x0400, lsl #16
+#endif
     msr spsel, #1
     mov sp, x0
     ldr x0, =__bss_start
