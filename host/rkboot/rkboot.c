@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
+#include <time.h>
 
 #define SECTOR 512u
 #define MAX_RW 128u
@@ -121,11 +122,16 @@ static void cbw_make(unsigned char p[31], uint32_t tag, unsigned op,
         p[23] = (unsigned char)count;
     }
 }
-static int command(struct link *l, unsigned op, unsigned in, unsigned char *data,
-                   unsigned len, uint32_t lba, unsigned count, unsigned cdb_len) {
+static int command_args(struct link *l, unsigned op, unsigned in, unsigned char *data,
+                        unsigned len, uint32_t lba, unsigned count, unsigned cdb_len,
+                        const unsigned char *args, unsigned args_len) {
     unsigned char p[31], csw[13];
     uint32_t tag = ++l->tag;
     cbw_make(p, tag, op, in, len, lba, count, cdb_len);
+    if (args_len) {
+        if (!args || cdb_len != 16 || args_len > 15) return -1;
+        memcpy(p+16, args, args_len);
+    }
     if (bulk(l, 1, p, sizeof p, 5000) ||
         (len && bulk(l, in ? 0x81 : 1, data, len, 10000)) ||
         bulk(l, 0x81, csw, sizeof csw, op == 0x25 ? 180000 : 10000))
@@ -136,6 +142,155 @@ static int command(struct link *l, unsigned op, unsigned in, unsigned char *data
                 op, csw[12], le32(csw+8));
         return -1;
     }
+    return 0;
+}
+static int command(struct link *l, unsigned op, unsigned in, unsigned char *data,
+                   unsigned len, uint32_t lba, unsigned count, unsigned cdb_len) {
+    return command_args(l,op,in,data,len,lba,count,cdb_len,NULL,0);
+}
+static uint32_t crc32(const unsigned char *p, unsigned n) {
+    uint32_t c=0xffffffffu;
+    while (n--) {
+        c ^= *p++;
+        for (unsigned i=0;i<8;++i) c=(c>>1)^((c&1u)?0xedb88320u:0);
+    }
+    return ~c;
+}
+static uint16_t crc16(const unsigned char *p, unsigned n) {
+    uint16_t c=0xffffu;
+    while (n--) {
+        c ^= (uint16_t)*p++ << 8;
+        for (unsigned i=0;i<8;++i) c=(uint16_t)((c<<1)^((c&0x8000u)?0x1021u:0));
+    }
+    return c;
+}
+static int raw_image(const char *path,unsigned char *buf,unsigned *len,int code472) {
+    FILE *f=fopen(path,"rb");
+    if (!f) { perror(path); return -1; }
+    size_t n=fread(buf,1,65536,f);
+    int invalid=ferror(f) || fgetc(f)!=EOF || ferror(f);
+    fclose(f);
+    if (invalid || n<4 || n%4 || (code472 && le32(buf)!=0xd5034fdfu)) {
+        fprintf(stderr,"镜像格式不符：%s（要求原始镜像、4字节对齐、最多64KiB）\n",path);
+        return -1;
+    }
+    *len=(unsigned)n;
+    if (code472) {
+        unsigned padded=(*len+511u)&~511u;
+        memset(buf+*len,0,padded-*len);
+        *len=padded;
+    }
+    return 0;
+}
+static int hotload(struct link *l,const char *path,int run) {
+    unsigned char image[65536], status[20], args[8];
+    unsigned len;
+    if (raw_image(path,image,&len,1)) return -1;
+    if (command(l,0xd4,1,status,sizeof status,0,0,16) || le32(status+16)!=0x05000000u)
+        return -1;
+    uint32_t crc=crc32(image,len);
+    put32(args,len); put32(args+4,crc);
+    if (command_args(l,0xd0,0,NULL,0,0,0,16,args,8)) return -1;
+    for (unsigned off=0;off<len;off+=512) {
+        put32(args,off);
+        if (command_args(l,0xd1,0,image+off,512,0,0,16,args,4)) return -1;
+    }
+    if (command(l,0xd2,0,NULL,0,0,0,16) ||
+        command(l,0xd4,1,status,sizeof status,0,0,16) ||
+        le32(status)!=2 || le32(status+4)!=len || le32(status+8)!=len ||
+        le32(status+12)!=crc || le32(status+16)!=0x05000000u) return -1;
+    printf("热更新 CRC32 PASS: %u bytes, %08" PRIx32 "\n",len,crc);
+    fflush(stdout);
+    if (run) {
+        if (command(l,0xd3,0,NULL,0,0,0,16)) return -1;
+        puts("RUN 已确认；等待 USB 重新枚举，再运行 info 检查。");
+    }
+    return 0;
+}
+/* 仅允许单个相关设备，避免枚举切换期间操作其他板卡。 */
+static int find_stage(libusb_context *ctx,int stage,unsigned seconds,
+                      libusb_device_handle **handle) {
+    const struct timespec interval={0,200000000};
+    for (unsigned attempt=0;attempt<=seconds*5; ++attempt) {
+        libusb_device **list=NULL, *found=NULL;
+        ssize_t n=libusb_get_device_list(ctx,&list);
+        unsigned targets=0;
+        if (n<0) return -1;
+        for (ssize_t i=0;i<n;++i) {
+            struct libusb_device_descriptor d;
+            if (libusb_get_device_descriptor(list[i],&d)) continue;
+            int rock=d.idVendor==0x2207 && d.idProduct==0x350b;
+            int ep0=d.idVendor==0x1209 && d.idProduct==0x0447;
+            if (!rock && !ep0) continue;
+            ++targets;
+            if ((stage==0 && rock && !(d.bcdUSB&1)) ||
+                (stage==1 && ep0) ||
+                (stage==2 && own_loader(&d) && d.bcdDevice>=0x1101))
+                found=list[i];
+        }
+        int rc=-1;
+        if (targets==1 && found) rc=libusb_open(found,handle);
+        libusb_free_device_list(list,1);
+        if (targets>1) {
+            fputs("检测到多个相关 USB 设备，拒绝继续。\n",stderr);
+            return -1;
+        }
+        if (!rc) return 0;
+        if (attempt<seconds*5) nanosleep(&interval,NULL);
+    }
+    fprintf(stderr,"等待 USB 阶段 %d 超时；检查串口。\n",stage);
+    return -1;
+}
+static int control_exact(libusb_device_handle *dev,uint8_t type,uint8_t request,
+                         uint16_t value,uint16_t index,unsigned char *data,uint16_t len) {
+    int rc=libusb_control_transfer(dev,type,request,value,index,data,len,5000);
+    if (rc!=(int)len) {
+        fprintf(stderr,"EP0 %02x 失败：%d/%u\n",request,rc,len);
+        return -1;
+    }
+    return 0;
+}
+static int direct_boot(libusb_context *ctx,const char *first,const char *second) {
+    unsigned char a[65538], b[65536], sig[8];
+    unsigned alen,blen;
+    if (raw_image(first,a,&alen,0) || raw_image(second,b,&blen,1)) return -1;
+    uint16_t crc=crc16(a,alen);
+    a[alen]=(unsigned char)(crc>>8); a[alen+1]=(unsigned char)crc;
+    libusb_device_handle *dev=NULL;
+    if (find_stage(ctx,0,3,&dev)) return -1;
+    printf("发送 CODE471: %u bytes\n",alen);
+    fflush(stdout);
+    for (unsigned off=0;off<alen+2;) {
+        unsigned n=alen+2-off>4096?4096:alen+2-off;
+        int rc=libusb_control_transfer(dev,0x40,0x0c,0,0x471,a+off,(uint16_t)n,5000);
+        if (rc!=(int)n) {
+            if (rc<0 && off+n==alen+2) {
+                puts("末包状态未确认；仅以自研 EP0 枚举确认，不重发。");
+            } else {
+                libusb_close(dev);
+                return -1;
+            }
+        }
+        off+=n;
+    }
+    libusb_close(dev); dev=NULL;
+    if (find_stage(ctx,1,30,&dev)) return -1;
+    int rc=-1;
+    if (control_exact(dev,0xc0,0x51,0,0,sig,8) || memcmp(sig,"DDRUSBN1",8))
+        goto end;
+    puts("EP0 签名通过，上传 CODE472");
+    if (control_exact(dev,0x40,0x52,(uint16_t)(blen/512),0,NULL,0)) goto end;
+    for (unsigned off=0;off<blen;off+=512) {
+        if (control_exact(dev,0x40,0x53,(uint16_t)(off/512),0,b+off,512)) goto end;
+    }
+    uint32_t c=crc32(b,blen);
+    if (control_exact(dev,0x40,0x54,(uint16_t)c,(uint16_t)(c>>16),NULL,0)) goto end;
+    rc=0;
+end:
+    libusb_close(dev); dev=NULL;
+    if (rc || find_stage(ctx,2,30,&dev)) return -1;
+    libusb_close(dev);
+    puts("自研 Loader 已枚举；请执行 info 检查存储初始化。");
     return 0;
 }
 static int identify(struct link *l) {
@@ -250,6 +405,8 @@ static int selftest(void) {
         0x25,0,0x11,0x22,0x33,0x44,0,0x80,0,0,0,0,0,0,0,0
     };
     uint32_t n=0;
+    const unsigned char check[]="123456789";
+    if (crc16(check,9)!=0x29b1u || crc32(check,9)!=0xcbf43926u) return 1;
     if (memcmp(p,expect,sizeof p) || !bounds(61472768,61472640,128) ||
         bounds(61472768,61472640,129) || bounds(61472768,61472768,1) ||
         number("0x100",&n) || n!=256 || !number("-1",&n) ||
@@ -259,6 +416,8 @@ static int selftest(void) {
 }
 static void usage(void) {
     puts("rkboot ls | info | selftest\n"
+         "rkboot boot CODE471.bin CODE472.bin\n"
+         "rkboot hotload CODE472.bin [--run]\n"
          "rkboot read LBA 扇区数 输出文件\n"
          "rkboot verify-zero LBA 扇区数\n"
          "rkboot write LBA 原始镜像 --yes\n"
@@ -279,12 +438,16 @@ int main(int argc,char **argv) {
     else if (argc==5 && !strcmp(op,"write") && !number(argv[2],&lba) && !strcmp(argv[4],"--yes")) mode=5;
     else if (argc==5 && !strcmp(op,"erase") && !number(argv[2],&lba) && !number(argv[3],&count) && !strcmp(argv[4],"--yes")) mode=6;
     else if (argc==3 && !strcmp(op,"erase-all") && !strcmp(argv[2],"--yes")) mode=7;
+    else if (argc==4 && !strcmp(op,"boot")) mode=8;
+    else if ((argc==3 || (argc==4 && !strcmp(argv[3],"--run"))) && !strcmp(op,"hotload")) mode=9;
     if (!mode) { usage(); return 1; }
     libusb_context *ctx=NULL;
     if (libusb_init(&ctx)) { fputs("libusb 初始化失败\n",stderr); return 1; }
     struct link l={0};
     int rc=-1;
     if (mode==1) rc=list_devices(ctx);
+    else if (mode==8) rc=direct_boot(ctx,argv[2],argv[3]);
+    else if (mode==9) { if (!open_loader(ctx,&l)) rc=hotload(&l,argv[2],argc==4); }
     else if (!open_loader(ctx,&l) && !identify(&l)) {
         if (mode==2) {
             printf("自研 Loader / eMMC 用户区\n容量：%" PRIu32 " 扇区 (%.2f GiB)\n擦除组：%u 扇区\n",
