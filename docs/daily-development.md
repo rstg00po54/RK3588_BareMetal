@@ -59,3 +59,9 @@ cmake --build --preset readonly -j
 ## 公共平台接口整理
 
 用户报告 daily-20261203-02 RESET 重启后正常运行，IRAM、DDR DMA 地址与预期一致，HS200/ADMA2 自检和 USB 枚举通过；未提供独立读写回归结果。RESET 按钮与完整掉电不视为等价。daily-20261203-03 新增 loader_platform.h / loader_crc32.h，USB、eMMC、应用校验共用实现。保留各调用路径的轮询上限、写后 DSB 策略、延时单位和原 CRC32 参数。未改变已安装 CODE471/IDB，不需为本轮进入 MaskROM。注意 main.c 同时用于 CODE471 的低速 eMMC 构建，未来重建 IDB 需独立回归；本轮 daily 只更新 CODE472。尚未交叉编译或实机验证新版本。
+
+## CODE472 启动分隔与日志级别
+
+用户报告 daily-20261203-03 启动、版本标记、HS200 ADMA2 自检、MST23 和 RockUSB 枚举均通过，未提供独立读写回归。daily-20261203-04 将 CODE472 启动标题改为单行无前缀的 `=================RK3588 CODE472 LOADER v11.1======================`，与 CODE471 的 SYSTEM BOOT 分隔不同，便于区分两阶段。正常 USB PHY/DWC3/MST23/EP0/FIFO 寄存器值移至详细日志；五阶段、关键 PASS、存储能力和失败信息仍默认显示。失败诊断及 usb regs / usb fw / usb probe 显式输出保留。硬件初始化、读写寄存器顺序和超时参数未主动改动，减少 UART 输出可能影响时间分布，需实机回归。
+
+临时在 UART 执行 log debug / log info 切换等级；若要从启动第一行就记录详细寄存器，构建时执行 `cmake --preset daily -DLOADER_VERBOSE_LOG=ON`。默认日常构建建议显式使用 `-DLOADER_VERBOSE_LOG=OFF`，避免沿用旧 CMake 缓存。此次不需要更新 CODE471/IDB，不需要 MaskROM。尚未交叉编译或实机验证 -04。

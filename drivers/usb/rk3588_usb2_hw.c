@@ -28,6 +28,12 @@
 #define RUN           BIT(31)
 #define HALT          BIT(22)
 
+static void detail(const struct rk3588_usb2_io *io, const char *s, uint64_t v)
+{
+    if (io->debug_value) io->debug_value(s, v);
+    else io->value(s, v);
+}
+
 static int mask_check(const struct rk3588_usb2_io *io, uintptr_t a,
                       uint32_t mask, uint32_t value)
 {
@@ -92,9 +98,9 @@ static int usb_phy_init(const struct rk3588_usb2_io *io,
     if (!mask_check(io, USB_PHY_RESET, BIT(7), 0))
         return 0;
     io->delay_ms(3);
-    io->value("USB HW PHY analog ", io->soc_read(USB2_GRF + 8));
-    io->value("USB HW PHY suspend ", io->soc_read(USB2_GRF + 0xc));
-    io->value("USB HW UTMI status ", io->soc_read(USB2_GRF + 0xc0));
+    detail(io, "USB HW PHY analog ", io->soc_read(USB2_GRF + 8));
+    detail(io, "USB HW PHY suspend ", io->soc_read(USB2_GRF + 0xc));
+    detail(io, "USB HW UTMI status ", io->soc_read(USB2_GRF + 0xc0));
     return 1;
 }
 
@@ -154,9 +160,9 @@ static int usb_core_config(const struct rk3588_usb2_io *io,
                      ~((3u << 12) | BIT(11) | (3u << 4))) |
                     (2u << 12));
     io->delay_ms(100);
-    io->value("USB HW GUCTL1 ", io->read(GUCTL1));
-    io->value("USB HW GUSB2PHYCFG ", io->read(GUSB2PHYCFG));
-    io->value("USB HW GUSB3PIPECTL ", io->read(GUSB3PIPECTL));
+    detail(io, "USB HW GUCTL1 ", io->read(GUCTL1));
+    detail(io, "USB HW GUSB2PHYCFG ", io->read(GUSB2PHYCFG));
+    detail(io, "USB HW GUSB3PIPECTL ", io->read(GUSB3PIPECTL));
     return (io->read(GUCTL1) & BIT(26)) &&
            io->read(GUSB2PHYCFG) == cfg &&
            ((io->read(GCTL) >> 12) & 3u) == 2u;
@@ -175,7 +181,7 @@ static int usb_peripheral_session(const struct rk3588_usb2_io *io)
         return 0;
     io->delay_ms(2);
     uint32_t status = io->soc_read(USB2_GRF + 0xc0);
-    io->value("USB HW raw UTMI ", status);
+    detail(io, "USB HW raw UTMI ", status);
     if (status & BIT(6)) {
         if (!mask_check(io, USB2_GRF + 8, 3u, 3u) ||
             !mask_check(io, USB2_GRF + 0x10, 0xcu, 0xcu))
@@ -183,8 +189,8 @@ static int usb_peripheral_session(const struct rk3588_usb2_io *io)
     } else {
         io->log("USB HW no BVALID; physical detection retained\n");
     }
-    io->value("USB HW BVALID PHY ", io->soc_read(USB2_GRF + 8));
-    io->value("USB HW BVALID GRF ", io->soc_read(USB2_GRF + 0x10));
+    detail(io, "USB HW BVALID PHY ", io->soc_read(USB2_GRF + 8));
+    detail(io, "USB HW BVALID GRF ", io->soc_read(USB2_GRF + 0x10));
     io->write(DEVTEN, 0);
     io->write(DALEPENA, 0);
     io->write(DCFG, io->read(DCFG) & ~((127u << 3) | 7u | BIT(22)));

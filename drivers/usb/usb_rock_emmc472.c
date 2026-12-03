@@ -243,9 +243,10 @@ static int usb_mst23_policy(void) {
     }
     for (unsigned i=0;i<2;++i) {
         saved[i]=soc_read(addr[i]);
-        val("USB MST23 before ",((uint64_t)addr[i]<<32)|saved[i]);
+        debug_val("USB MST23 before ",((uint64_t)addr[i]<<32)|saved[i]);
         if ((saved[i]&0xffff0000u)!=0xffff0000u ||
             ((saved[i]&0xffffu)!=0xffffu && (saved[i]&0xffffu)!=0)) {
+            val("USB MST23 unexpected value ",((uint64_t)addr[i]<<32)|saved[i]);
             msg("USB MST23 unexpected baseline; no write\n");
             return 0;
         }
@@ -255,8 +256,9 @@ static int usb_mst23_policy(void) {
             *(volatile uint32_t *)addr[i]=saved[i]&0xffff0000u;
         barrier();
         uint32_t got=soc_read(addr[i]);
-        val("USB MST23 after ",((uint64_t)addr[i]<<32)|got);
+        debug_val("USB MST23 after ",((uint64_t)addr[i]<<32)|got);
         if (got!=(saved[i]&0xffff0000u)) {
+            val("USB MST23 failed readback ",((uint64_t)addr[i]<<32)|got);
             for (unsigned j=0;j<=i;++j) {
                 *(volatile uint32_t *)addr[j]=saved[j];
                 barrier();
@@ -322,10 +324,14 @@ static int reset_device(void) {
     return wait(DCTL, RESET, 0, 500) && wait(DSTS, HALT, HALT, 500);
 }
 
+/* 保留寄存器读取动作，仅控制正常值的输出。失败值继续使用 val。 */
+static void usb_hw_debug_value(const char *s, uint64_t v) {
+    debug_val(s, v);
+}
 static const struct rk3588_usb2_io usb_hw_io = {
     .read=rd, .write=wr, .soc_read=soc_read, .soc_mask=soc_mask,
     .delay_ms=delay, .halt=halt_device, .device_reset=reset_device,
-    .log=msg, .value=val
+    .log=msg, .value=val, .debug_value=usb_hw_debug_value
 };
 
 /* 保留 V2 的事件环，独立的固定 DDR TRB、SETUP、DATA 和状态区域。 */
@@ -1358,11 +1364,9 @@ static int ep0_connect_config(unsigned speed) {
                   (ep<<25)|(1u<<8)|(1u<<10),0)) return 0;
     }
     ++ep0_modify_count;
-    if (ep0_modify_count<=8 || loader_log_verbose) {
-        val("EP0 connect modify ",ep0_modify_count);
-        val("EP0 setup start result ",ep0_start_cmd[0]);
-        debug_val("EP0 setup HWO ",trb4[3]&1u);
-    }
+    debug_val("EP0 connect modify ",ep0_modify_count);
+    debug_val("EP0 setup start result ",ep0_start_cmd[0]);
+    debug_val("EP0 setup HWO ",trb4[3]&1u);
     return 1;
 }
 static int poll_ep(void) {
@@ -1448,7 +1452,8 @@ void usb_main(void) {
     uint64_t hz, pc;
     __asm__ volatile("mrs %0,cntfrq_el0" : "=r"(hz));
     __asm__ volatile("adr %0,_start" : "=r"(pc));
-    msg("\n===== RK3588 Resident Loader v11.1 =====\n");
+    raw_text("\r\n=================RK3588 CODE472 LOADER v11.1======================\r\n");
+    log_line_start = 1;
 #ifdef LOADER_BUILD_TAG
     msg("Build tag: " LOADER_BUILD_TAG "\n");
 #endif
@@ -1549,8 +1554,8 @@ usb_start:
 #if LOADER_USB_MST23
     if (!usb_mst23_policy()) goto fail;
 #endif
-    val("USB2 UTMI width ",usb_phy_width);
-    val("GUSB2PHYCFG awake ",rd(0xc200));
+    debug_val("USB2 UTMI width ",usb_phy_width);
+    usb_hw_debug_value("GUSB2PHYCFG awake ",rd(0xc200));
     unsigned pending = rd(CNT) & 0xfffcu;
     if (pending > 256) {
         msg("old count invalid\n");
@@ -1612,9 +1617,9 @@ usb_start:
         if (!cmd4(ep, 2, 1, 0, 0)) goto fail;
     wr(0xc720, 3);
     if (!arm4()) goto fail;
-    val("EP0 initial setup start result ",ep0_start_cmd[0]);
-    val("USB TXFIFO0 ",rd(0xc300));
-    val("USB RXFIFO0 ",rd(0xc380));
+    debug_val("EP0 initial setup start result ",ep0_start_cmd[0]);
+    usb_hw_debug_value("USB TXFIFO0 ",rd(0xc300));
+    usb_hw_debug_value("USB RXFIFO0 ",rd(0xc380));
     debug_msg("USB EP0 TRB armed\n");
     usb_reg_capture(usb_reg_armed);
     usb_armed_valid=1;

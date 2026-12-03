@@ -14,7 +14,8 @@ struct rk3588_usb2_io {
     int (*halt)(void);
     int (*device_reset)(void);
     void (*log)(const char *);
-    void (*value)(const char *, uint64_t);
+    void (*value)(const char *, uint64_t); /* failures: always visible */
+    void (*debug_value)(const char *, uint64_t); /* optional successful register detail */
 };
 
 int rk3588_usb2_hw_init(const struct rk3588_usb2_io *io,
