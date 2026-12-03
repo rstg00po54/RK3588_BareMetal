@@ -456,11 +456,14 @@ static int shell_loop(struct link *l) {
 static int find_stage(libusb_context *ctx,int stage,unsigned seconds,
                       libusb_device_handle **handle) {
     const struct timespec interval={0,200000000};
+    fprintf(stderr,"USB 阶段 %d: 开始扫描设备（目标等待 %u 秒）\n",stage,seconds);
     for (unsigned attempt=0;attempt<=seconds*5; ++attempt) {
         libusb_device **list=NULL, *found=NULL;
+        if (!attempt) fputs("USB: libusb_get_device_list...\n",stderr);
         ssize_t n=libusb_get_device_list(ctx,&list);
         unsigned targets=0;
-        if (n<0) return -1;
+        if (n<0) { fprintf(stderr,"USB 扫描失败: %s\n",libusb_error_name((int)n)); return -1; }
+        if (!attempt) fprintf(stderr,"USB: 扫描完成，共 %zd 台设备\n",n);
         for (ssize_t i=0;i<n;++i) {
             struct libusb_device_descriptor d;
             if (libusb_get_device_descriptor(list[i],&d)) continue;
@@ -475,7 +478,12 @@ static int find_stage(libusb_context *ctx,int stage,unsigned seconds,
                 found=list[i];
         }
         int rc=-1;
-        if (targets==1 && found) rc=libusb_open(found,handle);
+        if (targets==1 && found) {
+            fprintf(stderr,"USB 阶段 %d: 打开 %03u:%03u...\n",stage,
+                    libusb_get_bus_number(found),libusb_get_device_address(found));
+            rc=libusb_open(found,handle);
+            if (rc) fprintf(stderr,"USB 打开失败: %s\n",libusb_error_name(rc));
+        }
         libusb_free_device_list(list,1);
         if (targets>1) {
             fputs("检测到多个相关 USB 设备，拒绝继续。\n",stderr);
@@ -500,7 +508,9 @@ static int direct_boot(libusb_context *ctx,const char *first,const char *second)
     static unsigned char a[524288u+2u];
     unsigned char b[65536], sig[8];
     unsigned alen,blen;
+    fprintf(stderr,"boot: 读取镜像 %s\n",first);
     if (raw_image_limit(first,a,&alen,0,524288u)) return -1;
+    fprintf(stderr,"boot: 已读取 %u bytes，检查镜像\n",alen);
     if (second) {
         if (raw_image(second,b,&blen,1)) return -1;
     } else {
@@ -519,6 +529,7 @@ static int direct_boot(libusb_context *ctx,const char *first,const char *second)
     }
     uint16_t crc=crc16(a,alen);
     a[alen]=(unsigned char)(crc>>8); a[alen+1]=(unsigned char)crc;
+    fprintf(stderr,"boot: 镜像检查完成，CRC16=%04x，等待 MaskROM\n",(unsigned)crc);
     libusb_device_handle *dev=NULL;
     if (find_stage(ctx,0,3,&dev)) return -1;
     printf("发送 %s: %u bytes\n",second?"CODE471":"完整 Loader",alen);
@@ -530,12 +541,17 @@ static int direct_boot(libusb_context *ctx,const char *first,const char *second)
             if (rc<0 && off+n==alen+2) {
                 puts("末包状态未确认；仅以自研设备枚举确认，不重发。");
             } else {
+                fprintf(stderr,"BootROM 下载失败: offset=%u len=%u rc=%d (%s)\n",
+                        off,n,rc,rc<0?libusb_error_name(rc):"short transfer");
                 libusb_close(dev);
                 return -1;
             }
         }
         off+=n;
+        if (!(off%16384u) || off==alen+2u)
+            fprintf(stderr,"BootROM 下载进度: %u/%u bytes\n",off,alen+2u);
     }
+    fputs("BootROM 下载阶段结束，等待新设备枚举\n",stderr);
     libusb_close(dev); dev=NULL;
     if (!second) {
         if (find_stage(ctx,2,60,&dev)) return -1;
@@ -767,7 +783,10 @@ int main(int argc,char **argv) {
     else if (argc==5 && !strcmp(op,"update-loader") && !strcmp(argv[4],"--yes")) mode=14;
     if (!mode) { usage(); return 1; }
     libusb_context *ctx=NULL;
-    if (libusb_init(&ctx)) { fputs("libusb 初始化失败\n",stderr); return 1; }
+    if (mode==8) fputs("boot: libusb_init...\n",stderr);
+    int usb_init_rc=libusb_init(&ctx);
+    if (usb_init_rc) { fprintf(stderr,"libusb 初始化失败: %s\n",libusb_error_name(usb_init_rc)); return 1; }
+    if (mode==8) fputs("boot: libusb_init OK\n",stderr);
     struct link l={0};
     int rc=-1;
     if (mode==1) rc=list_devices(ctx);

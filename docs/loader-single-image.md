@@ -49,3 +49,7 @@ sudo build/rkboot/rkboot info
 ## 失败恢复
 
 如果 BootROM 拒收大镜像、远端 CRC 错误或 USB 未枚举，记录完整 UART 及主机输出，不自动重发。断电重新进入 MaskROM，使用已知正常旧双文件命令。未交叉编译和未实机验证本新增路径。
+
+## 主机无输出卡住的排查
+
+发送镜像提示原先在 libusb_init、文件校验、USB 扫描与打开后才输出；无发送提示不能推断大镜像已经下载。新增主机阶段日志（stderr），不修改固件与 USB 协议。先结束之前被 Ctrl-Z 暂停的 boot 进程（确认不是其他写擦任务），断电进入 MaskROM，检查 VMware USB 连接是否交给 Ubuntu，使用 lsusb 和 rkboot ls 确认。若 lsusb 自身卡住，先检查宿主机 USB 转发和 Linux 进程 D 状态；timeout 也不能保证中断不可中断内核调用。重新编译上位机后再次单镜像下载，按最后一条阶段日志定位。发送进度按16KiB打印，错误报告 offset/len/rc；仍保留末包状态未确认后只等待枚举、不自动重发的行为。尚未实机验证该诊断版本。
