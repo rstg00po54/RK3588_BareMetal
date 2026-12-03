@@ -79,7 +79,7 @@ uint64_t emmc_probe_dma_ticks(void);
 static unsigned hot_state, hot_size, hot_done, hot_jump;
 static unsigned reboot_pending;
 static unsigned usb_service, usb_mmio_ok;
-static unsigned usb_retry, usb_phy_width=16, usb_freeclk=0;
+static unsigned usb_retry, usb_phy_width=16, usb_freeclk=0, usb_grf_phystatus;
 static unsigned usb_events, usb_device_events;
 static uint32_t ep0_start_cmd[2];
 static unsigned ep0_modify_count;
@@ -1496,13 +1496,36 @@ usb_start:
      * (commit 9d39a56922878562b263e45f45523021cf5e7789).
      * The controller has stopped DMA; do not touch OTG1 or USBDP PHY. */
     val("USB3OTG0 CON1 before ",soc_read(0xfd5ac01cul));
-    soc_mask(0xfd5ac01cul,0xffffu,0x0188u);
+    /* BSP USB2 PHY pipe_phystatus field: optional 0x0189 when
+     * rockchip,sel-pipe-phystatus is selected. Keep 0x0188 default
+     * pending board-specific verification; test 0x0189 from UART. */
+    uint32_t usb_con1=0x0188u|usb_grf_phystatus;
+    soc_mask(0xfd5ac01cul,0xffffu,usb_con1);
     val("USB3OTG0 CON1 UTMI ",soc_read(0xfd5ac01cul));
     delay(2);
-    if ((soc_read(0xfd5ac01cul)&0xffffu)!=0x0188u) {
+    if ((soc_read(0xfd5ac01cul)&0xffffu)!=usb_con1) {
         msg("USB3OTG0 UTMI clock select readback failed\n");
         goto fail;
     }
+    /* Real PHY reset: SRST_OTGPHY_U3_0 = PMU1CRU reset4 bit7.
+     * Vendor Linux rockchip_usb2phy_power_on resets this PHY when
+     * leaving suspend, then waits for UTMI clock stability.
+     * Device is halted, no active DMA, only USB2 PHY0 is affected. */
+    if ((rd(DCTL)&RUN) || !(rd(DSTS)&HALT)) goto fail;
+    val("USB2 physical reset before ",soc_read(USB_PHY_RESET));
+    soc_mask(USB_PHY_RESET,1u<<7,1u<<7);
+    delay(1);
+    if (!(soc_read(USB_PHY_RESET)&(1u<<7))) {
+        soc_mask(USB_PHY_RESET,1u<<7,0);
+        msg("USB2 physical reset assert failed\n");
+        goto fail;
+    }
+    soc_mask(USB_PHY_RESET,1u<<7,0);
+    delay(3);
+    val("USB2 physical reset after ",soc_read(USB_PHY_RESET));
+    val("USB2 physical reset UTMI ",soc_read(USB2_GRF+0xc0));
+    if (soc_read(USB_PHY_RESET)&(1u<<7)) goto fail;
+    msg("USB2 physical reset PASS\n");
     if (!reset_device()) goto fail;
     if (!usb_core_phy_reset()) goto fail;
     }
@@ -1627,6 +1650,7 @@ usb_start:
         wr(0xc404,0);
         usb_phy_width=usb_retry&255u;
         usb_freeclk=!!(usb_retry&256u);
+        usb_grf_phystatus=!!(usb_retry&512u);
         usb_retry=0;
         delay(300);
         goto usb_start;
@@ -1691,6 +1715,7 @@ shell_only:
     if (usb_retry) {
         usb_phy_width=usb_retry&255u;
         usb_freeclk=!!(usb_retry&256u);
+        usb_grf_phystatus=!!(usb_retry&512u);
         usb_retry=0;
         goto usb_start;
     }

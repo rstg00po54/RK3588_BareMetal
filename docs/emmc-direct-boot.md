@@ -86,3 +86,5 @@ DDR 四通道、flashboot CRC32 和 resident shell，随后再接 USB。
 未实机或交叉编译验证。保留先前 VBUS 诊断修正。后续如果失败，优先核对 GUCTL1 entry/armed、板级 PHY 供电与复位时序，不改 DDR/eMMC。
 
 实机 a1f452c：VBUS control=0xc，UTMI16=0x00101408，GUCTL1=0x0404018a 均成功读回，但日志仍未出现 RockUSB ready。新增参考 Rockchip U-Boot next-dev drivers/usb/dwc3/core.c 的 dwc3_core_soft_reset：在 OTG0 device reset 完成、DMA 已停止后，清除旧 event buffer / DALEPENA，再置 GCTL[11]、GUSB3PIPECTL0[31]、GUSB2PHYCFG[31]，等待100ms，解除两个 PHY 接口复位，再等100ms，解除 core reset，检查位清零及 device halted。后续仍按原流程配置 UTMI/GUCTL1/event/EP0。仅非 legacy 路径执行；未重置共享 USBDP 模拟模块，未改 DDR/eMMC/IDB。尚未交叉编译或实机验证。若仍无事件，比较新版 usb regs 与同版本 legacy 快照的 GUCTL1 和控制器状态，并继续验证板级 PHY/VBUS 角色控制，而非重复调整位宽。
+
+实机 77d6f42：DWC3 core/PHY interface reset PASS，VBUS/UTMI/GUCTL1 正常读回，未见 RockUSB ready。Rockchip kernel develop-6.1 rockchip_usb2phy_power_on 对 RK3588 OTG 退出 suspend 还执行 SoC PHY reset；rst-rk3588.c 映射 SRST_OTGPHY_U3_0 到 PMU1CRU reset4 bit7 (fd7f0a10)，新增在控制器 halt 后、第二次设备软复位前脉冲该位，检查 assert/deassert 并等待 UTMI 3ms。另提供 UART usb retrybsp（16bit/no freeclk/USB3OTG0_CON1=0x0189）以对照 BSP rockchip,sel-pipe-phystatus 选择；usb retry16 恢复 0x0188。尚未确认具体板级 DTS 是否需要此可选项，不作为默认。legacy 不变，DDR/eMMC/IDB 不变。未交叉编译及实机验证。
