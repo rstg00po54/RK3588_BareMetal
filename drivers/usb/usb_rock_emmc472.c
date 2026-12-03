@@ -453,7 +453,7 @@ static int bulk_guards(void) {
 static int read_guards(void) {
     for (unsigned j = 0; j < 16; ++j) {
         if (READ_PRE[j] != MARK || READ_POST[j] != MARK) return 0;
-#if LOADER_IRAM
+#if LOADER_USB_DMA_IRAM
         if (((volatile uint32_t *)(USB_LARGE_BUF-64))[j] != MARK ||
             ((volatile uint32_t *)(USB_LARGE_BUF+READ_MAX_SECTORS*512u))[j] != MARK)
             return 0;
@@ -472,7 +472,7 @@ static int bulk_xfer(unsigned ep, unsigned len) {
     volatile uint32_t *trb = ep == 2 ? OUT_TRB : IN_TRB;
     uintptr_t a = ep == 3 && len > BULK_LEN ? READ_BUF_ADDR :
                   (uintptr_t)(ep == 2 ? BULK_OUT : BULK_IN);
-#if LOADER_IRAM
+#if LOADER_USB_DMA_IRAM
     /* The eMMC master keeps the proven DDR ADMA area. CPU copies
      * finished data to IRAM, so USB never accesses DDR. */
     if (ep == 3 && len > BULK_LEN) {
@@ -1433,11 +1433,18 @@ void usb_main(void) {
     __asm__ volatile("adr %0,_start" : "=r"(pc));
     msg("\n===== RK3588 Resident Loader v11.1 =====\n");
 #if LOADER_IRAM
-    msg("IRAM resident / USB DMA (eMMC ADMA stays DDR)\n");
     val("CODE472 entry ",pc);
+#if LOADER_USB_DMA_IRAM
+    msg("IRAM resident / USB DMA (eMMC ADMA stays DDR)\n");
     val("USB IRAM event ring ",RING);
     val("USB IRAM EP0 TRB ",USB_DMA_ADDR(0x200u));
     val("USB IRAM large buffer ",USB_LARGE_BUF);
+#else
+    msg("IRAM resident / DDR USB DMA A/B (direct eMMC buffer)\n");
+    val("USB DDR event ring ",RING);
+    val("USB DDR EP0 TRB ",USB_DMA_ADDR(0x200u));
+    val("USB DDR large buffer ",READ_BUF_ADDR);
+#endif
 #else
     debug_val("code472 base ", pc);
 #endif
@@ -1565,7 +1572,7 @@ usb_start:
     for (unsigned j = 0; j < 16; ++j) {
         READ_PRE[j] = MARK;
         READ_POST[j] = MARK;
-#if LOADER_IRAM
+#if LOADER_USB_DMA_IRAM
         ((volatile uint32_t *)(USB_LARGE_BUF-64))[j]=MARK;
         ((volatile uint32_t *)(USB_LARGE_BUF+READ_MAX_SECTORS*512u))[j]=MARK;
 #endif

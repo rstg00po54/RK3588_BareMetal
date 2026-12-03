@@ -130,3 +130,17 @@ cmake --build build/iramboot -j
 ### 实机通过记录（2026-12-03，d7f58a4）
 
 LOADER_IRAM=ON、LOADER_USB_MST23=ON，从 eMMC LBA2048 的 RLB1 payload 自主冷启动：CODE472 entry=0xff0c1000，event ring=0xff0dd100，EP0 TRB=0xff0dd300，大缓冲=0xff0de400。MST23 两处从 0xffffffff 回读为 0xffff0000，USB MST23 policy PASS，随后 USB High Speed / RockUSB ready。usb probe 100ms：SOF=0x323（803），all events=0x323，frame 0x1a44 -> 0x1d71，GBUSERRADDR0/1 均为 0。Ubuntu VMware 内 rkboot ls 识别 2207:350b 自研 Loader，info 返回 61472768 扇区、29.31 GiB，read 2048 128 /tmp/iram-read.bin 完成 128/128。此为冷启动枚举及 64KiB 实际读取完成的证据；文件内容尚未与原 payload 比较，重复冷启动、长时间吞吐和 IRAM 写入版未验证。保留现有选项和已验证的救援写入器，不修改权限范围或代码。后续先 cmp payload 前64KiB，再做重复冷启动和 DDR DMA 独立对照，最后研究最小授权。
+
+### 第二阶段：独立验证 DDR DMA（不改变已通过的 IRAM 版本）
+
+新增 LOADER_USB_DMA_DDR=ON（默认 OFF，仅允许 LOADER_IRAM=ON 且 LOADER_USB_MST23=ON）。保持 CODE472、BSS、栈在 IRAM，保持两处 MST23 已验证权限、DDR 初始化、PHY、只读存储策略和 eMMC ADMA 完全不变。仅将全部 USB DMA 地址切回原 DDR 布局，64KiB 读取直接使用 eMMC DDR 缓冲，取消 IRAM 拷贝。原 IRAM 版默认行为不变。此对照验证 USB DMA DDR 访问是否随权限修复恢复，不代表最小权限已确定。未交叉编译及实机验证。
+
+```sh
+cmake -S . -B build/iram-ddr-dma -DDDR_LARGE_SRAM=ON -DDDR_EMMC_BOOT=ON -DLOADER_IRAM=ON -DLOADER_USB_MST23=ON -DLOADER_USB_DMA_DDR=ON -DLOADER_DISPLAY=ON -DEMMC_SPEED_TEST=2 -DEMMC_MULTI_READ=ON -DEMMC_ADMA2=ON -DEMMC_ADMA_FAST=ON -DEMMC_HS200=ON
+cmake --build build/iram-ddr-dma -j
+# 先保存已验证 build/iramboot/bin/loader-payload.bin，不重新编译或覆盖
+# MaskROM 使用旧 build/flash CODE471 + CODE472 写入器，仅更新 LBA2048
+# 冷启动后 usb probe / rkboot ls / info / read 2048 128
+# cmp -n "$(stat -c %s build/iram-ddr-dma/bin/loader-payload.bin)" build/iram-ddr-dma/bin/loader-payload.bin /tmp/ddr-dma-read.bin
+# 该镜像通常小于 64KiB，仅比较原 payload 的真实长度，不能强制比较64KiB。
+```
