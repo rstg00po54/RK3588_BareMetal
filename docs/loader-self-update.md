@@ -56,3 +56,7 @@ sudo build/rkboot/rkboot write 2048 "$D/old-slot.bin" --yes
 ## 实机验证记录（2026-12-03，376890b）
 
 固件及 C 上位机编译通过。旧 MaskROM RAM writer 安装 build/iram-update/bin/loader-payload.bin：109/109 扇区，WRITE + READBACK PASS。随后运行支持 UPD1 的 Loader，使用 update-loader 对同一 CODE472 进行更新：完整旧槽备份129/129扇区，上传 CRC32 PASS（55296 bytes，5b794d9d），LOADER UPDATE + READBACK PASS。说明专用更新协议、固定槽正文及头的写入校验和主机独立比较已实机通过。更新后断电冷启动尚未报告，异版本升级、掉电容错、双槽回滚尚未验证。保留本次 old-slot.bin 及原 MaskROM 救援写入器。
+
+### 更新后启动检查
+
+随后用户报告 rkboot ls 识别 003:042 2207:350b 自研 Loader，info 返回 61472768 扇区 (29.31 GiB)、擦除组1024扇区。按上一轮要求执行的更新后启动检查通过；本次未附完整冷启动 UART 日志，尚不能独立确认断电过程，异版本更新和掉电容错仍待验证。
