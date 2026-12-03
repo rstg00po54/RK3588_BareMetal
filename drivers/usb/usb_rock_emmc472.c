@@ -1424,6 +1424,23 @@ usb_start:
     usb_mmio_ok=1;
     if (!LOADER_USB_LEGACY) {
     if (!usb2phy_prepare()) goto fail;
+    /* MaskROM comparison: USB2PHY_GRF_CON4 is 0x000c in the
+     * working peripheral path, 0 in eMMC cold boot. Bits 3:2 select
+     * software VBUSVALID/BVALID and assert them. Use only when the
+     * PHY already reports BVALID; this does not source VBUS power.
+     * Reference: Linux phy-rockchip-usbdp.c rk3588 bvalid_grf_con.
+     * Fixed-device diagnostic; complete detach recovery is separate. */
+    val("USB2 VBUS control before ",soc_read(USB2_GRF+16));
+    if (!(soc_read(USB2_GRF+16)&(1u<<3)) &&
+        (soc_read(USB2_GRF+0xc0)&(1u<<6))) {
+        soc_mask(USB2_GRF+16,0x000cu,0x000cu);
+        delay(2);
+        if ((soc_read(USB2_GRF+16)&0xcu)!=0xcu) {
+            msg("USB2 VBUS control readback failed\n");
+            goto fail;
+        }
+    }
+    val("USB2 VBUS control after ",soc_read(USB2_GRF+16));
     if (loader_log_verbose) snapshot();
     if (halt_device()) {
         debug_msg("old halt pass\n");
