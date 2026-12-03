@@ -383,7 +383,12 @@ static int read_guards(void) {
     return 1;
 }
 static int bulk_xfer(unsigned ep, unsigned len) {
-    if ((ep != 2 && ep != 3) || !len ||
+    /* A rejected data-IN CBW can terminate its data stage with a
+     * zero-length IN packet, then return a failed CSW. Never accept
+     * a zero-length OUT or use ZLP for ordinary successful reads. */
+    if ((ep != 2 && ep != 3) ||
+        (!len && (ep != 3 || S.bulk_phase != 2 || !S.csw_status ||
+                  S.in_len != 0 || !S.residue)) ||
         len > (ep == 2 ? BULK_LEN : READ_MAX_SECTORS * 512u)) return 0;
     volatile uint32_t *trb = ep == 2 ? OUT_TRB : IN_TRB;
     uintptr_t a = ep == 3 && len > BULK_LEN ? READ_BUF_ADDR :
@@ -950,10 +955,26 @@ static int rock_cbw(unsigned actual) {
             return rock_data(count * 512u);
         }
     }
-    /* 无数据的未知命令返回失败；有数据的未知命令终止连接，
-     * 不把 CSW 当成数据，不接收写入 payload，不操作存储。 */
+    /* Unknown command: never touch storage. Report the actual CBW
+     * unconditionally, even with info logging. For data IN, finish
+     * with a short (zero-length) data packet and a failed CSW with
+     * the original full residue; do not present CSW as data.
+     * Unsupported data OUT still fails closed: no payload is accepted. */
     msg("rockusb unsupported; no storage access\n");
+    val("unsupported opcode ",op);
+    val("unsupported direction ",p[12]);
+    val("unsupported length ",S.residue);
+    val("unsupported CDB length ",p[14]);
+    for (unsigned i=0;i<p[14];++i)
+        val("unsupported CDB byte ",((uint32_t)i<<8)|p[15+i]);
     if (!S.residue) return rock_csw();
+    if (p[12]==0x80) {
+        S.bulk_phase=2;
+        S.in_len=0;
+        msg("rockusb rejected IN; ZLP then failed CSW\n");
+        return bulk_xfer(3,0);
+    }
+    msg("rockusb rejected OUT; halt for safety\n");
     return 0;
 }
 static int bulk_event(unsigned ep, unsigned type, unsigned st, uint32_t e) {

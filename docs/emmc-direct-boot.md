@@ -100,3 +100,5 @@ daf2579 实机的 0x0188 和 0x0189 均未见 RockUSB ready。停止把多个初
 复核：采样原始 BVALID 前将 PHY CON2[1:0] 恢复为实机初始值 0，而不是 U-Boot 软件控制关闭编码 2（可能强制无效）。有物理 VBUS 时才使能软件路由；没有 VBUS 时保留物理检测。
 
 实机 91dfb14 同一 CODE472 对照：eMMC 启动 event/reset/connect/setup=0；旧 build/flash CODE471 MaskROM 下载同一 CODE472 成功 High Speed/RockUSB ready，events=80，device=6，reset=1，connect=1，setup=16。RAM 路径 CODE471 已完成 USB 枚举，eMMC 路径直接 PIO load/jump，且 CODE471 构建配置不同。不能据此直接认定 DMA firewall 问题。增加 UART usb probe：在正常事件循环中临时开启 DEVTEN.SOFEN(bit7) 100ms，统计 SOF(type7) 和全部事件增量、前后 frame、GBUSERRADDR0/1；恢复原事件 mask，保留现有 EP0/批量处理。无 SOF 仍不能单独证明 DMA 故障，需结合真实主机 SOF/插拔状态。增加只读总线错误及 LTSSM 快照。未改 PHY、DDR、CODE471 或 IDB。未交叉编译/实机验证。
+
+实机 a9c63df：RAM 已完成 High Speed/RockUSB ready；usb probe 100ms 得到 803 个 SOF 事件，GBUSERRADDR0/1=0，证明 RAM 环境事件 DMA 正常。之后 rockusb unsupported; no storage access / final halt pass，rounds=2，原实现对未知带数据 CBW 返回 0，导致控制器主动停止。新增无条件记录 opcode、方向、请求长度及 CDB 字节；对落入 unknown 分支的 data-IN 请求发送 ZLP 终止数据阶段，再发送 failed CSW，保留完整 residue，不伪造数据；未知带数据 OUT 仍停机拒绝，不开放存储访问。仅修改通用 unknown 分支，不改变有效命令、写入边界、USB 硬件或 SOF 诊断。尚未确认实际未知 opcode 或方向，ZLP/CSW 兼容性尚未实机验证；若仍 halt，查看新日志。eMMC 冷启动 SOF 数据仍待确认。
