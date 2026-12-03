@@ -102,3 +102,5 @@ daily-20261203-06 实机更新、flashboot CRC32、版本标记、USB HS 枚举�
 ### -10 软件复位实机结果
 
 用户通过 UART 执行 reboot，CRU_GLB_RST_CON 0→0x0c；PMU1GRF_SOC_CON1 0→0xffff，PMU1SGRF_SOC_CON0 0x18→0x1f，PMU1GRF_SOC_CON7 0→0x3000，PMU1SGRF_SOC_CON14 0→0x20，PMU0IOC 0x20 保持。全部读回通过。随后 CODE471 cold pass / dsu pass，四通道训练通过，容量0x100000000，reference policy pass；flashboot CODE472 CRC32 PASS，-10 从 eMMC 启动，HS200/ADMA2 自检、MST23、USB HS 480Mbps 枚举、RockUSB ready 均通过。与 -09 仅 CRU/PMU 联动仍 not cold map 的结果形成对照。确认这一轮 UART 软件复位及重启成功；尚未确认连续多次复位、USB 主机 reboot 及 VMware 重新接管稳定性，不把单次成功视为全面验证。建议先运行 info，再执行主机 reboot 并重复确认版本、冷态及 info，失败时保留硬件 RESET/MaskROM 恢复路径。未改动固件。
+
+用户随后确认主机端 rkboot reboot 也可用。UART 和 USB 主机发起的软件复位均有成功实测反馈；连续复位次数及独立读写压力测试未提供。日常可用 update-loader 成功后执行 rkboot reboot，重枚举后运行 info 验证；保留 RESET 与 MaskROM 恢复路径。
