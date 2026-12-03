@@ -235,6 +235,51 @@ static void usb_reg_compare(void) {
         msg("\n");
     }
 }
+#if LOADER_USB_MST23
+/* Experimental board policy: the same CODE472 works after MaskROM
+ * with both MST23 registers = 0xffff0000; autonomous eMMC has
+ * 0xffffffff. Match only that master's measured low half. Preserve
+ * upper half, all other masters, region maps and enable controls.
+ * Run with DWC3 stopped, before programming the DMA event ring.
+ * Not a production secure-memory policy; master identity inferred
+ * from the paired board snapshots, not yet verified by hardware test. */
+static int usb_mst23_policy(void) {
+    static const uintptr_t addr[]={0xfe03009cu,0xfe03809cu};
+    uint32_t saved[2];
+    if ((rd(DCTL)&RUN) || !(rd(DSTS)&HALT)) {
+        msg("USB MST23 policy refused: controller not halted\n");
+        return 0;
+    }
+    for (unsigned i=0;i<2;++i) {
+        saved[i]=soc_read(addr[i]);
+        val("USB MST23 before ",((uint64_t)addr[i]<<32)|saved[i]);
+        if ((saved[i]&0xffff0000u)!=0xffff0000u ||
+            ((saved[i]&0xffffu)!=0xffffu && (saved[i]&0xffffu)!=0)) {
+            msg("USB MST23 unexpected baseline; no write\n");
+            return 0;
+        }
+    }
+    for (unsigned i=0;i<2;++i) {
+        if (saved[i]&0xffffu)
+            *(volatile uint32_t *)addr[i]=saved[i]&0xffff0000u;
+        barrier();
+        uint32_t got=soc_read(addr[i]);
+        val("USB MST23 after ",((uint64_t)addr[i]<<32)|got);
+        if (got!=(saved[i]&0xffff0000u)) {
+            for (unsigned j=0;j<=i;++j) {
+                *(volatile uint32_t *)addr[j]=saved[j];
+                barrier();
+                val("USB MST23 rollback ",((uint64_t)addr[j]<<32)|soc_read(addr[j]));
+            }
+            msg("USB MST23 readback failed\n");
+            return 0;
+        }
+    }
+    msg("USB MST23 policy PASS\n");
+    return 1;
+}
+#endif
+
 /* Read-only firewall snapshot, documented ranges from TF-A RK3588
  * drivers/secure/secure.h. Do not modify master permissions or regions.
  * Compare the exact same loader in MaskROM and autonomous eMMC boot. */
@@ -1474,6 +1519,9 @@ usb_start:
         msg("USB HW init failed\n");
         goto fail;
     }
+#if LOADER_USB_MST23
+    if (!usb_mst23_policy()) goto fail;
+#endif
     val("USB2 UTMI width ",usb_phy_width);
     val("GUSB2PHYCFG awake ",rd(0xc200));
     unsigned pending = rd(CNT) & 0xfffcu;

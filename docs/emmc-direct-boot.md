@@ -115,3 +115,14 @@ cmake --build build/iramboot -j
 # MaskROM RAM 对照: old build/flash CODE471 + build/iramboot CODE472
 # 冷启动安装: old build/flash CODE471+CODE472 writer, only LBA2048 payload
 ```
+
+## Master 23 冷启动权限 A/B 对照
+
+同一 IRAM CODE472 实机 RAM/eMMC 快照：0xfe03009c、0xfe03809c（MST23）冷启动均 0xffffffff，MaskROM 下载均 0xffff0000；0xfe0380a8（MST26）冷 0x0000ffff、RAM 0xffffffff；其他已读 firewall 项一致。IRAM 冷启动 GBUSERRADDR0=0xff0dd300（EP0 TRB），RAM=0；DDR 冷启动此前 0x02002200。MST23 为 USB master 的强候选，尚需实机验证，MST26 不改。LOADER_USB_MST23=ON 为显式只读非 legacy 自主启动诊断，默认关闭。在 USB 硬件初始化后且控制器停止、事件环编程前，仅将两处 MST23 的低16位设为正常 MaskROM 观测值0，保留高16位、所有其他 master、region map、enable；先校验两个旧值，回读异常尝试恢复并停止 USB。该权限范围大于 DMA 缓冲区，不是生产安全策略。下一步若通过，再确认最小权限/区域，保持 IRAM 架构。无 CODE471/IDB、DDR 训练或 PHY 修改，未交叉编译/实机验证。
+
+```sh
+cmake -S . -B build/iramboot -DLOADER_USB_MST23=ON
+cmake --build build/iramboot -j
+# 先使用已知可写的 build/flash/bin/code471.bin + build/flash/bin/code472.bin 进入 MaskROM RAM writer
+# 只写 LBA2048 的 build/iramboot/bin/loader-payload.bin，再断电正常启动
+```
