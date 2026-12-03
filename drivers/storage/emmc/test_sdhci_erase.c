@@ -30,6 +30,14 @@ int main(void) {
     assert(!emmc_erase_window_ok(65536,100000,2048,65536,2047));
     assert(!emmc_erase_window_ok(65536,66000,2048,65536,2048));
     assert(!emmc_erase_window_ok(0,100000,65536,0,65536));
+    assert(emmc_erase_full_ok(61472768u,1024,0,32768));
+    assert(emmc_erase_full_ok(61472768u,1024,61440000u,32768));
+    assert(!emmc_erase_full_ok(61472768u,1024,1,32768));
+    assert(!emmc_erase_full_ok(61472768u,1024,61472768u,1024));
+    assert(!emmc_erase_full_ok(61472768u,1024,61471744u,2048));
+    assert(!emmc_erase_full_ok(61472768u,1024,0,32769));
+    assert(!emmc_erase_full_ok(61472768u,3072,0,32768));
+    assert(!emmc_erase_full_ok(61472769u,1024,0,32768));
     struct model m={0};
     struct rk3588_sdhci_io io={&m,r8,r16,r32,w8,w16,w32,delay};
     uint32_t status;

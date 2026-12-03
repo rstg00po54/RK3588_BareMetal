@@ -1221,7 +1221,7 @@ int emmc_probe_write_lba(uint32_t lba, unsigned count) {
 #endif
 
 #if EMMC_ERASE_TEST
-/* 仅一组、精确配置起点，禁止对齐扩张。用户区，不切换 boot0/boot1。 */
+/* 默认仅一组；全用户区实验允许有界多组请求，逐组执行，禁止对齐扩张。 */
 int emmc_probe_erase_lba(uint32_t lba, unsigned count) {
     uint64_t el, sctlr;
     __asm__ volatile("mrs %0, CurrentEL; mrs %1, sctlr_el3" : "=r"(el), "=r"(sctlr));
@@ -1246,9 +1246,11 @@ int emmc_probe_erase_lba(uint32_t lba, unsigned count) {
     dec("Erase start LBA: ", lba, "");
     dec("Erase sectors: ", count, "");
     uint64_t start = ticks();
-    rc = rk3588_sdhci_erase(&host, lba, lba + count - 1u, card.rca,
-                            &card.status, POLLS, busy);
-    if (rc) goto failed;
+    for (unsigned offset = 0; offset < count; offset += group) {
+        rc = rk3588_sdhci_erase(&host, lba + offset, lba + offset + group - 1u,
+                                card.rca, &card.status, POLLS, busy);
+        if (rc) { dec("Erase failed at LBA: ", lba + offset, ""); goto failed; }
+    }
     dec("Erase command completed: ", (ticks() - start) / 24000u, " ms");
     return 0;
 failed:

@@ -302,6 +302,7 @@ static void storage_summary(void) {
     const struct rk3588_mmc_card *ec = emmc_probe_card();
     if (emmc_erase_window_ok(EMMC_ERASE_TEST_LBA, ec->sectors, group,
                              EMMC_ERASE_TEST_LBA, group)) {
+        if (EMMC_ERASE_FULL_USER) msg("Erase: full user area enabled (aligned requests)\n");
         dec("Erase enabled at LBA: ", EMMC_ERASE_TEST_LBA, "");
         dec("Erase count: ", group, " sectors");
     } else msg("Erase disabled: group unknown or window invalid\n");
@@ -736,6 +737,12 @@ static int rock_cbw(unsigned actual) {
     if (storage_ready && p[12] == 0x80) {
         const struct rk3588_mmc_card *card = emmc_probe_card();
         if (!card) return 0;
+        /* rkdeveloptool GetFlashInfo 需要 5B Flash ID；EMMC 为协议类型标记。 */
+        if (op == 0x01 && S.residue == 5 && p[14] == 6 && p[16] == 0) {
+            volatile unsigned char *out = rock_in();
+            out[0] = 'E'; out[1] = 'M'; out[2] = 'M'; out[3] = 'C'; out[4] = 0;
+            return rock_data(5);
+        }
         if (op == 0x1a && S.residue == 11 && p[14] == 6 && p[16] == 0) {
             volatile unsigned char *out = rock_in();
             for (unsigned i = 0; i < 11; ++i) out[i] = 0;
