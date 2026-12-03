@@ -65,3 +65,7 @@ cmake --build --preset readonly -j
 用户报告 daily-20261203-03 启动、版本标记、HS200 ADMA2 自检、MST23 和 RockUSB 枚举均通过，未提供独立读写回归。daily-20261203-04 将 CODE472 启动标题改为单行无前缀的 `=================RK3588 CODE472 LOADER v11.1======================`，与 CODE471 的 SYSTEM BOOT 分隔不同，便于区分两阶段。正常 USB PHY/DWC3/MST23/EP0/FIFO 寄存器值移至详细日志；五阶段、关键 PASS、存储能力和失败信息仍默认显示。失败诊断及 usb regs / usb fw / usb probe 显式输出保留。硬件初始化、读写寄存器顺序和超时参数未主动改动，减少 UART 输出可能影响时间分布，需实机回归。
 
 临时在 UART 执行 log debug / log info 切换等级；若要从启动第一行就记录详细寄存器，构建时执行 `cmake --preset daily -DLOADER_VERBOSE_LOG=ON`。默认日常构建建议显式使用 `-DLOADER_VERBOSE_LOG=OFF`，避免沿用旧 CMake 缓存。此次不需要更新 CODE471/IDB，不需要 MaskROM。尚未交叉编译或实机验证 -04。
+
+## 存储服务接口整理与日志版本号
+
+用户报告 daily-20261203-04 RESET 后 CODE472 分隔符、五阶段 USB 初始化、HS200/ADMA2、MST23 与 RockUSB 枚举正常，简洁日志通过启动回归。daily-20261203-05 去掉 UART 标题及前缀的 v11.1，保留 Build tag；USB bcdDevice、协议能力标记与主机兼容判定保持原值。新增 include/loader_emmc.h，统一 USB、eMMC 实现、CODE471 flashboot 的存储服务声明，不改变函数名、签名、写擦权限或调用路径。CODE471 仅源码声明整理，已安装 IDB 不变。新版本待交叉编译和实机验证。

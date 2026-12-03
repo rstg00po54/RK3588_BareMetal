@@ -3,7 +3,7 @@
  * 第一轮只验证 MaskROM 下载的 CODE471 自行读取/跳转，不修改 IDB。
  * 可信开发板固件；CRC32 用于完整性而非安全签名。 */
 #include <stdint.h>
-#include "rk3588_mmc_card.h"
+#include "loader_emmc.h"
 
 #define UART 0xfeb50000ul
 #define BOOT_LBA 2048u
@@ -11,9 +11,6 @@
 #define LOAD_MAX 65536u
 #define MARK 0xa5a5a5a5u
 #define MAGIC 0x31424c52u /* RLB1 */
-extern int emmc_probe_identify(void);
-extern const struct rk3588_mmc_card *emmc_probe_card(void);
-extern int emmc_probe_read_lba(uint32_t lba,uint8_t data[512]);
 extern int direct_usb_quiesce(void);
 
 static void log(const char *s) {

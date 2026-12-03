@@ -1,7 +1,7 @@
 #include <stdint.h>
 #include "rk3588_emmc.h"
 #include "rk3588_sdhci.h"
-#include "rk3588_mmc_card.h"
+#include "loader_emmc.h"
 #include "loader_read_buffer.h"
 #include "emmc_write_window.h"
 #include "emmc_erase_window.h"
@@ -266,10 +266,6 @@ int emmc_probe_read_lba(uint32_t lba, uint8_t data[512]) {
 #define EMMC_ADMA2 0
 #endif
 #if EMMC_MULTI_READ && EMMC_SPEED_TEST
-int emmc_probe_read_blocks(uint32_t lba, unsigned count, uint8_t *data);
-#if EMMC_ADMA_FAST
-uint64_t emmc_probe_dma_ticks(void);
-#endif
 static int multi_selftest(void) {
 #if EMMC_ADMA_FAST
     uint8_t *buf = (uint8_t *)(uintptr_t)LOADER_READ_BUF_ADDR;

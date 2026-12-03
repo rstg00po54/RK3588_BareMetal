@@ -23,33 +23,17 @@
 
 /* CODE472 独立入口，使用已在 DDR V6 验证的栈顶。 */
 /* 组合版沿用已验证的 eMMC probe 重定位入口，主体在 0x03001000。 */
-#include "rk3588_mmc_card.h"
+#include "loader_emmc.h"
 #include "loader_read_buffer.h"
 #include "emmc_write_window.h"
 #include "emmc_erase_window.h"
-unsigned emmc_probe_erase_group(void);
-#if EMMC_ERASE_TEST
-int emmc_probe_erase_lba(uint32_t lba, unsigned count);
-#endif
 #include "loader_log.h"
 #include "emmc_write_perf.h"
-int emmc_probe_identify(void);
-int emmc_probe_bus8(void);
-void emmc_log_summary(void);
-const struct rk3588_mmc_card *emmc_probe_card(void);
-int emmc_probe_read_lba(uint32_t lba, uint8_t data[512]);
 #ifndef EMMC_MULTI_READ
 #define EMMC_MULTI_READ 0
 #endif
-#if EMMC_MULTI_READ
-int emmc_probe_read_blocks(uint32_t lba, unsigned count, uint8_t *data);
-#endif
 static unsigned storage_ready;
 #if EMMC_WL_SECTORS
-int emmc_probe_write_lba(uint32_t lba, unsigned count);
-#if LOADER_SELF_UPDATE
-int emmc_probe_install_loader(const volatile uint8_t *image, unsigned size, uint32_t crc);
-#endif
 static uint32_t wl_lba;
 static unsigned wl_count;
 static uint64_t wl_begin, wl_payload_done, wl_storage_done;
@@ -62,7 +46,6 @@ static struct {
 } write_perf;
 #endif
 #if defined(RK3588_EMMC_WRITE_TEST) && RK3588_EMMC_WRITE_TEST
-int emmc_probe_write_test(uint32_t lba, unsigned count);
 static unsigned write_staged, write_offset;
 #endif
 /* 独立 64 KiB DDR 读缓冲；与低地址事件环、0x03001000 主体和栈不重叠。 */
@@ -72,9 +55,6 @@ static unsigned write_staged, write_offset;
 #define READ_PRE ((volatile uint32_t *)(READ_BUF_ADDR - 64))
 #define READ_POST ((volatile uint32_t *)(READ_BUF_ADDR + READ_MAX_SECTORS * 512u))
 static uint8_t sector_data[512];
-#if EMMC_ADMA_FAST
-uint64_t emmc_probe_dma_ticks(void);
-#endif
 
 /* 仅允许可信物理 USB 调试连接。沿用 SRAM 上传的顺序写入、
  * CRC32 校验、显式执行语义，不开放任意地址写入或 Flash 写入。 */
@@ -140,7 +120,7 @@ static void msg(const char *s) {
         if (log_line_start) {
             const char *prefix = (s[0] == 'h' && s[1] == 'o' &&
                                   s[2] == 't' && s[3] == ' ') ?
-                                  "[hotload] " : "[loader v11.1] ";
+                                  "[hotload] " : "[loader] ";
             while (*prefix) put(*prefix++);
             log_line_start = 0;
         }
@@ -1452,7 +1432,7 @@ void usb_main(void) {
     uint64_t hz, pc;
     __asm__ volatile("mrs %0,cntfrq_el0" : "=r"(hz));
     __asm__ volatile("adr %0,_start" : "=r"(pc));
-    raw_text("\r\n=================RK3588 CODE472 LOADER v11.1======================\r\n");
+    raw_text("\r\n=================RK3588 CODE472 LOADER======================\r\n");
     log_line_start = 1;
 #ifdef LOADER_BUILD_TAG
     msg("Build tag: " LOADER_BUILD_TAG "\n");
