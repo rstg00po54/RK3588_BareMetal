@@ -337,6 +337,11 @@ if(DDR_EMMC_BOOT)
         DEPENDS "${OUT}/code472.bin" "${ROOT}/tools/pack-loader-payload.py" VERBATIM)
     set(emmc_payload "${OUT}/loader-payload.bin")
     add_custom_target(emmc-payload DEPENDS "${emmc_payload}")
+    add_custom_command(OUTPUT "${OUT}/idbloader.img"
+        COMMAND "${Python3_EXECUTABLE}" "${ROOT}/tools/pack-idb.py"
+            "${OUT}/code471.bin" "${OUT}/idbloader.img"
+        DEPENDS "${OUT}/code471.bin" "${ROOT}/tools/pack-idb.py" VERBATIM)
+    list(APPEND emmc_payload "${OUT}/idbloader.img")
 endif()
 
 # 普通应用、eMMC 测试应用。

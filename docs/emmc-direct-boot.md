@@ -1,6 +1,6 @@
 # 自研 eMMC 直接启动第一阶段
 
-DDR_LARGE_SRAM=ON 已验证 128KiB MaskROM 传输。新增 DDR_EMMC_BOOT=ON，链接已实测 eMMC 低速驱动；DDR 完成后从 eMMC 用户区 LBA2048 读取 RLB1 头及 CODE472，校验头和 payload CRC32、入口、长度及 DDR guard，再停止旧 USB 并直接跳转 0x05000000。不返回 BootROM。缺失镜像或校验失败回到原 USB 接管路径。当前仍需先通过 MaskROM 发送 CODE471；没有修改 IDB，未实现上电自动加载 CODE471。真正 Flash 冷启动时 USB 时钟/复位状态仍需核对。无自动写入代码，先使用已验证写入 Loader 安装独立 payload。LBA2048..2176 会覆盖旧数据，仅用于当前无需保存 Android 的实验板；若写入窗口不包含该区，禁止扩大范围后盲写，先按已有配置构建安装 Loader。首次实验使用只读常驻 Loader。尚未编译/实机验证。
+DDR_LARGE_SRAM=ON 已验证 128KiB MaskROM 传输。新增 DDR_EMMC_BOOT=ON，链接已实测 eMMC 低速驱动；DDR 完成后从 eMMC 用户区 LBA2048 读取 RLB1 头及 CODE472，校验头和 payload CRC32、入口、长度及 DDR guard，再停止旧 USB 并直接跳转 0x05000000。不返回 BootROM。缺失镜像或校验失败回到原 USB 接管路径。当前仍需先通过 MaskROM 发送 CODE471；没有修改 IDB，未实现上电自动加载 CODE471。真正 Flash 冷启动时 USB 时钟/复位状态仍需核对。无自动写入代码，先使用已验证写入 Loader 安装独立 payload。LBA2048..2176 会覆盖旧数据，仅用于当前无需保存 Android 的实验板；若写入窗口不包含该区，禁止扩大范围后盲写，先按已有配置构建安装 Loader。首次实验使用只读常驻 Loader。2026-12-03 实机回归：0fe040d，用户 UART 确认 SRAM 128KiB、DDR 4GiB、PIO eMMC 识别、CODE472 CRC32、直接跳转、HS200/ADMA2、RockUSB 和 Shell 全部通过。未验证上电自动启动。
 
 构建：
 
@@ -24,3 +24,36 @@ sudo build/rkboot/rkboot boot build/emmcboot/bin/code471.bin build/emmcboot/bin/
 ```
 
 新版主机等待 EP0 或直接 Loader 枚举。必须从 UART 确认 [flashboot] CODE472 CRC32 PASS; direct jump，不能把 USB fallback 当作 Flash 读取成功。原 USB boot 仍正常可用。
+
+
+## 第二步：独立上电启动
+
+DDR_EMMC_BOOT=ON 额外生成 idbloader.img，仅包含 RKNS 非安全启动头和
+CODE471，格式参照 https://github.com/DualTachyon/rk3588-tools 的
+rk-packsign --rkss --471 单镜像路径。头部与镜像分别 SHA256。
+不包含第二阶段，也不返回 BootROM。CODE472 仍位于 LBA2048。
+不改 OTP、安全启动、eMMC boot0/boot1/RPMB。首次测试只写一份 IDB
+到用户区 LBA64；若 SPI/SD 或其他 IDB 副本优先启动，先排查实际介质。
+本板已实测 USB 下载后的直接 eMMC 路径，真正 eMMC 上电启动的 ROM
+入口、USB 时钟/PHY 初始状态及软件复位后的 DDR 冷态检查尚待实测。
+
+```sh
+git pull --ff-only
+cmake --build build/emmcboot -j
+python3 tools/pack-idb.py --selftest
+```
+
+先确认已保存并验证 LBA2048 的 payload，不要重新全盘擦除。
+使用既有 RAM-only 写入 Loader，必须确认写入窗口包含实际 IDB 扇区。
+若当前显示已初始化，先断电 MaskROM，再加载写入 Loader；否则可热加载。
+```sh
+n=$(($(stat -c %s build/emmcboot/bin/idbloader.img) / 512))
+sudo build/rkboot/rkboot read 64 "$n" old-idb.bin
+sudo build/rkboot/rkboot write 64 build/emmcboot/bin/idbloader.img --yes
+```
+
+WRITE + READBACK PASS 后，解除 MaskROM 强制状态，断开 USB 数据线并
+正常断电再上电，先观察 UART。无需主机上传；必须确认 SRAM 标记、
+DDR 四通道、flashboot CRC32 和 resident shell，随后再接 USB。
+若无日志或卡在 USB 初始化，用硬件 MaskROM 恢复已知 RAM-only Loader；
+不要反复擦除。先确认冷启动，再测试 UART reboot 或 rkboot reboot。
