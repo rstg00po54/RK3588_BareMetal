@@ -76,8 +76,8 @@ uint64_t emmc_probe_dma_ticks(void);
 
 /* 仅允许可信物理 USB 调试连接。沿用 SRAM 上传的顺序写入、
  * CRC32 校验、显式执行语义，不开放任意地址写入或 Flash 写入。 */
-#define HOT_BASE 0x05000000UL
-#define HOT_MAX 65536u
+#define HOT_BASE LM_STAGE_BASE
+#define HOT_MAX LM_TRANSFER_BYTES
 #define HOT_CHUNK 512u
 #define HOT_PRE ((volatile uint32_t *)(HOT_BASE - 64))
 #define HOT_POST ((volatile uint32_t *)(HOT_BASE + HOT_MAX))
@@ -1478,7 +1478,7 @@ void usb_main(void) {
     val("USB IRAM EP0 TRB ",USB_DMA_ADDR(0x200u));
     val("USB IRAM large buffer ",USB_LARGE_BUF);
 #else
-    msg("IRAM resident / DDR USB DMA A/B (direct eMMC buffer)\n");
+    msg("IRAM resident / DDR USB DMA (shared eMMC buffer)\n");
     val("USB DDR event ring ",RING);
     val("USB DDR EP0 TRB ",USB_DMA_ADDR(0x200u));
     val("USB DDR large buffer ",READ_BUF_ADDR);

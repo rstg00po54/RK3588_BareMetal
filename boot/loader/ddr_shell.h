@@ -1,9 +1,13 @@
 /* Included after RockUSB helpers. Cooperative EL3 apps; trusted lab code only. */
 #include "ddr_app_abi.h"
-#define APP_BASE 0x06000000UL
-#define APP_STRIDE 0x00200000UL
-#define APP_STACK_LO 0x06600000UL
-#define APP_STACK_TOP 0x06604000UL
+#include "loader_memory_map.h"
+#if DDR_APP_MAX + 2u * LM_GUARD_BYTES > LM_APP_STRIDE || LM_APP_BASE + (DDR_APP_COUNT-1u)*LM_APP_STRIDE + DDR_APP_MAX + LM_GUARD_BYTES > LM_APP_STACK_LO
+#error "application slot overlap"
+#endif
+#define APP_BASE LM_APP_BASE
+#define APP_STRIDE LM_APP_STRIDE
+#define APP_STACK_LO LM_APP_STACK_LO
+#define APP_STACK_TOP LM_APP_STACK_TOP
 
 struct app_slot { unsigned size; uint32_t crc; unsigned runs; uint32_t result; };
 static struct app_slot apps[DDR_APP_COUNT];

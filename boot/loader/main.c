@@ -647,9 +647,9 @@ failed:
 #if EMMC_ADMA2
 /* 独立于 USB 0x02100000、Loader、热载及应用槽。
  * 仅此固定区域可以作为 eMMC DMA 目的地，CPU 完成后再复制给 USB。 */
-#define ADMA_TABLE 0x02120000u
-#define ADMA_DATA 0x02130000u
-#define ADMA_BYTES 65536u
+#define ADMA_TABLE LM_EMMC_ADMA_TABLE
+#define ADMA_DATA LM_EMMC_ADMA_DATA
+#define ADMA_BYTES LM_TRANSFER_BYTES
 #if EMMC_ADMA_FAST
 #define ADMA_MARK LOADER_READ_MARK
 static uint64_t adma_last_ticks;
@@ -810,7 +810,7 @@ const struct emmc_write_timing *emmc_probe_write_timing(void) { return &write_ti
 #if EMMC_WL_FAST_VERIFY
 /* 0x02150000 独立读回缓冲，保留 0x02130000 原始 USB 数据。
  * 与 0x02120000 描述符、0x02130000 数据及哨兵互不重叠。 */
-#define VERIFY_DATA 0x02150000u
+#define VERIFY_DATA LM_EMMC_VERIFY_DATA
 #if EMMC_WL_CACHE_VERIFY
 #include "verify_cache.h"
 #endif
@@ -1209,7 +1209,7 @@ static uint32_t update_crc(const volatile uint8_t *p, unsigned len) {
     return ~c;
 }
 int emmc_probe_install_loader(const volatile uint8_t *image, unsigned size, uint32_t crc) {
-    if ((uintptr_t)image!=0x05000000u || size<512u || size>65536u ||
+    if ((uintptr_t)image!=LM_STAGE_BASE || size<512u || size>LM_TRANSFER_BYTES ||
         size%512u || card.sectors<=2176u ||
         image[0]!=0xdf || image[1]!=0x4f || image[2]!=0x03 || image[3]!=0xd5 ||
         update_crc(image,size)!=crc || adma_guard(ADMA_DATA,ADMA_BYTES,0))

@@ -1,5 +1,6 @@
 #ifndef LOADER_USB_MEMORY_H
 #define LOADER_USB_MEMORY_H
+#include "loader_memory_map.h"
 #ifndef LOADER_IRAM
 #define LOADER_IRAM 0
 #endif
@@ -15,10 +16,10 @@
  * Default preserves the verified IRAM resident + IRAM USB DMA build. */
 #define LOADER_USB_DMA_IRAM (LOADER_IRAM && !LOADER_USB_DMA_DDR)
 #if LOADER_USB_DMA_IRAM
-#define USB_DMA_BASE 0xff0dd100UL
-#define USB_LARGE_BUF 0xff0de400UL
+#define USB_DMA_BASE LM_USB_IRAM_BASE
+#define USB_LARGE_BUF LM_USB_IRAM_LARGE
 #else
-#define USB_DMA_BASE 0x02002000UL
+#define USB_DMA_BASE LM_USB_DDR_BASE
 #endif
 #define USB_DMA_ADDR(offset) (USB_DMA_BASE + (offset))
 #endif
