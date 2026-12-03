@@ -312,6 +312,8 @@ endforeach()
 compile_object(mipi_entry mipi-c "${A}/entry.S" FLAGS -DAPP_KIND=1)
 compile_object(mipi_main mipi-c "${A}/mipi.c" FLAGS ${FREESTANDING} -fpie
     -ffixed-x18 -fno-tree-loop-distribute-patterns "-I${M}/include" "-I${ROOT}/include")
+compile_object(mipi_driver mipi "${M}/runtime/ebf410125.c" FLAGS ${FREESTANDING} -fpie
+    -ffixed-x18 -fno-tree-loop-distribute-patterns "-I${M}/include")
 compile_object(mipi_draw mipi "${M}/src/fb_draw.c" FLAGS ${FREESTANDING} -fpie
     -ffixed-x18 -fno-tree-loop-distribute-patterns "-I${M}/include")
 compile_object(mipi_mem mipi "${MEMOPS}" FLAGS ${FREESTANDING} -fpie
@@ -319,8 +321,8 @@ compile_object(mipi_mem mipi "${MEMOPS}" FLAGS ${FREESTANDING} -fpie
 set(mipi_elf "${OBJ}/mipi.elf")
 add_custom_command(OUTPUT "${mipi_elf}"
     COMMAND "${AARCH64_LD}" -T "${A}/link.ld"
-        "${mipi_entry}" "${mipi_main}" "${mipi_draw}" "${mipi_mem}" -o "${mipi_elf}"
-    DEPENDS "${mipi_entry}" "${mipi_main}" "${mipi_draw}" "${mipi_mem}" "${A}/link.ld"
+        "${mipi_entry}" "${mipi_main}" "${mipi_driver}" "${mipi_draw}" "${mipi_mem}" -o "${mipi_elf}"
+    DEPENDS "${mipi_entry}" "${mipi_main}" "${mipi_driver}" "${mipi_draw}" "${mipi_mem}" "${A}/link.ld"
     VERBATIM)
 raw_binary(mipi "${mipi_elf}" 65536 1)
 add_custom_target(mipi-app DEPENDS "${OUT}/mipi.bin")
