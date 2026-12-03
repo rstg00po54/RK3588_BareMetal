@@ -312,7 +312,8 @@ endif()
 set(P "${ROOT}/boot/loader")
 compile_object(loader_entry loader "${P}/entry.S" FLAGS -Demmc_probe_main=usb_main)
 set(loader_objects "${loader_entry}")
-foreach(src "${ROOT}/drivers/usb/usb_rock_emmc472.c" "${P}/main.c"
+foreach(src "${ROOT}/drivers/usb/usb_rock_emmc472.c"
+    "${ROOT}/drivers/usb/rk3588_usb2_hw.c" "${P}/main.c"
     "${E}/rk3588_emmc.c" "${E}/rk3588_sdhci.c" "${E}/rk3588_mmc_card.c" "${MEMOPS}")
     compile_object(obj loader "${src}" FLAGS ${FREESTANDING} ${ABS_FLAGS} "-DLOADER_VERBOSE_LOG=$<BOOL:${LOADER_VERBOSE_LOG}>" "-DEMMC_SPEED_TEST=${EMMC_SPEED_TEST}" "-DEMMC_MULTI_READ=$<BOOL:${EMMC_MULTI_READ}>" "-DEMMC_ADMA2=$<BOOL:${EMMC_ADMA2}>" "-DEMMC_ADMA_FAST=$<BOOL:${EMMC_ADMA_FAST}>" "-DEMMC_HS200=$<BOOL:${EMMC_HS200}>" ${emmc_write_flags} "-DLOADER_DISPLAY=$<BOOL:${LOADER_DISPLAY}>" "-DLOADER_USB_LEGACY=$<BOOL:${LOADER_USB_LEGACY}>" "-I${E}" "-I${P}" "-I${ROOT}/include" "-I${M}/include")
     list(APPEND loader_objects "${obj}")

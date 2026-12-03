@@ -3,6 +3,7 @@
  * V10：保留 V9 热加载，测试 8-bit SDR eMMC。
  */
 #include <stdint.h>
+#include "rk3588_usb2_hw.h"
 #define USB 0xfc000000UL
 #ifndef LOADER_USB_LEGACY
 #define LOADER_USB_LEGACY 0
@@ -183,15 +184,8 @@ static void delay(unsigned ms) {
     for (unsigned i = 0; i < 20000000u; ++i)
         if (ticks() - t >= (uint64_t)ms * 24000) break;
 }
-/* RK3588 USB2PHY0: Linux rk3588-base.dtsi, clk-rk3588.c,
- * rst-rk3588.c and phy-rockchip-inno-usb2.c. Only USB2 device mode.
- * Preserve the already running MaskROM PHY where possible. */
+/* Shared GRF read helpers, used by snapshot and hardware module. */
 #define USB2_GRF 0xfd5d0000ul
-#define USB_GATE 0xfd7c08a8ul
-#define USB_REF_SEL 0xfd7f0338ul
-#define USB_REF_GATE 0xfd7f0810ul
-#define USB_PHY_RESET 0xfd7f0a10ul
-#define USB_GRF_RESET 0xfd7c0b20ul
 static uint32_t soc_read(uintptr_t a) {
     return *(volatile uint32_t *)a;
 }
@@ -199,63 +193,12 @@ static void soc_mask(uintptr_t a,uint32_t mask,uint32_t value) {
     *(volatile uint32_t *)a=(mask<<16)|(value&mask);
     barrier();
 }
-static int usb2phy_prepare(void) {
-    /* CLK_GATE_CON42: aclk_usb_root, aclk_usb, aclk_usb3otg0,
-     * suspend_clk_usb3otg0 and ref_clk_usb3otg0. */
-    soc_mask(USB_GATE,0x0075u,0);
-    soc_mask(USB_REF_GATE,1u<<7,0);
-    soc_mask(USB_GRF_RESET,1u<<8,0);
-    delay(2);
-    uint32_t clk=soc_read(USB2_GRF),analog=soc_read(USB2_GRF+8),
-             suspend=soc_read(USB2_GRF+12),rst=soc_read(USB_PHY_RESET);
-    val("USB2 GRF clock ",clk);
-    val("USB2 GRF analog ",analog);
-    val("USB2 GRF suspend ",suspend);
-    val("USB2 PHY reset ",rst);
-    val("USB2 ref select ",soc_read(USB_REF_SEL));
-    if ((clk|analog|suspend|rst)==0xffffffffu) {
-        msg("USB2 PHY GRF inaccessible\n");
-        return 0;
-    }
-    if ((clk&1u)||(analog&(1u<<13))||(suspend&(1u<<11))||(rst&(1u<<7))) {
-        msg("USB2 PHY cold initialization\n");
-        /* 24MHz oscillator parent; no division. Reference clock is shared,
-         * change only for a cold PHY, before any display app. */
-        soc_mask(USB_REF_SEL,0x7e00u,0);
-        soc_mask(USB2_GRF+8,1u<<13,0); /* deassert SIDDQ */
-        soc_mask(USB_PHY_RESET,1u<<7,1u<<7);
-        delay(1);
-        soc_mask(USB_PHY_RESET,1u<<7,0);
-        delay(1);
-        soc_mask(USB2_GRF+12,0x001fu,0x0015u);
-        soc_mask(USB2_GRF+4,0x0f00u,0x0900u);
-        soc_mask(USB2_GRF+8,0x0018u,0x0010u);
-        soc_mask(USB2_GRF+16,3u,3u);
-        soc_mask(USB2_GRF,1u,0); /* 480MHz clock output enable */
-        delay(2);
-        soc_mask(USB2_GRF+12,1u<<11,0);
-        soc_mask(USB_PHY_RESET,1u<<7,1u<<7);
-        delay(1);
-        soc_mask(USB_PHY_RESET,1u<<7,0);
-        delay(3);
-    } else msg("USB2 PHY already awake\n");
-    val("USB2 GRF analog after ",soc_read(USB2_GRF+8));
-    val("USB2 GRF suspend after ",soc_read(USB2_GRF+12));
-    val("USB2 GRF clock after ",soc_read(USB2_GRF));
-    val("USB2 UTMI status ",soc_read(USB2_GRF+0xc0));
-    if ((soc_read(USB2_GRF)&1u)||(soc_read(USB2_GRF+8)&(1u<<13))||
-        (soc_read(USB2_GRF+12)&(1u<<11))||(soc_read(USB_PHY_RESET)&(1u<<7))) {
-        msg("USB2 PHY state check failed\n");
-        return 0;
-    }
-    return 1;
-}
 /* Whitelist of documented/read-only configuration and status addresses.
  * Capture without UART output so enumeration timing is not changed by logs.
  * Entry is CODE472 entry, after CODE471 handoff, not raw BootROM state. */
 static const uint32_t usb_reglist[] = {
     0xfd5ac01c, 0xfd5d0000, 0xfd5d0004, 0xfd5d0008, 0xfd5d000c,
-    0xfd5d0010, 0xfd5d00c0, 0xfd7c08a8, 0xfd7c0aa8, 0xfd7c0b20,
+    0xfd5d0010, 0xfd5d00c0, 0xfd7c08a8, 0xfd7c0928, 0xfd7c0aa8, 0xfd7c0b20,
     0xfd7f0338, 0xfd7f0810, 0xfd7f0a10,
     0xfc00c100, 0xfc00c104, 0xfc00c110, 0xfc00c11c, 0xfc00c120, 0xfc00c12c,
     0xfc00c140, 0xfc00c144, 0xfc00c148, 0xfc00c14c, 0xfc00c150,
@@ -312,42 +255,11 @@ static int reset_device(void) {
     return wait(DCTL, RESET, 0, 500) && wait(DSTS, HALT, HALT, 500);
 }
 
-/* Rockchip U-Boot next-dev, dwc3_core_soft_reset():
- * device soft reset is separate from global core and PHY interface resets.
- * Only OTG0, with DMA stopped and before configuring any event/EP buffer.
- * Do not reset the shared USBDP physical block or change its mode. */
-static int usb_core_phy_reset(void) {
-    const uint32_t core_reset=1u<<11, phy_reset=1u<<31;
-    if ((rd(DCTL)&RUN) || !(rd(DSTS)&HALT)) {
-        msg("USB core reset refused: device not halted\n");
-        return 0;
-    }
-    wr(0xc720,0);
-    wr(0xc408,0x80000000u);
-    wr(0xc400,0);
-    wr(0xc404,0);
-    msg("USB core/PHY reset begin\n");
-    wr(0xc110,rd(0xc110)|core_reset);
-    wr(0xc2c0,rd(0xc2c0)|phy_reset);
-    wr(0xc200,rd(0xc200)|phy_reset);
-    delay(100);
-    wr(0xc2c0,rd(0xc2c0)&~phy_reset);
-    wr(0xc200,rd(0xc200)&~phy_reset);
-    delay(100);
-    wr(0xc110,rd(0xc110)&~core_reset);
-    delay(2);
-    val("USB core reset GCTL ",rd(0xc110));
-    val("USB core reset USB2 ",rd(0xc200));
-    val("USB core reset PIPE ",rd(0xc2c0));
-    if ((rd(0xc110)&core_reset) || (rd(0xc200)&phy_reset) ||
-        (rd(0xc2c0)&phy_reset) || (rd(DCTL)&RUN) ||
-        !wait(DSTS,HALT,HALT,500)) {
-        msg("USB core/PHY reset state failed\n");
-        return 0;
-    }
-    msg("USB core/PHY reset PASS\n");
-    return 1;
-}
+static const struct rk3588_usb2_io usb_hw_io = {
+    .read=rd, .write=wr, .soc_read=soc_read, .soc_mask=soc_mask,
+    .delay_ms=delay, .halt=halt_device, .device_reset=reset_device,
+    .log=msg, .value=val
+};
 
 /* 保留 V2 的事件环，独立的固定 DDR TRB、SETUP、DATA 和状态区域。 */
 #define ring4 ((volatile uint32_t *)RING)
@@ -1460,106 +1372,23 @@ usb_start:
         goto shell_only;
     }
     usb_mmio_ok=1;
-    if (!LOADER_USB_LEGACY) {
-    if (!usb2phy_prepare()) goto fail;
-    /* MaskROM comparison: USB2PHY_GRF_CON4 is 0x000c in the
-     * working peripheral path, 0 in eMMC cold boot. Bits 3:2 select
-     * software VBUSVALID/BVALID and assert them. Use only when the
-     * PHY already reports BVALID; this does not source VBUS power.
-     * Reference: Linux phy-rockchip-usbdp.c rk3588 bvalid_grf_con.
-     * Fixed-device diagnostic; complete detach recovery is separate. */
-    val("USB2 VBUS control before ",soc_read(USB2_GRF+16));
-    if (!(soc_read(USB2_GRF+16)&(1u<<3)) &&
-        (soc_read(USB2_GRF+0xc0)&(1u<<6))) {
-        soc_mask(USB2_GRF+16,0x000cu,0x000cu);
-        delay(2);
-        if ((soc_read(USB2_GRF+16)&0xcu)!=0xcu) {
-            msg("USB2 VBUS control readback failed\n");
-            goto fail;
-        }
-    }
-    val("USB2 VBUS control after ",soc_read(USB2_GRF+16));
-    if (loader_log_verbose) snapshot();
-    if (halt_device()) {
-        debug_msg("old halt pass\n");
-        delay(300);
-    } else {
-        msg("old halt timeout; device reset\n");
-    }
-    if (!reset_device()) {
-        msg("reset fail; attempting safe USB halt\n");
-        goto fail;
-    }
-    debug_msg("reset halt pass\n");
-    /* RK3588 USB3OTG0_CON1: select UTMI instead of PIPE input clock
-     * for USB2-only operation. U-Boot rk3588 arch_cpu_init uses 0xffff0188
-     * (commit 9d39a56922878562b263e45f45523021cf5e7789).
-     * The controller has stopped DMA; do not touch OTG1 or USBDP PHY. */
-    val("USB3OTG0 CON1 before ",soc_read(0xfd5ac01cul));
-    /* BSP USB2 PHY pipe_phystatus field: optional 0x0189 when
-     * rockchip,sel-pipe-phystatus is selected. Keep 0x0188 default
-     * pending board-specific verification; test 0x0189 from UART. */
-    uint32_t usb_con1=0x0188u|usb_grf_phystatus;
-    soc_mask(0xfd5ac01cul,0xffffu,usb_con1);
-    val("USB3OTG0 CON1 UTMI ",soc_read(0xfd5ac01cul));
-    delay(2);
-    if ((soc_read(0xfd5ac01cul)&0xffffu)!=usb_con1) {
-        msg("USB3OTG0 UTMI clock select readback failed\n");
-        goto fail;
-    }
-    /* Real PHY reset: SRST_OTGPHY_U3_0 = PMU1CRU reset4 bit7.
-     * Vendor Linux rockchip_usb2phy_power_on resets this PHY when
-     * leaving suspend, then waits for UTMI clock stability.
-     * Device is halted, no active DMA, only USB2 PHY0 is affected. */
-    if ((rd(DCTL)&RUN) || !(rd(DSTS)&HALT)) goto fail;
-    val("USB2 physical reset before ",soc_read(USB_PHY_RESET));
-    soc_mask(USB_PHY_RESET,1u<<7,1u<<7);
-    delay(1);
-    if (!(soc_read(USB_PHY_RESET)&(1u<<7))) {
-        soc_mask(USB_PHY_RESET,1u<<7,0);
-        msg("USB2 physical reset assert failed\n");
-        goto fail;
-    }
-    soc_mask(USB_PHY_RESET,1u<<7,0);
-    delay(3);
-    val("USB2 physical reset after ",soc_read(USB_PHY_RESET));
-    val("USB2 physical reset UTMI ",soc_read(USB2_GRF+0xc0));
-    if (soc_read(USB_PHY_RESET)&(1u<<7)) goto fail;
-    msg("USB2 physical reset PASS\n");
-    if (!reset_device()) goto fail;
-    if (!usb_core_phy_reset()) goto fail;
-    }
-    delay(300);
-    wr(0xc110, (rd(0xc110) & ~((3u << 12) | (1u << 11))) | (2u << 12));
-    val("GUSB2PHYCFG before ", rd(0xc200));
-    /* RK3588 mainline DTS: utmi_wide and dis-u2-freeclk-exists.
-     * These also match the working MaskROM legacy snapshot.
-     * Keep the other width/freeclk combinations for diagnostics. */
-    uint32_t phy_cfg=rd(0xc200)&~((1u<<3)|(1u<<6)|(1u<<8)|(1u<<30)|(1u<<31)|(15u<<10));
-    phy_cfg|=usb_phy_width==16 ? ((1u<<3)|(5u<<10)) : (9u<<10);
-    if (usb_freeclk) phy_cfg|=1u<<30;
     if (LOADER_USB_LEGACY) {
+        /* Preserve the verified MaskROM takeover path. */
+        delay(300);
+        wr(0xc110,(rd(0xc110)&~((3u<<12)|(1u<<11)))|(2u<<12));
         wr(0xc200,rd(0xc200)&~((1u<<6)|(1u<<31)));
         usb_phy_width=(rd(0xc200)&(1u<<3))?16u:8u;
         usb_freeclk=!!(rd(0xc200)&(1u<<30));
-    } else wr(0xc200,phy_cfg);
-    val("USB2 UTMI width ",usb_phy_width);
-    val("GUSB2PHYCFG awake ", rd(0xc200));
-    if (!LOADER_USB_LEGACY) {
-        /* Rockchip U-Boot next-dev dwc3_core_init(): DWC3 >= 2.50a,
-         * maximum-speed high/full: force USB2 clock for USB3 clock.
-         * Our GSNPSID guard above limits this to DWC3 3.00a. */
-        val("GUCTL1 before ",rd(0xc11c));
-        wr(0xc11c,rd(0xc11c)|(1u<<26));
-        val("GUCTL1 USB2 clock ",rd(0xc11c));
-        if (!(rd(0xc11c)&(1u<<26))) {
-            msg("GUCTL1 USB2 clock readback failed\n");
-            goto fail;
-        }
+        delay(2);
+        wr(0xc700,rd(0xc700)&~((127u<<3)|7u|(1u<<22)));
+        wr(0xc720,0);
+    } else if (!rk3588_usb2_hw_init(&usb_hw_io,usb_phy_width,
+                                    usb_freeclk,usb_grf_phystatus)) {
+        msg("USB HW init failed\n");
+        goto fail;
     }
-    delay(2);
-    wr(0xc700, rd(0xc700) & ~((127u << 3) | 7u | (1u << 22)));
-    wr(0xc720, 0);
+    val("USB2 UTMI width ",usb_phy_width);
+    val("GUSB2PHYCFG awake ",rd(0xc200));
     unsigned pending = rd(CNT) & 0xfffcu;
     if (pending > 256) {
         msg("old count invalid\n");
@@ -1582,7 +1411,8 @@ usb_start:
     wr(0xc400, RING);
     wr(0xc404, 0);
     wr(0xc408, 0x80000100u);
-    wr(0xc708, 7);
+    /* Vendor gadget event mask (no SOF/EOPF flood); legacy stays unchanged. */
+    wr(0xc708, LOADER_USB_LEGACY ? 7u : 0x1e1fu);
     if (rd(0xc400) != RING || rd(0xc404) || (rd(0xc408) & 0xffffu) != 256u) {
         msg("ring reg readback fail\n");
         goto fail;
@@ -1623,6 +1453,7 @@ usb_start:
     usb_reg_capture(usb_reg_armed);
     usb_armed_valid=1;
     wr(DCTL, rd(DCTL) | RUN);
+    if (!LOADER_USB_LEGACY && !wait(DSTS,HALT,0,500)) goto fail;
     usb_service=1;
     msg("USB: waiting for host (2207:350b)\n");
     while (poll_ep()) {
