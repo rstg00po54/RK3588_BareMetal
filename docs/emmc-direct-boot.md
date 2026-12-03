@@ -98,3 +98,5 @@ daf2579 实机的 0x0188 和 0x0189 均未见 RockUSB ready。停止把多个初
 限制：仅 USB2 peripheral，不实现 USB3 PMA/DP lane、板级 Type-C/CC 角色与 regulator、USB power-domain 的独立上电、自动热插拔恢复；保留现有可工作的 64-byte EP0 与 RockUSB 协议，不照搬 U-Boot 的 SS 初始包长。假设 USB power-domain 可访问（两组快照 GSNPSID 均正常）。未改 CODE471、IDB、DDR、eMMC。LOADER_USB_LEGACY 保留 RAM 接管流程，不覆盖 build/flash 或 build/usbref。未实机验证。
 
 复核：采样原始 BVALID 前将 PHY CON2[1:0] 恢复为实机初始值 0，而不是 U-Boot 软件控制关闭编码 2（可能强制无效）。有物理 VBUS 时才使能软件路由；没有 VBUS 时保留物理检测。
+
+实机 91dfb14 同一 CODE472 对照：eMMC 启动 event/reset/connect/setup=0；旧 build/flash CODE471 MaskROM 下载同一 CODE472 成功 High Speed/RockUSB ready，events=80，device=6，reset=1，connect=1，setup=16。RAM 路径 CODE471 已完成 USB 枚举，eMMC 路径直接 PIO load/jump，且 CODE471 构建配置不同。不能据此直接认定 DMA firewall 问题。增加 UART usb probe：在正常事件循环中临时开启 DEVTEN.SOFEN(bit7) 100ms，统计 SOF(type7) 和全部事件增量、前后 frame、GBUSERRADDR0/1；恢复原事件 mask，保留现有 EP0/批量处理。无 SOF 仍不能单独证明 DMA 故障，需结合真实主机 SOF/插拔状态。增加只读总线错误及 LTSSM 快照。未改 PHY、DDR、CODE471 或 IDB。未交叉编译/实机验证。

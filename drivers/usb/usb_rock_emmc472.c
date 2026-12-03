@@ -82,6 +82,9 @@ static unsigned reboot_pending;
 static unsigned usb_service, usb_mmio_ok;
 static unsigned usb_retry, usb_phy_width=16, usb_freeclk=0, usb_grf_phystatus;
 static unsigned usb_events, usb_device_events;
+static unsigned usb_sof_events, usb_probe_pending;
+static unsigned usb_probe_frames, usb_probe_count, usb_probe_sof, usb_probe_saved_mask;
+static uint64_t usb_probe_deadline;
 static uint32_t ep0_start_cmd[2];
 static unsigned ep0_modify_count;
 static uint32_t usb_trace[16];
@@ -200,7 +203,7 @@ static const uint32_t usb_reglist[] = {
     0xfd5ac01c, 0xfd5d0000, 0xfd5d0004, 0xfd5d0008, 0xfd5d000c,
     0xfd5d0010, 0xfd5d00c0, 0xfd7c08a8, 0xfd7c0928, 0xfd7c0aa8, 0xfd7c0b20,
     0xfd7f0338, 0xfd7f0810, 0xfd7f0a10,
-    0xfc00c100, 0xfc00c104, 0xfc00c110, 0xfc00c11c, 0xfc00c120, 0xfc00c12c,
+    0xfc00c100, 0xfc00c104, 0xfc00c110, 0xfc00c11c, 0xfc00c120, 0xfc00c12c, 0xfc00c130, 0xfc00c134, 0xfc00c164,
     0xfc00c140, 0xfc00c144, 0xfc00c148, 0xfc00c14c, 0xfc00c150,
     0xfc00c200, 0xfc00c2c0, 0xfc00c300, 0xfc00c304, 0xfc00c380,
     0xfc00c400, 0xfc00c404, 0xfc00c408, 0xfc00c40c,
@@ -288,6 +291,10 @@ static void usb_diag(void) {
     snapshot();
     val("GCTL ",rd(0xc110));
     val("GUCTL1 ",rd(0xc11c));
+    val("GBUSERRADDR0 ",rd(0xc130));
+    val("GBUSERRADDR1 ",rd(0xc134));
+    val("GDBGLTSSM ",rd(0xc164));
+    val("SOF events ",usb_sof_events);
     val("GUSB2PHYCFG ",rd(0xc200));
     val("DCFG ",rd(0xc700));
     val("DEVTEN ",rd(0xc708));
@@ -1246,7 +1253,9 @@ static int poll_ep(void) {
         if (e & 1) {
             if (e & 0xfe) return 0;
             unsigned type = (e >> 8) & 15;
-            if (type == 1) {
+            if (type == 7) {
+                if (usb_sof_events!=~0u) ++usb_sof_events;
+            } else if (type == 1) {
 #if EMMC_WL_TUNED_VERIFY
                 emmc_write_policy_invalidate();
 #endif
@@ -1363,7 +1372,9 @@ void usb_main(void) {
     barrier();
 usb_start:
     usb_service=0;
-    usb_events=usb_device_events=0;
+    usb_events=usb_device_events=usb_sof_events=0;
+    usb_probe_pending=0;
+    usb_probe_deadline=0;
     ep0_start_cmd[0]=ep0_start_cmd[1]=0;
     ep0_modify_count=0;
     S.config = S.reported = S.bulk_phase = 0;
@@ -1457,6 +1468,28 @@ usb_start:
     usb_service=1;
     msg("USB: waiting for host (2207:350b)\n");
     while (poll_ep()) {
+        /* Short optional SOF event test. The normal event consumer
+         * remains in charge of all DMA and EP0 traffic. */
+        if (usb_probe_deadline && ticks()>=usb_probe_deadline) {
+            wr(0xc708,usb_probe_saved_mask);
+            usb_probe_deadline=0;
+            val("USB probe SOF delta ",usb_sof_events-usb_probe_sof);
+            val("USB probe all events delta ",usb_events-usb_probe_count);
+            val("USB probe frame before ",usb_probe_frames);
+            val("USB probe frame after ",(rd(DSTS)>>3)&0x3fffu);
+            val("USB probe bus error low ",rd(0xc130));
+            val("USB probe bus error high ",rd(0xc134));
+        }
+        if (usb_probe_pending) {
+            usb_probe_pending=0;
+            usb_probe_frames=(rd(DSTS)>>3)&0x3fffu;
+            usb_probe_count=usb_events;
+            usb_probe_sof=usb_sof_events;
+            usb_probe_saved_mask=rd(0xc708);
+            wr(0xc708,usb_probe_saved_mask|(1u<<7));
+            val("USB probe DEVTEN ",rd(0xc708));
+            usb_probe_deadline=ticks()+2400000u;
+        }
         if (app_pending && S.bulk_phase == 5) {
             unsigned id = app_pending - 1;
             app_pending = 0;
@@ -1468,6 +1501,10 @@ usb_start:
         }
         shell_poll();
         if (reboot_pending==2 || usb_retry) break;
+    }
+    if (usb_probe_deadline) {
+        wr(0xc708,usb_probe_saved_mask);
+        usb_probe_deadline=0;
     }
     if (usb_retry) {
         /* Only pre-configuration retries are allowed; stop DMA first. */

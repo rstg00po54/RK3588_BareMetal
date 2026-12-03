@@ -223,7 +223,7 @@ static void shell_command(void) {
     if (same(s,"help")) {
         raw_text("help | clear | cls | version | status | apps | usb | emmc\r\n"
                  "run app | run emmc | run mipi | mipi | echo <text>\r\n"
-                 "log info | log debug | log status | reboot | usb regs\r\n"
+                 "log info | log debug | log status | reboot | usb regs | usb probe\r\n"
                  "usb retry8 | usb retry16 | usb retry8free | usb retry16free\r\n"
                  "usb retrybsp (16bit / no freeclk / GRF PIPE status)\r\n"
                  "USB retry only before configuration; free = bit30 set\r\n"
@@ -246,6 +246,13 @@ static void shell_command(void) {
     else if (same(s,"usb")) {
         if (usb_mmio_ok) usb_diag();
         else raw_text("USB registers unavailable\r\n");
+    } else if (same(s,"usb probe")) {
+        if (!usb_service || usb_probe_pending || usb_probe_deadline || shell_usb_busy() || hot_state || app_pending || reboot_pending)
+            raw_text("USB probe unavailable/busy\r\n");
+        else {
+            usb_probe_pending=1;
+            raw_text("USB SOF probe requested (100 ms)\r\n");
+        }
     } else if (same(s,"usb regs")) {
         if (usb_mmio_ok) usb_reg_compare();
         else raw_text("USB registers unavailable\r\n");
