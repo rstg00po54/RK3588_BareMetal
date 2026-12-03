@@ -69,3 +69,7 @@ DDR 四通道、flashboot CRC32 和 resident shell，随后再接 USB。
 实机回归 c60eb0a：出现 18 个设备事件（9 次 reset、9 次 connect done），SETUP 仍为零，事件环能够接收设备事件。与旧可枚举代码相比，新版在两个位宽中均强制清除 GUSB2PHYCFG bit30（U2_FREECLK_EXISTS）。本次默认恢复 8bit/bit30=1，保留已验证 UTMI 时钟选择。UART usb retry8、usb retry16 保持 bit30=0，新增 usb retry8free、usb retry16free 为 bit30=1；四种可原地对照。未验证实际枚举，不修改 EP0 状态机和 DDR/eMMC。
 
 实机回归 69de18c：8/16bit、bit30=1 仍无 SETUP；之前 c60eb0a 已收到 9 次 reset/connect，证明设备事件 DMA 并非完全失效。新增参考 Linux dwc3_gadget_conndone_interrupt 的 EP0 IN/OUT SETEPCONFIG MODIFY（HS/FS 64 字节），保留已 armed SETUP TRB 和现有资源分配；记录 STARTTRANSFER 命令返回值/资源索引、FIFO/总线配置及 modify 次数。没有再调整 PHY 参数；当前无 connect 事件的情况下该修改不会触发，仍需比较真实主机插拔事件。未实机验证。
+
+## USB 冷启动寄存器对照
+
+281e114 实机：EP0 STARTTRANSFER 返回 0x6，资源索引 0，事件计数为 0，Connect Done MODIFY 未执行。资源索引是否异常需对照已知可枚举路径，不单独据此判定。新增 UART `usb regs`，记录固定白名单内 CRU/GRF/DWC3 寄存器的 CODE472 初始、EP0 armed（RUN 前）、实时三列值；不执行任意地址访问。第一列初始值已是 CODE471 交接后，非原始 BootROM 寄存器。新增 CMake LOADER_USB_LEGACY=ON 作为 RAM-only 对照构建，恢复旧版 USB halt/reset 在 eMMC 初始化之前、保留 PHY 原配置、不切换 UTMI 时钟、不执行 Connect Done MODIFY。该构建仍保留新版诊断和独立 UART Shell，不是逐字节旧二进制；禁止作为 Flash 冷启动固件烧写，尚未实机验证。用原 build/flash CODE471 下载对照 CODE472，成功枚举后执行 usb regs。再对正常 build/emmcboot 的 CODE472 执行 usb regs。对照时保留相同 eMMC/显示编译参数及主机连接。未修改 CODE471 或 IDB。

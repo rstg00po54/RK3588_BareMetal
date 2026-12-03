@@ -4,6 +4,9 @@
  */
 #include <stdint.h>
 #define USB 0xfc000000UL
+#ifndef LOADER_USB_LEGACY
+#define LOADER_USB_LEGACY 0
+#endif
 #define UART 0xfeb50000UL
 #define RING 0x02002000UL
 #define DCTL 0xc704
@@ -247,6 +250,44 @@ static int usb2phy_prepare(void) {
     }
     return 1;
 }
+/* Whitelist of documented/read-only configuration and status addresses.
+ * Capture without UART output so enumeration timing is not changed by logs.
+ * Entry is CODE472 entry, after CODE471 handoff, not raw BootROM state. */
+static const uint32_t usb_reglist[] = {
+    0xfd5ac01c, 0xfd5d0000, 0xfd5d0004, 0xfd5d0008, 0xfd5d000c,
+    0xfd5d0010, 0xfd5d00c0, 0xfd7c08a8, 0xfd7c0aa8, 0xfd7c0b20,
+    0xfd7f0338, 0xfd7f0810, 0xfd7f0a10,
+    0xfc00c100, 0xfc00c104, 0xfc00c110, 0xfc00c120, 0xfc00c12c,
+    0xfc00c140, 0xfc00c144, 0xfc00c148, 0xfc00c14c, 0xfc00c150,
+    0xfc00c200, 0xfc00c2c0, 0xfc00c300, 0xfc00c304, 0xfc00c380,
+    0xfc00c400, 0xfc00c404, 0xfc00c408, 0xfc00c40c,
+    0xfc00c700, 0xfc00c704, 0xfc00c708, 0xfc00c70c, 0xfc00c720,
+    0xfc00c80c, 0xfc00c81c
+};
+#define USB_REG_N (sizeof(usb_reglist)/sizeof(usb_reglist[0]))
+static uint32_t usb_reg_entry[USB_REG_N], usb_reg_armed[USB_REG_N];
+static unsigned usb_entry_valid, usb_armed_valid;
+static void usb_reg_capture(uint32_t *dst) {
+    for (unsigned i=0;i<USB_REG_N;++i) dst[i]=soc_read(usb_reglist[i]);
+}
+static void usb_reg_compare(void) {
+    msg(LOADER_USB_LEGACY ? "USB snapshot legacy takeover\n" : "USB snapshot current initialization\n");
+    if (!usb_entry_valid || !usb_armed_valid) {
+        msg("USB snapshot incomplete\n");
+        return;
+    }
+    msg("USBREG address / entry / armed / live (hex)\n");
+    for (unsigned i=0;i<USB_REG_N;++i) {
+        uint32_t v[4]={usb_reglist[i],usb_reg_entry[i],usb_reg_armed[i],
+                       soc_read(usb_reglist[i])};
+        msg("USBREG ");
+        for (unsigned j=0;j<4;++j) {
+            for (int b=28;b>=0;b-=4) put("0123456789abcdef"[(v[j]>>b)&15u]);
+            if (j!=3) put(' ');
+        }
+        msg("\n");
+    }
+}
 static void snapshot(void) {
     val("dctl ", rd(DCTL));
     val("dsts ", rd(DSTS));
@@ -335,7 +376,7 @@ static int cmd4(unsigned ep, unsigned cmd, uint32_t p0, uint32_t p1, uint32_t p2
     unsigned b = 0xc800 + ep * 16;
     /* DWC3 USB2 endpoint commands require UTMI awake (SUSPHY and ENBLSLPM clear). */
     uint32_t phy = rd(0xc200);
-    if (phy & ((1u << 6) | (1u << 8)))
+    if (!LOADER_USB_LEGACY && (phy & ((1u << 6) | (1u << 8))))
         wr(0xc200, phy & ~((1u << 6) | (1u << 8)));
     if (!wait(b + 12, 1 << 10, 0, 50))
         return 0;
@@ -1269,7 +1310,7 @@ static int poll_ep(void) {
                 unsigned speed = rd(DSTS) & 7;
                 S.speed = speed;
                 debug_val("usb connect speed ", speed);
-                ok=ep0_connect_config(speed);
+                ok=LOADER_USB_LEGACY ? speed<=1 : ep0_connect_config(speed);
             } else if (type == 0) {
 #if EMMC_WL_TUNED_VERIFY
                 emmc_write_policy_invalidate();
@@ -1350,6 +1391,18 @@ void usb_main(void) {
         }
     }
     msg("Timer: 24 MHz [OK]\n");
+    if (rd(0xc120)==0x5533300au) {
+        usb_reg_capture(usb_reg_entry);
+        usb_entry_valid=1;
+    }
+    if (LOADER_USB_LEGACY && usb_entry_valid) {
+        msg("USB legacy takeover reference\n");
+        if (halt_device()) delay(300);
+        if (!reset_device()) {
+            msg("legacy reset failed\n");
+            goto fail;
+        }
+    }
     /* UART Shell、存储与应用的初始化不依赖 USB 主机。 */
     storage_ready = emmc_probe_identify() == 0;
     if (storage_ready) storage_ready = emmc_probe_bus8() == 0;
@@ -1369,6 +1422,7 @@ usb_start:
         goto shell_only;
     }
     usb_mmio_ok=1;
+    if (!LOADER_USB_LEGACY) {
     if (!usb2phy_prepare()) goto fail;
     if (loader_log_verbose) snapshot();
     if (halt_device()) {
@@ -1395,6 +1449,7 @@ usb_start:
         goto fail;
     }
     if (!reset_device()) goto fail;
+    }
     delay(300);
     wr(0xc110, (rd(0xc110) & ~((3u << 12) | (1u << 11))) | (2u << 12));
     val("GUSB2PHYCFG before ", rd(0xc200));
@@ -1404,7 +1459,11 @@ usb_start:
     uint32_t phy_cfg=rd(0xc200)&~((1u<<3)|(1u<<6)|(1u<<8)|(1u<<30)|(1u<<31)|(15u<<10));
     phy_cfg|=usb_phy_width==16 ? ((1u<<3)|(5u<<10)) : (9u<<10);
     if (usb_freeclk) phy_cfg|=1u<<30;
-    wr(0xc200,phy_cfg);
+    if (LOADER_USB_LEGACY) {
+        wr(0xc200,rd(0xc200)&~((1u<<6)|(1u<<31)));
+        usb_phy_width=(rd(0xc200)&(1u<<3))?16u:8u;
+        usb_freeclk=!!(rd(0xc200)&(1u<<30));
+    } else wr(0xc200,phy_cfg);
     val("USB2 UTMI width ",usb_phy_width);
     val("GUSB2PHYCFG awake ", rd(0xc200));
     delay(2);
@@ -1470,6 +1529,8 @@ usb_start:
     val("USB TXFIFO0 ",rd(0xc300));
     val("USB RXFIFO0 ",rd(0xc380));
     debug_msg("ddr ep0 trb armed\n");
+    usb_reg_capture(usb_reg_armed);
+    usb_armed_valid=1;
     wr(DCTL, rd(DCTL) | RUN);
     usb_service=1;
     msg("USB: waiting for host (2207:350b)\n");
