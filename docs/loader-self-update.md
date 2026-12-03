@@ -64,3 +64,7 @@ sudo build/rkboot/rkboot write 2048 "$D/old-slot.bin" --yes
 ## 日常预设
 
 后续正常启动支持 UPD1 的 Loader，无需进入 MaskROM。使用 `cmake --preset daily`、`cmake --build --preset daily -j`，通过新上位机 update-loader 更新 CODE472，保留旧槽备份并在 UART 核对新 Build tag。详见 [日常开发手册](daily-development.md)。
+
+### 异版本更新通过
+
+ad8c7a6 日常预设实机上传55296 bytes，RLB1 正文与头写入校验 PASS，随后完整 DDR 冷初始化、flashboot CRC32 PASS、Build tag: daily-20261203-01 及 RockUSB ready。异版本自主更新闭环确认，单槽断电容错仍未验证。

@@ -33,7 +33,7 @@ sudo "$R" update-loader build/daily/bin/code472.bin "$D/old-slot.bin" --yes
 
 成功后应有 LOADER UPDATE + READBACK PASS；断电正常上电，UART 预期 Build tag: daily-20261203-01，ls/info 正常。新增标记仅影响 CODE472，不改变 ABI、IDB 或驱动初始化逻辑。以后可通过 `cmake --preset daily -DLOADER_BUILD_TAG=my-next-build` 自定义标记（最多48个 ASCII 字母数字、点、下划线和连字符）；下一次重新执行预设时会使用预设默认标记。
 
-此版本预设与标签尚待编译和实机验证，不声称异版本已通过。失败停止，不自动重试或重启；参考 [自更新恢复流程](loader-self-update.md)。
+daily-20261203-01 已实机验证异版本更新及自主冷启动。后续版本以实际构建标记为准。失败停止，不自动重试或重启；参考 [自更新恢复流程](loader-self-update.md)。
 
 ## 其他构建
 
@@ -49,3 +49,9 @@ cmake --build --preset readonly -j
 ```
 
 若需要独立 CODE471、IDB 或应用产物，执行 `cmake --build --preset daily-all -j`。单镜像和 IDB/RLB1 不可混用。旧双文件救援路径始终保留。
+
+## 异版本更新实测通过（2026-12-03，ad8c7a6）
+
+上传55296 bytes，CRC32 OK，正文与头分别写入读回，RLB1 verified PASS；随后完整 DDR cold init 四通道 4GiB、flashboot PIO CRC32 PASS、UART Build tag: daily-20261203-01、IRAM entry 0xff0c1000、HS200 ADMA2、MST23 policy PASS、USB High Speed / RockUSB ready，限定写擦窗口正常。日常 CODE472 免 MaskROM 更新闭环通过。
+
+下一版 daily-20261203-02 收拢 CODE472 内存常量至 include/loader_memory_map.h，增加编译期边界检查；物理地址不改变，CODE471 不修改。尚未交叉编译或实机回归。详见 [内存布局](loader-memory-map.md)。
