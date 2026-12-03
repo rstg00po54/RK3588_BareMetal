@@ -1,6 +1,13 @@
 cmake_minimum_required(VERSION 3.20)
 project(RK3588_BareMetal NONE)
 
+# 可选统一构建主机工具；默认固件构建不依赖主机 libusb/readline。
+option(RKBOOT_HOST "Build native rkboot host tool alongside firmware" OFF)
+if(RKBOOT_HOST)
+    enable_testing()
+    add_subdirectory(host/rkboot)
+endif()
+
 # 固定 GNU 工具链，保留已经实测的链接参数和对象顺序。
 set(CROSS_COMPILE "$ENV{CROSS_COMPILE}" CACHE STRING "GNU cross compiler prefix")
 if(NOT CROSS_COMPILE)
@@ -44,7 +51,7 @@ if(DDR_NO_RETURN)
     set(DDR_COMPACT ON)
     set(DDR_RMW_COMPACT ON)
     list(APPEND ddr_profile -DDDR_NO_RETURN)
-    message(STATUS "DDR: direct USB takeover; use tools/direct-boot.py, not rkdeveloptool db")
+    message(STATUS "DDR: direct USB takeover; use rkboot boot (or tools/direct-boot.py fallback), not rkdeveloptool db")
 endif()
 if(DDR_BOARD_NATIVE)
     # 单板驱动建立在 V4 已验证结构上；预计算表可独立打开。

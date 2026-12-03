@@ -10,6 +10,9 @@
 #include <string.h>
 #include <sys/types.h>
 #include <time.h>
+#include <unistd.h>
+#include <readline/readline.h>
+#include <readline/history.h>
 
 #define SECTOR 512u
 #define MAX_RW 128u
@@ -19,6 +22,7 @@ struct link {
     uint32_t tag;
     uint32_t capacity;
     unsigned group;
+    unsigned timeout_override;
 };
 
 static uint32_t le32(const unsigned char *p) {
@@ -132,9 +136,10 @@ static int command_args(struct link *l, unsigned op, unsigned in, unsigned char 
         if (!args || cdb_len != 16 || args_len > 15) return -1;
         memcpy(p+16, args, args_len);
     }
-    if (bulk(l, 1, p, sizeof p, 5000) ||
-        (len && bulk(l, in ? 0x81 : 1, data, len, 10000)) ||
-        bulk(l, 0x81, csw, sizeof csw, op == 0x25 ? 180000 : 10000))
+    unsigned wait=l->timeout_override;
+    if (bulk(l, 1, p, sizeof p, wait?wait:5000) ||
+        (len && bulk(l, in ? 0x81 : 1, data, len, wait?wait:10000)) ||
+        bulk(l, 0x81, csw, sizeof csw, wait?wait:(op == 0x25 ? 180000 : 10000)))
         return -1;
     if (le32(csw) != 0x53425355u || le32(csw+4) != tag ||
         le32(csw+8) || csw[12]) {
@@ -226,10 +231,23 @@ static int run_app(struct link *l,unsigned kind) {
         fprintf(stderr,"%s 未安装，或 MIPI 已运行过需冷启动。\n",app_names[kind]);
         return -1;
     }
+    unsigned index=10+4*kind;
+    uint32_t before=s[index+2], size=s[index], crc=s[index+1];
     put32(args,kind);
     if (command_args(l,0xd6,0,NULL,0,0,0,16,args,4)) return -1;
-    printf("%s: RUN 已确认，执行结果请看 UART；等待应用结束后再发 USB 命令。\n",app_names[kind]);
-    return 0;
+    printf("%s: RUN 已确认，等待应用返回...\n",app_names[kind]);
+    fflush(stdout);
+    /* V11.1 在应用退出后才重新提交 USB OUT TRB。
+     * 只发一次只读状态查询；超时不重试，不执行后续队列。 */
+    l->timeout_override=60000;
+    int rc=snapshot(l,s);
+    l->timeout_override=0;
+    if (rc || s[index]!=size || s[index+1]!=crc || s[index+2]!=before+1u) {
+        fputs("应用完成状态未确认；检查 UART，不重发 RUN。\n",stderr);
+        return -1;
+    }
+    printf("%s: runs=%" PRIu32 " result=%08" PRIx32 "\n",app_names[kind],s[index+2],s[index+3]);
+    return s[index+3]? -1:0;
 }
 static int app_upload(struct link *l,const char *path,int run) {
     unsigned char image[65536],args[4];
@@ -255,9 +273,13 @@ static int app_upload(struct link *l,const char *path,int run) {
 static int shell_command(struct link *l,const char *cmd) {
     uint32_t s[32];
     if (!strcmp(cmd,"help")) {
-        puts("help | version | status | apps | usb | emmc | run app | run mipi | run emmc | clear-uart | exit");
+        puts("help | version | status | apps | usb | emmc | run app | run mipi | run emmc | clear | clear-uart | exit");
         return 0;
     }
+    if (!strcmp(cmd,"clear") || !strcmp(cmd,"cls")) {
+        fputs("\033[2J\033[H",stdout); fflush(stdout); return 0;
+    }
+    if (!strcmp(cmd,"mipi")) return run_app(l,1);
     if (!strcmp(cmd,"clear-uart")) return command(l,0xd8,0,NULL,0,0,0,16);
     for (unsigned i=0;i<3;++i) {
         char name[32];
@@ -279,23 +301,115 @@ static int shell_command(struct link *l,const char *cmd) {
                 s[1],s[2],s[3],s[4],s[5]);
     return 0;
 }
-static int shell_loop(struct link *l) {
-    char line[128];
-    puts("RK3588 USB Shell; type help");
+/* Readline 的括号粘贴回调：整段捕获，不把多行提前回显。
+ * 单行粘贴仍作为普通可编辑输入，多行在空提示符处进入顺序队列。 */
+#define PASTE_MAX 8192u
+static char paste_batch[PASTE_MAX+1];
+static const char *const shell_words[]={
+    "help","version","status","apps","usb","emmc","run","mipi",
+    "clear","cls","clear-uart","exit","quit",NULL
+};
+static char *completion_word(const char *text,int state) {
+    static unsigned i;
+    static const char *const *words;
+    if (!state) {
+        i=0;
+        words=!strncmp(rl_line_buffer,"run ",4)?app_names:shell_words;
+    }
+    size_t len=strlen(text);
+    while (words==app_names?i<3:words[i]!=NULL) {
+        const char *word=words[i++];
+        if (!strncmp(text,word,len)) return strdup(word);
+    }
+    return NULL;
+}
+static char **completion(const char *text,int start,int end) {
+    (void)end;
+    rl_attempted_completion_over=1;
+    if (start && strncmp(rl_line_buffer,"run ",4)) return NULL;
+    return rl_completion_matches(text,completion_word);
+}
+static int capture_paste(int count,int key) {
+    (void)count; (void)key;
+    static const char stop[]="\033[201~";
+    char buf[PASTE_MAX+1];
+    unsigned n=0,matched=0;
+    int bad=0;
     for (;;) {
-        fputs("rk3588-usb> ",stdout); fflush(stdout);
-        if (!fgets(line,sizeof line,stdin)) return 0;
-        if (!strchr(line,'\n') && !feof(stdin)) {
-            int ch; while ((ch=getchar())!='\n' && ch!=EOF) {}
+        int ch=rl_read_key();
+        if (ch<0 || ch==0) return rl_ding();
+        if (ch==(unsigned char)stop[matched]) {
+            if (++matched==sizeof stop-1) break;
             continue;
         }
-        line[strcspn(line,"\r\n")]=0;
-        if (!strcmp(line,"exit") || !strcmp(line,"quit")) return 0;
-        if (*line && shell_command(l,line)) {
-            fputs("命令失败；检查 UART。若 USB 异常，退出后重连，不自动重试。\n",stderr);
-            return -1;
+        if (matched) {
+            /* 嵌入控制序列不是受支持的 Shell 命令，丢弃整段。 */
+            bad=1;
+            matched=0;
+            if (ch==(unsigned char)stop[0]) { matched=1; continue; }
+        }
+        if (ch=='\r') ch='\n';
+        if ((ch<32 && ch!='\n' && ch!='\t') || ch==127) bad=1;
+        if (n<PASTE_MAX) buf[n++]=(char)ch;
+        else bad=1;
+    }
+    if (bad) return rl_ding();
+    buf[n]=0;
+    if (!strchr(buf,'\n')) { rl_insert_text(buf); return 0; }
+    if (rl_end!=0) {
+        rl_ding();
+        return 0;
+    }
+    memcpy(paste_batch,buf,n+1);
+    rl_done=1;
+    return 0;
+}
+static int execute_line(struct link *l,char *line,int echo) {
+    while (*line==' ' || *line=='\t') ++line;
+    size_t n=strlen(line);
+    while (n && (line[n-1]==' ' || line[n-1]=='\t' || line[n-1]=='\r' || line[n-1]=='\n'))
+        line[--n]=0;
+    if (!n) return 0;
+    if (echo) { printf("rk3588-usb> %s\n",line); fflush(stdout); }
+    if (!strcmp(line,"exit") || !strcmp(line,"quit")) return 1;
+    if (n>=128) { fputs("命令过长，停止队列。\n",stderr); return -1; }
+    add_history(line);
+    if (shell_command(l,line)) {
+        fputs("命令失败；停止后续队列。检查 UART，不自动重试。\n",stderr);
+        return -1;
+    }
+    return 0;
+}
+static int shell_loop(struct link *l) {
+    int rc=0;
+    puts("RK3588 USB Shell; type help");
+    using_history();
+    stifle_history(256);
+    if (!isatty(STDIN_FILENO)) {
+        char *line=NULL; size_t size=0;
+        while (getline(&line,&size,stdin)>=0 && !(rc=execute_line(l,line,1))) {}
+        free(line);
+    } else {
+        rl_initialize();
+        rl_readline_name="rkboot";
+        rl_attempted_completion_function=completion;
+        rl_variable_bind("enable-bracketed-paste","on");
+        rl_bind_keyseq("\033[200~",capture_paste);
+        for (;;) {
+            paste_batch[0]=0;
+            char *line=readline("rk3588-usb> ");
+            if (!line) break;
+            if (paste_batch[0]) {
+                char *save=NULL;
+                for (char *p=strtok_r(paste_batch,"\n",&save);p;p=strtok_r(NULL,"\n",&save))
+                    if ((rc=execute_line(l,p,1))) break;
+            } else rc=execute_line(l,line,0);
+            free(line);
+            if (rc) break;
         }
     }
+    clear_history();
+    return rc<0?-1:0;
 }
 /* 仅允许单个相关设备，避免枚举切换期间操作其他板卡。 */
 static int find_stage(libusb_context *ctx,int stage,unsigned seconds,

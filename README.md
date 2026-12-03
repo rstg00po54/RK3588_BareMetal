@@ -10,31 +10,29 @@
 - 常驻 Loader v11.1 在 DDR 运行，RockUSB 枚举、eMMC 8 bit SDR 初始化与 Shell 均通过。
 - CODE471 64904 字节；LBA 0 起连续读取 1024 扇区（512 KiB）与参考镜像 SHA256 一致。
 - 实测基线提交：`d0d4368c71ca30344b8b7d90c8c79cae35e17487`；第一轮整理 `7404cb2` 已通过编译、冷启动及 1024 扇区读取回归。
-- 未验证长期稳定性、其他板卡、Flash 写入或从 Flash 独立启动。
+- 后续已实机验证 HS200/ADMA2、用户区首尾读写、单组及整盘擦除（首中尾抽样全零）、自研 C 上位机启动/热更新/应用上传及 USB Shell。尚未验证长期稳定性、其他板卡和 Flash 独立启动。
 
 ## 正式构建与启动（推荐）
 
-依赖：CMake 3.20+、GNU AArch64 交叉工具链、Python 3、PyUSB。
+依赖：CMake 3.20+、GNU AArch64 交叉工具链、Python 3（固件构建辅助）、libusb、GNU Readline。
 
 ```sh
-cmake -S . -B build/direct
+sudo apt install libusb-1.0-0-dev libreadline-dev pkg-config
+cmake -S . -B build/direct -DRKBOOT_HOST=ON
 cmake --build build/direct -j
-# 断电后进入 MaskROM，只连接一台目标设备
-sudo python3 tools/direct-boot.py build/direct/bin/code471.bin build/direct/bin/code472.bin
-sudo rkdeveloptool rl 0 1024 read-direct.bin
+# 首次进入 MaskROM，只连接一台目标设备
+sudo build/direct/host/rkboot/rkboot boot build/direct/bin/code471.bin build/direct/bin/code472.bin
 ```
 
-本模式不产生 rkdeveloptool db 打包镜像。所有操作仅限 RAM 下载及 eMMC 只读，不使用 ul、wl、擦除等命令。
-
-已运行 Loader 时可热更新、上传独立应用并查看 Shell：
+默认固件只读，写擦必须显式启用相应窗口。本模式不产生 rkdeveloptool db 打包镜像。已运行 Loader 时优先热更新，不必重新训练 DDR。
 
 ```sh
-sudo python3 tools/hotload-ddr.py build/direct/bin/code472.bin --run
-sudo python3 tools/ddr-app.py build/direct/bin/hello.bin
-sudo python3 tools/ddr-app.py build/direct/bin/emmc.bin
-sudo python3 tools/ddr-app.py build/direct/bin/mipi.bin
-sudo python3 tools/ddr-shell.py
+sudo build/direct/host/rkboot/rkboot hotload build/direct/bin/code472.bin --run
+sudo build/direct/host/rkboot/rkboot app build/direct/bin/hello.bin --run
+sudo build/direct/host/rkboot/rkboot shell
 ```
+
+Flash 查询/读写/擦除和应用管理详见 [rkboot 使用说明](host/rkboot/README.md)。旧 Python 上位机脚本保留作为恢复及专用诊断工具；日常使用 C 版。
 
 ## 兼容构建
 
@@ -58,7 +56,8 @@ sudo rkdeveloptool db build/rom-return/bin/rk3588-loader.bin
 - `apps/ddr/`：独立应用及入口。
 - `include/`：应用公共 ABI。
 - `archive/usb/`：早期 USB 探测及协议验证源码。
-- `tools/`：主机工具及正式构建辅助。
+- `host/rkboot/`：自研 C 主机工具。
+- `tools/`：旧 Python 诊断、恢复工具及正式构建辅助。
 - `archive/build/`：旧版构建与兼容脚本。
 - `archive/reverse/`：原厂逻辑逆向、离线对照工具。
 - `reference/rkbin/`：原厂对照固件及打包工具。
