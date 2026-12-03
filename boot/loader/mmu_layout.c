@@ -41,3 +41,18 @@ int loader_mmu_build_cache(struct loader_mmu_tables *t, uint64_t phys) {
         (2ull << 2) | XN | BLOCK;
     return 1;
 }
+
+/* Only the two complete 64KiB data buffers become WBWA during CPU ownership.
+ * Ring, descriptor, guard pages, code, stack and all other RAM remain NC. */
+int loader_mmu_build_verify(struct loader_mmu_verify_tables *t, uint64_t phys) {
+    if (!t || phys > 0x100000000ull - sizeof(*t) ||
+        !loader_mmu_build(&t->base, phys)) return 0;
+    for (unsigned i=0;i<512;++i) {
+        uint64_t pa=0x02000000ull + ((uint64_t)i<<12);
+        unsigned wb=(pa>=LM_EMMC_ADMA_DATA && pa<LM_EMMC_ADMA_DATA+LM_TRANSFER_BYTES) ||
+                    (pa>=LM_EMMC_VERIFY_DATA && pa<LM_EMMC_VERIFY_DATA+LM_TRANSFER_BYTES);
+        t->data_l3[i]=pa | AF | SH | XN | PAGE | (wb ? (2ull<<2) : NORMAL_NC);
+    }
+    t->base.low_l2[0x02000000u>>21]=(phys+4u*LM_MMU_PAGE)|TABLE;
+    return 1;
+}

@@ -40,6 +40,20 @@ int main(void) {
     CHECK((lookup(LM_USB_DDR_BASE)&0x1c)==4);
     CHECK((lookup(LM_MMU_TABLE_BASE)&0x1c)==4);
     CHECK((lookup(0xff0c1000u)&0x1c)==4);
+    static struct loader_mmu_verify_tables v;
+    CHECK(sizeof(v)==5u*LM_MMU_PAGE);
+    CHECK(loader_mmu_build_verify(&v, LM_VERIFY_MMU_BASE));
+    CHECK(v.base.low_l2[16]==(LM_VERIFY_MMU_BASE+4u*LM_MMU_PAGE+3u));
+    unsigned wb_pages=0;
+    for (unsigned i=0;i<512;++i) {
+        uint64_t pa=0x02000000ull+((uint64_t)i<<12);
+        unsigned wb=(pa>=LM_EMMC_ADMA_DATA && pa<LM_EMMC_ADMA_DATA+LM_TRANSFER_BYTES) ||
+                    (pa>=LM_EMMC_VERIFY_DATA && pa<LM_EMMC_VERIFY_DATA+LM_TRANSFER_BYTES);
+        CHECK((v.data_l3[i]&0x1c)==(wb?8u:4u));
+        CHECK((v.data_l3[i]&0x0000fffffffff000ull)==pa);
+        wb_pages+=wb;
+    }
+    CHECK(wb_pages==32);
     puts("EL3 MMU/Cache layout model PASS");
     return 0;
 }

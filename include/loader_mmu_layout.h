@@ -18,4 +18,9 @@ struct loader_mmu_tables {
 };
 int loader_mmu_build(struct loader_mmu_tables *tables, uint64_t phys);
 int loader_mmu_build_cache(struct loader_mmu_tables *tables, uint64_t phys);
+struct loader_mmu_verify_tables {
+    struct loader_mmu_tables base;
+    uint64_t data_l3[512];
+};
+int loader_mmu_build_verify(struct loader_mmu_verify_tables *tables, uint64_t phys);
 #endif

@@ -23,6 +23,14 @@
 #define LM_CACHE_TEST_BASE    0x07200000UL
 #define LM_CACHE_TEST_BLOCK   0x00200000UL
 #define LM_CACHE_TEST_BYTES   4096u
+/* Separate 5-page table and temporary fail-stop vectors for DMA verification. */
+#define LM_VERIFY_MMU_BASE    0x07008000UL
+#define LM_VERIFY_VECTOR_BASE 0x0700d000UL
+#if LM_MMU_TEST_BASE + 4096u > LM_VERIFY_MMU_BASE || \
+    LM_VERIFY_MMU_BASE + 5u * 4096u != LM_VERIFY_VECTOR_BASE || \
+    LM_VERIFY_VECTOR_BASE + 4096u > LM_CACHE_TEST_BASE
+#error "verify MMU region overlap"
+#endif
 #if (LM_CACHE_TEST_BASE & (LM_CACHE_TEST_BLOCK - 1u)) || \
     LM_MMU_TEST_BASE + 4096u > LM_CACHE_TEST_BASE || \
     LM_CACHE_TEST_BASE + LM_CACHE_TEST_BLOCK > 0x40000000UL
