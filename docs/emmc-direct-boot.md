@@ -75,3 +75,12 @@ DDR 四通道、flashboot CRC32 和 resident shell，随后再接 USB。
 281e114 实机：EP0 STARTTRANSFER 返回 0x6，资源索引 0，事件计数为 0，Connect Done MODIFY 未执行。资源索引是否异常需对照已知可枚举路径，不单独据此判定。新增 UART `usb regs`，记录固定白名单内 CRU/GRF/DWC3 寄存器的 CODE472 初始、EP0 armed（RUN 前）、实时三列值；不执行任意地址访问。第一列初始值已是 CODE471 交接后，非原始 BootROM 寄存器。新增 CMake LOADER_USB_LEGACY=ON 作为 RAM-only 对照构建，恢复旧版 USB halt/reset 在 eMMC 初始化之前、保留 PHY 原配置、不切换 UTMI 时钟、不执行 Connect Done MODIFY。该构建仍保留新版诊断和独立 UART Shell，不是逐字节旧二进制；禁止作为 Flash 冷启动固件烧写，尚未实机验证。用原 build/flash CODE471 下载对照 CODE472，成功枚举后执行 usb regs。再对正常 build/emmcboot 的 CODE472 执行 usb regs。对照时保留相同 eMMC/显示编译参数及主机连接。未修改 CODE471 或 IDB。
 
 实机对照 599e46e：RAM legacy High Speed / RockUSB ready，EP0 STARTTRANSFER 同样返回 0x6。两组 armed 值的主要静态差异：USB2PHY_GRF_CON4(fd5d0010) 0xc vs 0、USB3OTG0_CON1 0x1100 vs 0x0188、GUSB2PHYCFG 0x00101408 vs 0x40102400、GUSB3PIPECTL0 0x010e0002 vs 0x010c0002。CON4 bit3 sft_vbus_sel、bit2 sft_vbus，Linux phy-rockchip-usbdp.c 的 RK3588 bvalid_grf_con 位域为 [3:2]，参考 https://lists.openwall.net/linux-kernel/2025/06/20/1018 。本次仅在物理 BVALID 已报告为1且未选软件控制时，设置 CON4[3:2]=3，验证读回；不驱动 VBUS 供电，不更改位宽、PIPE、EP0 或 legacy 模式。固定设备模式的诊断，尚未验证，断开后状态恢复另行处理。若仍失败，先用 usb retry16 验证 RAM 的 GUSB2PHYCFG 配置，再研究 PIPE SUSPHY 和时钟选择。保留 build/usbref 与 build/flash 原件。
+
+## 参考 BSP 的 USB2 冷启动配置
+
+源码核对：
+- Rockchip U-Boot next-dev [DWC3 core.c](https://github.com/rockchip-linux/u-boot/blob/next-dev/drivers/usb/dwc3/core.c)：dwc3_core_init 在设备复位后调用 dwc3_core_soft_reset，后者使用 GCTL.CORESOFTRESET 与两条 PHY PHYSOFTRST；USB2-only 时对 >=2.50a 设置 GUCTL1.DEV_FORCE_20_CLK_FOR_30_CLK(bit26)。本次只补后者，不同时引入全局/PHY 复位，保留已验证的时钟切换；全局复位需要单独确认时序。
+- 主线 Linux [rk3588-base.dtsi](https://github.com/torvalds/linux/blob/master/arch/arm64/boot/dts/rockchip/rk3588-base.dtsi)：OTG0 phy_type=utmi_wide，dis-u2-freeclk-exists-quirk；与正常 RAM 的 0x00101408 相符，默认改为 16bit/freeclk=0。
+- Rockchip Linux develop-6.1 [USB2 PHY](https://github.com/rockchip-linux/kernel/blob/develop-6.1/drivers/phy/rockchip/phy-rockchip-inno-usb2.c)：rk3588_phy_cfgs 给出 bvalid_grf_con 0x10[3:2]、bvalid_phy_con 0x8[1:0]；pipe_phystatus=0x0189 仅在板级 rockchip,sel-pipe-phystatus 启用时使用，不直接改写为该值。
+- 原 RAM legacy 构建保持原配置与原时钟行为，仅新增 GUCTL1 只读快照。GUSB3PIPECTL.SUSPHY 在不同 BSP/阶段的处理有区别，暂不直接照抄 RAM 值。
+未实机或交叉编译验证。保留先前 VBUS 诊断修正。后续如果失败，优先核对 GUCTL1 entry/armed、板级 PHY 供电与复位时序，不改 DDR/eMMC。

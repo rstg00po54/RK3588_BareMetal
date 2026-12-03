@@ -79,7 +79,7 @@ uint64_t emmc_probe_dma_ticks(void);
 static unsigned hot_state, hot_size, hot_done, hot_jump;
 static unsigned reboot_pending;
 static unsigned usb_service, usb_mmio_ok;
-static unsigned usb_retry, usb_phy_width=8, usb_freeclk=1;
+static unsigned usb_retry, usb_phy_width=16, usb_freeclk=0;
 static unsigned usb_events, usb_device_events;
 static uint32_t ep0_start_cmd[2];
 static unsigned ep0_modify_count;
@@ -257,7 +257,7 @@ static const uint32_t usb_reglist[] = {
     0xfd5ac01c, 0xfd5d0000, 0xfd5d0004, 0xfd5d0008, 0xfd5d000c,
     0xfd5d0010, 0xfd5d00c0, 0xfd7c08a8, 0xfd7c0aa8, 0xfd7c0b20,
     0xfd7f0338, 0xfd7f0810, 0xfd7f0a10,
-    0xfc00c100, 0xfc00c104, 0xfc00c110, 0xfc00c120, 0xfc00c12c,
+    0xfc00c100, 0xfc00c104, 0xfc00c110, 0xfc00c11c, 0xfc00c120, 0xfc00c12c,
     0xfc00c140, 0xfc00c144, 0xfc00c148, 0xfc00c14c, 0xfc00c150,
     0xfc00c200, 0xfc00c2c0, 0xfc00c300, 0xfc00c304, 0xfc00c380,
     0xfc00c400, 0xfc00c404, 0xfc00c408, 0xfc00c40c,
@@ -338,6 +338,7 @@ struct epstate {
 static void usb_diag(void) {
     snapshot();
     val("GCTL ",rd(0xc110));
+    val("GUCTL1 ",rd(0xc11c));
     val("GUSB2PHYCFG ",rd(0xc200));
     val("DCFG ",rd(0xc700));
     val("DEVTEN ",rd(0xc708));
@@ -1470,9 +1471,9 @@ usb_start:
     delay(300);
     wr(0xc110, (rd(0xc110) & ~((3u << 12) | (1u << 11))) | (2u << 12));
     val("GUSB2PHYCFG before ", rd(0xc200));
-    /* Keep UTMI clock select. Restore the previous working 8-bit
-     * GUSB2PHYCFG baseline (bit30 set); test bit30 independently.
-     * This is a board experiment, not a claim that the Linux quirk is wrong. */
+    /* RK3588 mainline DTS: utmi_wide and dis-u2-freeclk-exists.
+     * These also match the working MaskROM legacy snapshot.
+     * Keep the other width/freeclk combinations for diagnostics. */
     uint32_t phy_cfg=rd(0xc200)&~((1u<<3)|(1u<<6)|(1u<<8)|(1u<<30)|(1u<<31)|(15u<<10));
     phy_cfg|=usb_phy_width==16 ? ((1u<<3)|(5u<<10)) : (9u<<10);
     if (usb_freeclk) phy_cfg|=1u<<30;
@@ -1483,6 +1484,18 @@ usb_start:
     } else wr(0xc200,phy_cfg);
     val("USB2 UTMI width ",usb_phy_width);
     val("GUSB2PHYCFG awake ", rd(0xc200));
+    if (!LOADER_USB_LEGACY) {
+        /* Rockchip U-Boot next-dev dwc3_core_init(): DWC3 >= 2.50a,
+         * maximum-speed high/full: force USB2 clock for USB3 clock.
+         * Our GSNPSID guard above limits this to DWC3 3.00a. */
+        val("GUCTL1 before ",rd(0xc11c));
+        wr(0xc11c,rd(0xc11c)|(1u<<26));
+        val("GUCTL1 USB2 clock ",rd(0xc11c));
+        if (!(rd(0xc11c)&(1u<<26))) {
+            msg("GUCTL1 USB2 clock readback failed\n");
+            goto fail;
+        }
+    }
     delay(2);
     wr(0xc700, rd(0xc700) & ~((127u << 3) | 7u | (1u << 22)));
     wr(0xc720, 0);
