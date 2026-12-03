@@ -30,7 +30,61 @@ static int app_read(uint32_t lba, uint8_t *data) {
     if (rc) storage_ready = 0;
     return rc;
 }
-static const struct ddr_app_api app_api = { DDR_APP_ABI, sizeof(app_api), app_puts, ticks, app_read };
+#if LOADER_DISPLAY
+#include "display_session.h"
+/* 状态：0 冷态，1 扫描中，2 已关闭，3 错误，均不允许二次初始化。 */
+static struct display_session resident_display;
+static unsigned resident_display_state;
+static int resident_display_on(void) {
+    if (app_mipi_used || resident_display_state || !hot_cpu_ok()) return -1;
+    app_mipi_used=1;
+    struct fb_surface fb;
+    if (display_init(&resident_display,app_puts) ||
+        display_get_surface(&resident_display,&fb)) goto fail;
+    for (size_t n=0;n<fb.bytes/4u;++n) fb.pixels[n]=0xff000000u;
+    if (display_flush(&resident_display) || display_enable(&resident_display) ||
+        display_monitor(&resident_display,120)) goto fail;
+    resident_display_state=1;
+    msg("resident display active; framebuffer available\n");
+    return 0;
+fail:
+    if (resident_display.started) (void)display_shutdown(&resident_display);
+    resident_display_state=3;
+    msg("resident display failed; cold boot required\n");
+    return -1;
+}
+static int resident_display_off(void) {
+    if (resident_display_state!=1) return -1;
+    int rc=display_shutdown(&resident_display);
+    resident_display_state=rc?3:2;
+    return rc;
+}
+static int app_display_surface(struct ddr_app_surface *out) {
+    uintptr_t a=(uintptr_t)out;
+    struct fb_surface fb;
+    if (resident_display_state!=1 || !hot_cpu_ok() ||
+        a<APP_STACK_LO || a>APP_STACK_TOP-sizeof(*out) ||
+        a%_Alignof(struct ddr_app_surface) ||
+        display_get_surface(&resident_display,&fb)) return -1;
+    *out=(struct ddr_app_surface){fb.pixels,fb.width,fb.height,fb.stride,fb.bytes};
+    return 0;
+}
+static int app_display_flush(void) {
+    if (resident_display_state!=1 || !hot_cpu_ok()) return -1;
+    if (display_flush(&resident_display) || display_monitor(&resident_display,1)) {
+        (void)resident_display_off();
+        resident_display_state=3;
+        return -1;
+    }
+    return 0;
+}
+#endif
+static const struct ddr_app_api app_api = {
+    .abi=DDR_APP_ABI,.size=sizeof(app_api),.puts=app_puts,.ticks=ticks,.read_lba=app_read,
+#if LOADER_DISPLAY
+    .get_display=app_display_surface,.flush_display=app_display_flush
+#endif
+};
 extern uint32_t ddr_app_call(uintptr_t, const struct ddr_app_api *, uintptr_t);
 __asm__(".pushsection .text.ddr_app_call,\"ax\",%progbits\n"
         ".global ddr_app_call\n"

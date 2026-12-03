@@ -275,14 +275,23 @@ if(NOT EMMC_WRITE_TEST_LBA STREQUAL "")
     endif()
     list(APPEND emmc_write_flags -DRK3588_EMMC_WRITE_TEST=1 "-DEMMC_WRITE_TEST_LBA=${EMMC_WRITE_TEST_LBA}u")
 endif()
+option(LOADER_DISPLAY "Experimental resident EBF410125 display" OFF)
+if(LOADER_DISPLAY AND (EMMC_WL_SECTORS GREATER 0 OR NOT EMMC_WRITE_TEST_LBA STREQUAL "" OR NOT EMMC_ERASE_TEST_LBA STREQUAL ""))
+    message(FATAL_ERROR "Resident display first-stage validation requires read-only eMMC")
+endif()
 set(P "${ROOT}/boot/loader")
 compile_object(loader_entry loader "${P}/entry.S" FLAGS -Demmc_probe_main=usb_main)
 set(loader_objects "${loader_entry}")
 foreach(src "${ROOT}/drivers/usb/usb_rock_emmc472.c" "${P}/main.c"
     "${E}/rk3588_emmc.c" "${E}/rk3588_sdhci.c" "${E}/rk3588_mmc_card.c" "${MEMOPS}")
-    compile_object(obj loader "${src}" FLAGS ${FREESTANDING} ${ABS_FLAGS} "-DLOADER_VERBOSE_LOG=$<BOOL:${LOADER_VERBOSE_LOG}>" "-DEMMC_SPEED_TEST=${EMMC_SPEED_TEST}" "-DEMMC_MULTI_READ=$<BOOL:${EMMC_MULTI_READ}>" "-DEMMC_ADMA2=$<BOOL:${EMMC_ADMA2}>" "-DEMMC_ADMA_FAST=$<BOOL:${EMMC_ADMA_FAST}>" "-DEMMC_HS200=$<BOOL:${EMMC_HS200}>" ${emmc_write_flags} "-I${E}" "-I${P}" "-I${ROOT}/include")
+    compile_object(obj loader "${src}" FLAGS ${FREESTANDING} ${ABS_FLAGS} "-DLOADER_VERBOSE_LOG=$<BOOL:${LOADER_VERBOSE_LOG}>" "-DEMMC_SPEED_TEST=${EMMC_SPEED_TEST}" "-DEMMC_MULTI_READ=$<BOOL:${EMMC_MULTI_READ}>" "-DEMMC_ADMA2=$<BOOL:${EMMC_ADMA2}>" "-DEMMC_ADMA_FAST=$<BOOL:${EMMC_ADMA_FAST}>" "-DEMMC_HS200=$<BOOL:${EMMC_HS200}>" ${emmc_write_flags} "-DLOADER_DISPLAY=$<BOOL:${LOADER_DISPLAY}>" "-I${E}" "-I${P}" "-I${ROOT}/include" "-I${M}/include")
     list(APPEND loader_objects "${obj}")
 endforeach()
+if(LOADER_DISPLAY)
+    compile_object(resident_display loader "${M}/runtime/ebf410125.c"
+        FLAGS ${FREESTANDING} ${ABS_FLAGS} "-I${M}/include")
+    list(APPEND loader_objects "${resident_display}")
+endif()
 list(SORT loader_objects)
 set(loader_elf "${OBJ}/code472.elf")
 add_custom_command(OUTPUT "${loader_elf}"
@@ -327,6 +336,17 @@ add_custom_command(OUTPUT "${mipi_elf}"
 raw_binary(mipi "${mipi_elf}" 65536 1)
 add_custom_target(mipi-app DEPENDS "${OUT}/mipi.bin")
 
+# 纯绘图应用，复用普通应用槽；不携带显示硬件驱动。
+compile_object(graphics_entry graphics "${A}/entry.S" FLAGS -DAPP_KIND=0)
+compile_object(graphics_main graphics "${A}/display_demo.c" FLAGS ${FREESTANDING} -fpie
+    -ffixed-x18 -fno-tree-loop-distribute-patterns "-I${ROOT}/include" "-I${M}/include")
+set(graphics_elf "${OBJ}/display_demo.elf")
+add_custom_command(OUTPUT "${graphics_elf}"
+    COMMAND "${AARCH64_LD}" -T "${A}/link.ld" "${graphics_entry}" "${graphics_main}" "${mipi_draw}" "${mipi_mem}" -o "${graphics_elf}"
+    DEPENDS "${graphics_entry}" "${graphics_main}" "${mipi_draw}" "${mipi_mem}" "${A}/link.ld"
+    VERBATIM)
+raw_binary(display_demo "${graphics_elf}" 65536 0)
+
 # 自动打包冷启动镜像；直连实验只生成原始镜像，禁止误用 db。
 set(packed_loader "")
 if(NOT DDR_NO_RETURN)
@@ -342,6 +362,6 @@ endif()
 
 add_custom_target(firmware ALL DEPENDS
     ${packed_loader} "${OUT}/code471.bin" "${OUT}/code472.bin"
-    "${OUT}/hello.bin" "${OUT}/emmc.bin" "${OUT}/mipi.bin")
+    "${OUT}/hello.bin" "${OUT}/emmc.bin" "${OUT}/mipi.bin" "${OUT}/display_demo.bin")
 message(STATUS "GNU cross compiler: ${AARCH64_CC}")
 message(STATUS "All firmware output: ${OUT}")

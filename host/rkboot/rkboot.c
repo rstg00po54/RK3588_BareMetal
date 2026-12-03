@@ -277,8 +277,27 @@ static int app_upload(struct link *l,const char *path,int run) {
 }
 static int shell_command(struct link *l,const char *cmd) {
     uint32_t s[32];
+    if (!strcmp(cmd,"display on") || !strcmp(cmd,"display off") || !strcmp(cmd,"display status")) {
+        if (snapshot(l,s)) return -1;
+        if (s[22]!=0x31505344u) { fputs("Loader 未启用常驻显示。\n",stderr); return -1; }
+        unsigned action=!strcmp(cmd,"display on")?1:!strcmp(cmd,"display off")?2:0;
+        if (action) {
+            if ((action==1 && (s[23] || s[5])) || (action==2 && s[23]!=1)) {
+                fputs("显示状态不允许此操作；不能重复初始化。\n",stderr); return -1;
+            }
+            unsigned char args[4]; put32(args,action);
+            l->timeout_override=30000;
+            int rc=command_args(l,0xdd,0,NULL,0,0,0,16,args,4);
+            l->timeout_override=0;
+            if (rc || snapshot(l,s) || s[22]!=0x31505344u || s[23]!=(action==1?1u:2u))
+                return -1;
+        }
+        const char *states[]={"冷态","持续显示","已关闭（须冷启动）","故障（须冷启动）"};
+        printf("display: %s\n",s[23]<4?states[s[23]]:"未知");
+        return 0;
+    }
     if (!strcmp(cmd,"help")) {
-        puts("help | version | status | apps | usb | emmc | run app | run mipi | run emmc | clear | clear-uart | exit");
+        puts("help | version | status | apps | usb | emmc | run app | run mipi | run emmc | display on/off/status | clear | clear-uart | exit");
         return 0;
     }
     if (!strcmp(cmd,"clear") || !strcmp(cmd,"cls")) {
@@ -311,7 +330,7 @@ static int shell_command(struct link *l,const char *cmd) {
 #define PASTE_MAX 8192u
 static char paste_batch[PASTE_MAX+1];
 static const char *const shell_words[]={
-    "help","version","status","apps","usb","emmc","run","mipi",
+    "help","version","status","apps","usb","emmc","run","mipi","display",
     "clear","cls","clear-uart","exit","quit",NULL
 };
 static char *completion_word(const char *text,int state) {
@@ -319,7 +338,9 @@ static char *completion_word(const char *text,int state) {
     static const char *const *words;
     if (!state) {
         i=0;
-        words=!strncmp(rl_line_buffer,"run ",4)?app_names:shell_words;
+        static const char *const display_words[]={"on","off","status",NULL};
+        words=!strncmp(rl_line_buffer,"run ",4)?app_names:
+              !strncmp(rl_line_buffer,"display ",8)?display_words:shell_words;
     }
     size_t len=strlen(text);
     while (words==app_names?i<3:words[i]!=NULL) {
@@ -331,7 +352,7 @@ static char *completion_word(const char *text,int state) {
 static char **completion(const char *text,int start,int end) {
     (void)end;
     rl_attempted_completion_over=1;
-    if (start && strncmp(rl_line_buffer,"run ",4)) return NULL;
+    if (start && strncmp(rl_line_buffer,"run ",4) && strncmp(rl_line_buffer,"display ",8)) return NULL;
     return rl_completion_matches(text,completion_word);
 }
 static int capture_paste(int count,int key) {

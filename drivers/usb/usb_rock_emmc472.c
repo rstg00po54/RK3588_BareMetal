@@ -512,6 +512,10 @@ static int hot_command(const volatile unsigned char *p, unsigned op) {
             put_le(out + off + 8, apps[id].runs);
             put_le(out + off + 12, apps[id].result);
         }
+#if LOADER_DISPLAY
+        put_le(out + 88, 0x31505344u); /* DSP1 */
+        put_le(out + 92, resident_display_state);
+#endif
         return rock_data(128);
     }
     if (p[12] != 0) return 0;
@@ -524,6 +528,14 @@ static int hot_command(const volatile unsigned char *p, unsigned op) {
         return bulk_xfer(2, HOT_CHUNK);
     }
     if (S.residue) return 0;
+#if LOADER_DISPLAY
+    if (op == 0xdd) {
+        unsigned action=get_le(p+16);
+        if ((action==1 && !resident_display_on()) ||
+            (action==2 && !resident_display_off())) S.csw_status=0;
+        return rock_csw();
+    }
+#endif
     if (op == 0xd8) {
         raw_text("\033[2J\033[H");
         shell_prompt();
@@ -559,6 +571,8 @@ static int hot_command(const volatile unsigned char *p, unsigned op) {
             }
         }
     } else if (op == 0xd3) {
+        /* 显示初始化后不能通过热更新绕过冷态保护或丢失 DMA 所有权。 */
+        if (app_mipi_used) { msg("hot run refused: display touched; cold boot required\n"); return rock_csw(); }
         if (hot_state == 2 && hot_done == hot_size && hot_size &&
             hot_checksum() == hot_crc &&
             *(const volatile uint32_t *)HOT_BASE == 0xd5034fdfu) {
@@ -656,6 +670,9 @@ static int rock_cbw(unsigned actual) {
     write_staged = 0; /* 其他命令使之前暂存失效 */
 #endif
     if (op >= 0xd0 && op <= 0xd8) return hot_command(p, op);
+#if LOADER_DISPLAY
+    if (op == 0xdd) return hot_command(p, op);
+#endif
     if (op == 0 && S.residue == 0 && p[14] == 6 && p[12] == 0x80) {
         S.csw_status = 0;
         return rock_csw();
@@ -1310,6 +1327,9 @@ void usb_main(void) {
         msg("hot run halt failed; no jump\n");
     }
 fail:
+#if LOADER_DISPLAY
+    if (resident_display_state==1 && hot_cpu_ok()) (void)resident_display_off();
+#endif
     if (!halt_device() && !reset_device()) msg("final halt failed\n");
     else msg("final halt pass\n");
     snapshot();
