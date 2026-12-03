@@ -76,6 +76,9 @@ uint64_t emmc_probe_dma_ticks(void);
 static unsigned hot_state, hot_size, hot_done, hot_jump;
 static unsigned reboot_pending;
 static unsigned usb_service, usb_mmio_ok;
+static unsigned usb_retry, usb_phy_width=8;
+static unsigned usb_events, usb_device_events;
+static uint32_t usb_trace[16];
 static uint32_t hot_crc;
 
 static int hot_guards(void) {
@@ -289,6 +292,31 @@ struct epstate {
 #define resets4 S.resets
 #define connects4 S.connects
 #define stalls4 S.stalls
+static void usb_diag(void) {
+    snapshot();
+    val("GCTL ",rd(0xc110));
+    val("GUSB2PHYCFG ",rd(0xc200));
+    val("DCFG ",rd(0xc700));
+    val("DEVTEN ",rd(0xc708));
+    val("DALEPENA ",rd(0xc720));
+    val("DEPCMD0 ",rd(0xc80c));
+    val("DEPCMD1 ",rd(0xc81c));
+    val("USB3OTG0 CON1 ",soc_read(0xfd5ac01cul));
+    val("USB2 UTMI status ",soc_read(USB2_GRF+0xc0));
+    val("link state ",(rd(DSTS)>>18)&15u);
+    val("frame ",(rd(DSTS)>>3)&0x3fffu);
+    val("UTMI width ",usb_phy_width);
+    val("events total ",usb_events);
+    val("device events ",usb_device_events);
+    val("bus resets ",resets4);
+    val("connects ",connects4);
+    val("setup requests ",setups4);
+    val("EP0 phase ",phase4);
+    val("EP0 TRB size ",trb4[2]);
+    val("EP0 TRB ctrl ",trb4[3]);
+    for (unsigned i=0;i<usb_events && i<16;++i)
+        val("initial event ",usb_trace[i]);
+}
 static int cmd4(unsigned ep, unsigned cmd, uint32_t p0, uint32_t p1, uint32_t p2) {
     unsigned b = 0xc800 + ep * 16;
     /* DWC3 USB2 endpoint commands require UTMI awake (SUSPHY and ENBLSLPM clear). */
@@ -1185,6 +1213,9 @@ static int poll_ep(void) {
     for (unsigned i = 0; i < count / 4; ++i) {
         barrier();
         uint32_t e = ring4[cursor4];
+        if (usb_events<16) usb_trace[usb_events]=e;
+        if (usb_events!=~0u) ++usb_events;
+        if ((e&1u) && usb_device_events!=~0u) ++usb_device_events;
         cursor4 = (cursor4 + 1) & 63;
         wr(CNT, 4);
         int ok = 1;
@@ -1294,6 +1325,9 @@ void usb_main(void) {
         app_guard_init(app_base(id), DDR_APP_MAX);
     app_guard_init(APP_STACK_LO, APP_STACK_TOP - APP_STACK_LO);
     barrier();
+usb_start:
+    usb_service=0;
+    usb_events=usb_device_events=0;
     S.config = S.reported = S.bulk_phase = 0;
     if (rd(0xc120) != 0x5533300au) {
         msg("usb id guard fail; UART only\n");
@@ -1329,8 +1363,13 @@ void usb_main(void) {
     delay(300);
     wr(0xc110, (rd(0xc110) & ~((3u << 12) | (1u << 11))) | (2u << 12));
     val("GUSB2PHYCFG before ", rd(0xc200));
-    /* RK3588 binding: dis-u2-freeclk-exists-quirk; UTMI wide, 16-bit. */
-    wr(0xc200, (rd(0xc200) & ~((1u << 6) | (1u << 8) | (1u << 30) | (1u << 31) | (15u << 10))) | (1u << 3) | (5u << 10));
+    /* Keep the UTMI clock selection fix. A/B interface width only:
+     * 8-bit + turnaround 9 (reset baseline), 16-bit + turnaround 5.
+     * Both retain the RK3588 dis-u2-freeclk-exists quirk. */
+    uint32_t phy_cfg=rd(0xc200)&~((1u<<3)|(1u<<6)|(1u<<8)|(1u<<30)|(1u<<31)|(15u<<10));
+    phy_cfg|=usb_phy_width==16 ? ((1u<<3)|(5u<<10)) : (9u<<10);
+    wr(0xc200,phy_cfg);
+    val("USB2 UTMI width ",usb_phy_width);
     val("GUSB2PHYCFG awake ", rd(0xc200));
     delay(2);
     wr(0xc700, rd(0xc700) & ~((127u << 3) | 7u | (1u << 22)));
@@ -1406,7 +1445,22 @@ void usb_main(void) {
             shell_prompt();
         }
         shell_poll();
-        if (reboot_pending==2) break;
+        if (reboot_pending==2 || usb_retry) break;
+    }
+    if (usb_retry) {
+        /* Only pre-configuration retries are allowed; stop DMA first. */
+        if (!halt_device() && !reset_device()) {
+            usb_retry=0;
+            goto fail;
+        }
+        wr(0xc720,0);
+        wr(0xc408,0x80000000u);
+        wr(0xc400,0);
+        wr(0xc404,0);
+        usb_phy_width=usb_retry;
+        usb_retry=0;
+        delay(300);
+        goto usb_start;
     }
     if (reboot_pending==2) {
         msg("reboot: global reset\n");
@@ -1464,7 +1518,12 @@ fail:
 shell_only:
     msg("USB unavailable; UART shell active\n");
     storage_summary();
-    while (reboot_pending!=2) shell_poll();
+    while (reboot_pending!=2 && !usb_retry) shell_poll();
+    if (usb_retry) {
+        usb_phy_width=usb_retry;
+        usb_retry=0;
+        goto usb_start;
+    }
     msg("reboot: global reset\n");
     delay(50);
     barrier();

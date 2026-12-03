@@ -63,3 +63,5 @@ DDR 四通道、flashboot CRC32 和 resident shell，随后再接 USB。
 实机回归 5c0abd7：Flash 上电后进入 UART Shell，DDR/eMMC 均正常；USB2 SUSPHY/ENBLSLPM 原本为零（0x40102400），端点命令仍超时。新增 PHY0 GRF/CRU 冷态检查与退出 SIDDQ/suspend/reset，参考 Linux RK3588 USB2 PHY 驱动；同时采用 DTS UTMI wide 及 dis-u2-freeclk-exists-quirk。仍需实机验证，保留 UART-only fallback。
 
 实机回归 b5c5e49：PHY0 GRF clock=0x7066、analog=0xd00、suspend=0x200、reset=0，UTMI status=0x8c0；修改 DWC3 GUSB2PHYCFG 后 DEPCMD0 仍超时。U-Boot RK3588 修复 9d39a56922878562b263e45f45523021cf5e7789 说明 USB2-only 需要 USB3OTG0_CON1=0x0188 将输入时钟从 PIPE 切至 UTMI。新增停止 DMA 后的该配置及读回检查、二次 device reset；不写 OTG1，不修改 DDR/eMMC。实际 USB 冷启动尚待验证。
+
+实机回归 f05b0bd：UTMI 输入时钟切换成功，DWC3 端点命令不再超时，UART shell 保持运行，但 Windows 无法取得设备描述符，串口 debug 拔插无新事件。新增 USB 诊断计数/初始事件记录及 UART 命令 usb retry8、usb retry16，默认采用冷态 8bit turnaround=9，16bit turnaround=5 可在未配置且无活动应用/热载时重新试验；不改变 UTMI 输入时钟选择与其他 PHY 位。两种配置均保留 U2_FREECLK_EXISTS 清零。仅在停止 DMA 后重新初始化 USB，不重启 DDR/eMMC，不改 Flash。未实机验证。
