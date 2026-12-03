@@ -1376,10 +1376,22 @@ static int poll_ep(void) {
     }
     return 1;
 }
-/* First global reset must also trigger PMU reset. RK3588 TRM
- * CRU_GLB_RST_CON (0xc10) bits 3:2; ordinary R/W, not GRF hiword mask.
- * See TF-A rk3588/drivers/soc/soc.c system_reset_init().
- * Keep all unrelated watchdog/TSADC/CRC reset selectors unchanged. */
+/* Reset output path from Rockchip TF-A RK3588 system_reset_init().
+ * PMU1GRF/SGRF and IOC use high-half write masks; CRU_GLB_RST_CON
+ * is ordinary R/W. Configure only reset-related fields, not watchdog
+ * or thermal reset source enables. No PMIC register writes.
+ * On LubanCat-4 schematic TSADC_SHUT connects to nPOR/PMIC RESETB.
+ * Board-level result still requires hardware validation. */
+static int reset_route(uintptr_t addr, uint32_t mask, uint32_t value) {
+    uint32_t before = loader_mmio_read32(addr);
+    val("reboot route before ", ((uint64_t)addr << 32) | before);
+    loader_mmio_write32(addr, (mask << 16) | (value & mask));
+    barrier();
+    uint32_t after = loader_mmio_read32(addr);
+    val("reboot route after ", ((uint64_t)addr << 32) | after);
+    return (after & mask) == (value & mask);
+}
+
 static void system_reboot(void) {
     const uintptr_t rst_con = 0xfd7c0c10UL;
     const uint32_t pmu_first = (1u << 3) | (1u << 2);
@@ -1389,11 +1401,16 @@ static void system_reboot(void) {
     barrier();
     uint32_t got = loader_mmio_read32(rst_con);
     val("reboot CRU_GLB_RST_CON after ", got);
-    if (got != (old | pmu_first)) {
+    if (got != (old | pmu_first) ||
+        !reset_route(0xfd58a004UL, 0xffffu, 0xffffu) ||
+        !reset_route(0xfd582000UL, 0x0007u, 0x0007u) ||
+        !reset_route(0xfd58a01cUL, 0x3000u, 0x3000u) ||
+        !reset_route(0xfd582038UL, 0x0020u, 0x0020u) ||
+        !reset_route(0xfd5f0000UL, 0x00f0u, 0x0020u)) {
         msg("reboot: reset routing readback failed; use RESET button\n");
         return;
     }
-    msg("reboot: first global reset + PMU\n");
+    msg("reboot: first global reset + PMU + reset output\n");
     delay(50);
     barrier();
     loader_mmio_write32(0xfd7c0c08UL, 0xfdb9u);

@@ -91,3 +91,10 @@ daily-20261203-06 实机更新、flashboot CRC32、版本标记、USB HS 枚举�
 对照 RK3588 TRM CRU_GLB_RST_CON（0x0c10）及 TF-A `plat/rockchip/rk3588/drivers/soc/soc.c` 的 system_reset_init：first global reset 应配置联动 PMU。新增共用 system_reboot()，仅 RMW 设置 bit3/bit2（0x0c），读回验证，保留其它复位源配置，再触发原 first global reset 0xfdb9。USB 路径须确认 halt；失败清 pending，不自动重复触发。UART version 命令也移除旧 v11.1，报告实际 Build tag。
 
 依据：https://github.com/ARM-software/arm-trusted-firmware/blob/master/plat/rockchip/rk3588/drivers/soc/soc.c 。本轮只试 PMU 联动，未修改 PMU reset 输出、PMIC 或 DDR 冷态检查，不保证等价于硬件 RESET。先使用硬件 RESET 恢复旧 Loader，再 USB 更新 -09，使用硬件 RESET 启动新版，确认版本及 info 后单独执行 reboot 并记录 CRU before/after 和完整 CODE471 日志。若仍 not cold，使用硬件 RESET 或断电恢复，下一轮核查 PMU/板级复位链。尚未编译或实机验证，不自动将 reboot 串入更新脚本。
+
+## 软件复位输出链补全（daily-20261203-10）
+
+-09 实测 CRU_GLB_RST_CON 从0变为0x0c，软件复位后仍在 0xfd58a208 读到0x32c512c5，not cold map。仅 PMU 联动不足。对照 Rockchip TF-A system_reset_init()，补全 PMU1GRF_SOC_CON1 reset width、PMU1SGRF_SOC_CON0 reset output enable（沿用 TF-A 的三位输出使能，不额外开启 watchdog/TSADC 复位源）、PMU1GRF_SOC_CON7 hold、PMU1SGRF_SOC_CON14 hold、GPIO0_A1 TSADC_SHUT_M0 iomux。每项高半字写掩码并读回；任何失败不触发 CRU reset。公开 LubanCat-4 原理图第5、9页显示 TSADC_SHUT 与 nPOR、RK806 RESETB 相连（实际板版本待确认）。不写 RK806、电压或 DDR 寄存器，不删除 CODE471 冷态检查。新版仍需交叉编译和实机验证，先硬件 RESET 恢复，更新后硬件 RESET 启动 -10，再单独执行 reboot；记录完整 route before/after 和启动日志。如果仍不成功，停止重复测试、核实实际板级 RESET 连接及 RK806 reset mode。
+
+参考：https://github.com/ARM-software/arm-trusted-firmware/blob/master/plat/rockchip/rk3588/drivers/soc/soc.c
+原理图：https://dl.dragonwake.com/download/LubanCat4/2-hardware/LubanCat4_SCH_20240221.pdf
