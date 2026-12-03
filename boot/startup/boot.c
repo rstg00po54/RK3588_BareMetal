@@ -373,6 +373,7 @@ void boot_main(void) {
     for (unsigned j = 0; j < sizeof init / sizeof init[0]; j++)
         if (!probe_store32(init[j].a, init[j].v))
             halt();
+    msg("\n=================RK3588 SYSTEM BOOT======================\n");
 #if defined(DDR_RETURN_ROM) && !defined(DDR_VERBOSE)
     msg("ddr1848 gcc direct v6\n");
     msg("timer(): 24 mhz\n");
