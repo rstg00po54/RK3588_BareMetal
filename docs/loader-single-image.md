@@ -53,3 +53,7 @@ sudo build/rkboot/rkboot info
 ## 主机无输出卡住的排查
 
 发送镜像提示原先在 libusb_init、文件校验、USB 扫描与打开后才输出；无发送提示不能推断大镜像已经下载。新增主机阶段日志（stderr），不修改固件与 USB 协议。先结束之前被 Ctrl-Z 暂停的 boot 进程（确认不是其他写擦任务），断电进入 MaskROM，检查 VMware USB 连接是否交给 Ubuntu，使用 lsusb 和 rkboot ls 确认。若 lsusb 自身卡住，先检查宿主机 USB 转发和 Linux 进程 D 状态；timeout 也不能保证中断不可中断内核调用。重新编译上位机后再次单镜像下载，按最后一条阶段日志定位。发送进度按16KiB打印，错误报告 offset/len/rc；仍保留末包状态未确认后只等待枚举、不自动重发的行为。尚未实机验证该诊断版本。
+
+## 实机下载及枚举通过（2026-12-03，c4acd7b / ed6e6fe）
+
+编译通过，loader.bin=186880 bytes（182.5KiB），CRC16=27e9。主机 MaskROM 003:047 发送完整镜像（含 CRC16 共186882 bytes），最后一包状态未确认后不重发，直接识别 003:048 自研 Loader，未执行中间 EP0 上传。用户提供的串口后半段显示 HS200 198MHz、ADMA2、MST23 原值及回读均为 ffff0000、USB 480Mbps / RockUSB ready、测试区写擦配置正常。由此确认大于128KiB的 MaskROM 单镜像下载及最终枚举通过；用户未附前半段 singleboot 两次 CRC32 日志，仍建议保留完整启动记录并进行 info/read/usb probe 回归。不修改 eMMC，也不宣称所有 SRAM 地址或512KiB下载上限均已验证。
