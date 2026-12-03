@@ -171,7 +171,7 @@ static int usb_peripheral_session(const struct rk3588_usb2_io *io)
     io->log("USB HW 5/5 BVALID routing and gadget handoff\n");
     /* Remove any earlier software override before sampling the PHY. */
     if (!mask_check(io, USB2_GRF + 0x10, BIT(3), 0) ||
-        !mask_check(io, USB2_GRF + 8, 3u, 2u))
+        !mask_check(io, USB2_GRF + 8, 3u, 0u))
         return 0;
     io->delay_ms(2);
     uint32_t status = io->soc_read(USB2_GRF + 0xc0);
