@@ -126,3 +126,7 @@ cmake --build build/iramboot -j
 # 先使用已知可写的 build/flash/bin/code471.bin + build/flash/bin/code472.bin 进入 MaskROM RAM writer
 # 只写 LBA2048 的 build/iramboot/bin/loader-payload.bin，再断电正常启动
 ```
+
+### 实机通过记录（2026-12-03，d7f58a4）
+
+LOADER_IRAM=ON、LOADER_USB_MST23=ON，从 eMMC LBA2048 的 RLB1 payload 自主冷启动：CODE472 entry=0xff0c1000，event ring=0xff0dd100，EP0 TRB=0xff0dd300，大缓冲=0xff0de400。MST23 两处从 0xffffffff 回读为 0xffff0000，USB MST23 policy PASS，随后 USB High Speed / RockUSB ready。usb probe 100ms：SOF=0x323（803），all events=0x323，frame 0x1a44 -> 0x1d71，GBUSERRADDR0/1 均为 0。Ubuntu VMware 内 rkboot ls 识别 2207:350b 自研 Loader，info 返回 61472768 扇区、29.31 GiB，read 2048 128 /tmp/iram-read.bin 完成 128/128。此为冷启动枚举及 64KiB 实际读取完成的证据；文件内容尚未与原 payload 比较，重复冷启动、长时间吞吐和 IRAM 写入版未验证。保留现有选项和已验证的救援写入器，不修改权限范围或代码。后续先 cmp payload 前64KiB，再做重复冷启动和 DDR DMA 独立对照，最后研究最小授权。
