@@ -2,7 +2,7 @@
 
 ## 已验证与未验证
 
-冷启动写擦实机已通过，见 [写擦验证](emmc-cold-rw.md)。新增独立开关 LOADER_SELF_UPDATE=ON，默认不启用；仅允许已验证 cold RW 配置。普通 WRITE_LBA / ERASE_LBA 的测试区限制不变。此更新接口尚未交叉编译或实机验证。
+冷启动写擦实机已通过，见 [写擦验证](emmc-cold-rw.md)。新增独立开关 LOADER_SELF_UPDATE=ON，默认不启用；仅允许已验证 cold RW 配置。普通 WRITE_LBA / ERASE_LBA 的测试区限制不变。同版本自更新已编译并实机通过上传、正文/头写入及独立读回；后续 ls/info 正常。异版本及断电容错仍需验证。
 
 ## 协议和范围
 
@@ -60,3 +60,7 @@ sudo build/rkboot/rkboot write 2048 "$D/old-slot.bin" --yes
 ### 更新后启动检查
 
 随后用户报告 rkboot ls 识别 003:042 2207:350b 自研 Loader，info 返回 61472768 扇区 (29.31 GiB)、擦除组1024扇区。按上一轮要求执行的更新后启动检查通过；本次未附完整冷启动 UART 日志，尚不能独立确认断电过程，异版本更新和掉电容错仍待验证。
+
+## 日常预设
+
+后续正常启动支持 UPD1 的 Loader，无需进入 MaskROM。使用 `cmake --preset daily`、`cmake --build --preset daily -j`，通过新上位机 update-loader 更新 CODE472，保留旧槽备份并在 UART 核对新 Build tag。详见 [日常开发手册](daily-development.md)。

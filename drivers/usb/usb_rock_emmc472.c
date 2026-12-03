@@ -1467,6 +1467,9 @@ void usb_main(void) {
     __asm__ volatile("mrs %0,cntfrq_el0" : "=r"(hz));
     __asm__ volatile("adr %0,_start" : "=r"(pc));
     msg("\n===== RK3588 Resident Loader v11.1 =====\n");
+#ifdef LOADER_BUILD_TAG
+    msg("Build tag: " LOADER_BUILD_TAG "\n");
+#endif
 #if LOADER_IRAM
     val("CODE472 entry ",pc);
 #if LOADER_USB_DMA_IRAM

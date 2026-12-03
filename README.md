@@ -17,11 +17,24 @@
 - eMMC LBA64 的自研 CODE471（RKNS IDB）初始化 DDR，PIO 从 LBA2048 读取 RLB1 并校验 CODE472，不返回 BootROM、不依赖原厂 DDR/USBPlug/U-Boot。
 - CODE472 在 IRAM `0xff0c1000` 执行；IRAM 与 DDR 两种 USB DMA 布局均通过自主冷启动。MST23 对照修复后，100ms SOF=803、USB DMA 总线错误=0，480Mbps RockUSB 枚举正常。
 - DDR USB DMA 与 eMMC ADMA2 共享 `0x02130000`，64KiB 读取完成，53,760 字节 payload 独立 cmp 通过。
-- 冷启动写擦 LBA65536..66559（512KiB）已实测通过：64KiB 随机写入及独立 cmp、512KiB 擦除全零、备份恢复并读回通过；保留原救援写入器及只读基线。专用自更新接口已开发，待编译和实机验证。
+- 冷启动写擦 LBA65536..66559（512KiB）已实测通过：64KiB 随机写入及独立 cmp、512KiB 擦除全零、备份恢复并读回通过；保留原救援写入器及只读基线。专用自更新接口同版本上传、固定槽写入与主机独立读回已实测通过，之后设备识别和存储查询正常；异版本更新与掉电容错仍待验证。
 
 详见 [自主启动、IRAM 和 USB 防火墙](docs/emmc-direct-boot.md) 与 [冷启动 eMMC 写擦验证手册](docs/emmc-cold-rw.md)。
 
-## 正式构建与启动（RAM 救援路径）
+## 日常开发（不进入 MaskROM）
+
+已安装支持 UPD1 的自主启动 Loader 后，正常上电即可开发 CODE472。CMake 3.20+ 提供预设，独立目录不覆盖已验证救援文件。
+
+```sh
+cmake --preset daily
+cmake --build --preset daily -j
+D=$(mktemp -d "$HOME/rk3588-update.XXXXXX")
+sudo build/daily/host/rkboot/rkboot update-loader build/daily/bin/code472.bin "$D/old-slot.bin" --yes
+```
+
+仅在更新及读回成功后断电正常上电，执行 ls/info，检查 UART Build tag。更新为单槽，必须保留备份及救援镜像，失败不自动重启或重试。daily 只编译 CODE472/RLB1 和主机工具；CODE471/IDB 不会更新。完整构建用 daily-all。MaskROM 单镜像用 single 预设，只读对照用 readonly 预设。详见 [日常开发手册](docs/daily-development.md)。
+
+## RAM 救援路径
 
 依赖：CMake 3.20+、GNU AArch64 交叉工具链、Python 3（固件构建辅助）、libusb、GNU Readline。
 
@@ -82,4 +95,4 @@ MIPI 原生 C 版经板卡使用者确认实机正常，现统一生成 `mipi.bi
 
 ## MaskROM 单镜像（实验）
 
-新增 LOADER_SINGLE_IMAGE=ON，生成独立 loader.bin，一次下载后 DDR 初始化并执行内嵌 CODE472。不改变 eMMC IDB、RLB1 独立更新机制。尚未实机验证超过128KiB的 BootROM 下载；详见 [单镜像启动](docs/loader-single-image.md)。
+新增 LOADER_SINGLE_IMAGE=ON，生成独立 loader.bin，一次下载后 DDR 初始化并执行内嵌 CODE472。不改变 eMMC IDB、RLB1 独立更新机制。182.5KiB 单镜像下载及直接枚举已实测通过；详见 [单镜像启动](docs/loader-single-image.md)。

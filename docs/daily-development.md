@@ -1,0 +1,51 @@
+# 日常开发与构建预设
+
+## 使用边界
+
+2026-12-03 的实机基线已通过 eMMC 自主启动、IRAM resident、DDR DMA、512KiB 测试窗口读写擦除、CODE472 同版本 USB 自更新与 182.5KiB MaskROM 单镜像下载。日常更新 CODE472 无需 MaskROM，前提是已经安装可运行的 UPD1 Loader；CODE471、IDB 或 DDR 初始化更改仍需独立启动验证和安装。单槽更新不具备断电回滚能力，保留 build/flash、build/iram-update、build/single 及旧槽备份，不覆盖。
+
+## 预设
+
+| 预设 | 目录 | 用途 |
+|---|---|---|
+| daily | build/daily | CODE472 + RLB1 + rkboot，默认日常更新 |
+| single | build/preset-single | MaskROM 单镜像 + rkboot |
+| readonly | build/preset-readonly | 只读 RLB1 + rkboot，含 resident display |
+| daily-all（构建预设） | build/daily | 全部固件产物及 rkboot |
+
+均需 CMake 3.20+、GNU AArch64 工具链、Python3、libusb、readline。默认无预设构建的安全选项不变。daily 与 single 保留实测的 HS200、ADMA2、MST23、IRAM、DDR DMA、限定写擦窗口；禁用旧 scoped MMU/DCache 和 resident display（两者尚未与该写擦配置完成回归）。
+
+## 首次使用 daily：验证异版本更新
+
+正常上电，不按 MaskROM，不执行 rkboot boot。
+
+```sh
+git pull --ff-only
+cmake --preset daily
+cmake --build --preset daily -j
+
+R=build/daily/host/rkboot/rkboot
+sudo "$R" ls
+sudo "$R" info
+D=$(mktemp -d "$HOME/rk3588-update.XXXXXX")
+sudo "$R" update-loader build/daily/bin/code472.bin "$D/old-slot.bin" --yes
+```
+
+成功后应有 LOADER UPDATE + READBACK PASS；断电正常上电，UART 预期 Build tag: daily-20261203-01，ls/info 正常。新增标记仅影响 CODE472，不改变 ABI、IDB 或驱动初始化逻辑。以后可通过 `cmake --preset daily -DLOADER_BUILD_TAG=my-next-build` 自定义标记（最多48个 ASCII 字母数字、点、下划线和连字符）；下一次重新执行预设时会使用预设默认标记。
+
+此版本预设与标签尚待编译和实机验证，不声称异版本已通过。失败停止，不自动重试或重启；参考 [自更新恢复流程](loader-self-update.md)。
+
+## 其他构建
+
+```sh
+cmake --preset single
+cmake --build --preset single -j
+# 仅 MaskROM 模式下：
+sudo build/preset-single/host/rkboot/rkboot boot build/preset-single/bin/loader.bin
+
+cmake --preset readonly
+cmake --build --preset readonly -j
+# 只读镜像不支持 update-loader；不要将其作为日常可更新基线安装。
+```
+
+若需要独立 CODE471、IDB 或应用产物，执行 `cmake --build --preset daily-all -j`。单镜像和 IDB/RLB1 不可混用。旧双文件救援路径始终保留。

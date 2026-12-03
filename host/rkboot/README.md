@@ -61,3 +61,5 @@ GNU Readline 支持历史、方向键、Tab 补全。支持括号粘贴的终端
 ### MaskROM 单镜像（实验）
 
 LOADER_SINGLE_IMAGE=ON 时生成 bin/loader.bin，使用 `rkboot boot loader.bin`。上位机先校验固定偏移 RLB1，再一次性通过 BootROM 发送；不进行中间 EP0 上传。仅下载到 RAM，不是 IDB 或 eMMC payload。保留双文件 boot 救援命令。详见 [单镜像启动](../../docs/loader-single-image.md)。
+
+日常开发可在仓库根目录使用 `cmake --preset daily` 和 `cmake --build --preset daily -j` 构建主机工具及 CODE472；新工具位于 build/daily/host/rkboot/rkboot。正常 eMMC 启动后使用 update-loader，不调用 boot。详见 [日常开发手册](../../docs/daily-development.md)。

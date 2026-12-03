@@ -1,0 +1,116 @@
+{
+  "version": 2,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 20,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "iram-base",
+      "hidden": true,
+      "generator": "Unix Makefiles",
+      "cacheVariables": {
+        "DDR_NO_RETURN": "ON",
+        "DDR_LARGE_SRAM": "ON",
+        "DDR_EMMC_BOOT": "ON",
+        "LOADER_IRAM": "ON",
+        "LOADER_USB_MST23": "ON",
+        "LOADER_USB_DMA_DDR": "ON",
+        "LOADER_USB_LEGACY": "OFF",
+        "LOADER_DISPLAY": "OFF",
+        "EMMC_SPEED_TEST": "2",
+        "EMMC_MULTI_READ": "ON",
+        "EMMC_ADMA2": "ON",
+        "EMMC_ADMA_FAST": "ON",
+        "EMMC_HS200": "ON",
+        "EMMC_WRITE_BOOT_AREA": "OFF",
+        "EMMC_ERASE_BOOT_AREA": "OFF",
+        "EMMC_ERASE_FULL_USER": "OFF",
+        "EMMC_WL_CACHE_VERIFY": "OFF",
+        "EMMC_WL_DMA_EXT_CSD": "OFF",
+        "EMMC_WL_COMPACT_POLICY": "OFF",
+        "LOADER_BUILD_TAG": "",
+        "LOADER_COLD_RW_TEST": "OFF",
+        "LOADER_SELF_UPDATE": "OFF",
+        "LOADER_SINGLE_IMAGE": "OFF",
+        "EMMC_WRITE_TEST_LBA": "",
+        "EMMC_WL_SECTORS": "0",
+        "EMMC_ERASE_TEST_LBA": "",
+        "EMMC_WL_FAST_VERIFY": "OFF",
+        "EMMC_WL_TUNED_VERIFY": "OFF",
+        "RKBOOT_HOST": "ON"
+      }
+    },
+    {
+      "name": "daily",
+      "displayName": "日常 CODE472 USB 自更新",
+      "inherits": "iram-base",
+      "binaryDir": "${sourceDir}/build/daily",
+      "cacheVariables": {
+        "LOADER_COLD_RW_TEST": "ON",
+        "LOADER_SELF_UPDATE": "ON",
+        "EMMC_WRITE_TEST_LBA": "65536",
+        "EMMC_WL_SECTORS": "1024",
+        "EMMC_ERASE_TEST_LBA": "65536",
+        "EMMC_WL_FAST_VERIFY": "ON",
+        "EMMC_WL_TUNED_VERIFY": "ON",
+        "LOADER_BUILD_TAG": "daily-20261203-01"
+      }
+    },
+    {
+      "name": "single",
+      "displayName": "MaskROM 单镜像救援/开发",
+      "inherits": "daily",
+      "binaryDir": "${sourceDir}/build/preset-single",
+      "cacheVariables": {
+        "LOADER_SINGLE_IMAGE": "ON",
+        "LOADER_BUILD_TAG": "single-20261203-01"
+      }
+    },
+    {
+      "name": "readonly",
+      "displayName": "自主启动只读验证",
+      "inherits": "iram-base",
+      "binaryDir": "${sourceDir}/build/preset-readonly",
+      "cacheVariables": {
+        "LOADER_DISPLAY": "ON",
+        "LOADER_BUILD_TAG": "readonly-20261203-01"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "daily",
+      "configurePreset": "daily",
+      "targets": [
+        "emmc-payload",
+        "rkboot"
+      ]
+    },
+    {
+      "name": "single",
+      "configurePreset": "single",
+      "targets": [
+        "single-loader",
+        "rkboot"
+      ]
+    },
+    {
+      "name": "readonly",
+      "configurePreset": "readonly",
+      "targets": [
+        "emmc-payload",
+        "rkboot"
+      ]
+    },
+    {
+      "name": "daily-all",
+      "configurePreset": "daily",
+      "targets": [
+        "firmware",
+        "rkboot"
+      ]
+    }
+  ]
+}
