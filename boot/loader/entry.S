@@ -4,6 +4,10 @@
 .global _start
 _start:
     msr daifset, #0xf
+#if LOADER_DDR_RESIDENT
+    mov x19, x0
+    mov x20, x1
+#endif
     mrs x0, CurrentEL
     cmp x0, #0xc
     b.ne bad
@@ -28,7 +32,7 @@ _start:
     ldr x0, =enter
     br x0
 enter:
-#if LOADER_IRAM
+#if LOADER_IRAM || LOADER_DDR_RESIDENT
     ldr x0, =__loader_stack_top
 #else
     movz x0, #0x1000
@@ -44,6 +48,12 @@ enter:
     str xzr, [x0], #8
     b 2b
 3:
+#if LOADER_DDR_RESIDENT
+    ldr x0, =loader_boot_cookie
+    str w19, [x0]
+    ldr x0, =loader_boot_limit
+    str w20, [x0]
+#endif
     bl emmc_probe_main
 idle:
     wfe

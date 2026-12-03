@@ -1,8 +1,10 @@
 /* MaskROM-only combined image. Keep eMMC IDB and self-update independent. */
 #include <stdint.h>
+#include "loader_memory_map.h"
 #define UART 0xfeb50000ul
-#define LOAD_BASE 0x05000000ul
-#define LOAD_MAX 65536u
+#define LOAD_BASE LM_STAGE_BASE
+/* Embedded image has a distinct physical SRAM bound, also checked by linker. */
+#define LOAD_MAX (0x80000u-0x20000u-512u)
 #define MARK 0xa5a5a5a5u
 extern const uint8_t __single_payload_start[], __single_payload_end[];
 extern int direct_usb_quiesce(void);
@@ -40,7 +42,7 @@ void single_boot_try(void) {
         le32(hdr+20)!=crc32(hdr,20)) goto fail;
     unsigned size=le32(hdr+8),expected=le32(hdr+12);
     const volatile uint8_t *src=hdr+512;
-    if(size<512u || size>LOAD_MAX || size%512u || total!=size+512u ||
+    if(size<512u || size>LOAD_MAX || size>LM_LOADER_IMAGE_MAX || size%512u || total!=size+512u ||
        le32(src)!=0xd5034fdfu || crc32(src,size)!=expected) goto fail;
     log("[singleboot] SRAM CODE472 CRC32 PASS\r\n");
     if(direct_usb_quiesce()) goto fail;
@@ -57,8 +59,8 @@ void single_boot_try(void) {
     uint64_t start=ticks();
     for(unsigned i=0;i<20000000u;++i)
         if(ticks()-start>=7200000u)break;
-    __asm__ volatile("dsb sy; ic iallu; dsb sy; isb; br %0"
-                     ::"r"((uint64_t)LOAD_BASE):"memory");
+    __asm__ volatile("dsb sy; ic iallu; dsb sy; isb; mov x0,xzr; mov x1,xzr; br %0"
+                     ::"r"((uint64_t)LOAD_BASE):"x0","x1","memory");
     __builtin_unreachable();
 fail:
     log("[singleboot] verify/handoff failed; power cycle for rescue\r\n");

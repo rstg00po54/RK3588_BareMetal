@@ -12,6 +12,28 @@
 #define LM_EMMC_ADMA_DATA    0x02130000u
 #define LM_EMMC_VERIFY_DATA  0x02150000u
 #define LM_STAGE_BASE        0x05000000UL
+/* DDR resident: separate image, BSS budget, stack, staging and media slot.
+ * The image cap is the smallest usable span, rounded down to a sector.
+ * The slot boundary is a laboratory layout ceiling, NOT a claim that
+ * sectors beyond the legacy slot are empty on any particular card. */
+#define LM_DDR_IMAGE_BASE    0x03001000UL
+#define LM_DDR_IMAGE_END     0x03ff0000UL
+#define LM_DDR_BSS_END       0x04000000UL
+#define LM_DDR_STACK_TOP     0x04010000UL
+#define LM_LOADER_SLOT_LBA   2048u
+#define LM_LOADER_SLOT_END   65536u
+#define LM_LOADER_LEGACY_MAX 65536u
+#define LM_BOOT_COOKIE       0x32424c52u
+#define LM_IMAGE_SPAN        (LM_DDR_IMAGE_END - LM_DDR_IMAGE_BASE)
+#define LM_STAGE_SPAN        ((LM_APP_BASE - LM_STAGE_BASE - LM_GUARD_BYTES) & ~511UL)
+#define LM_MEDIA_SPAN        ((LM_LOADER_SLOT_END - LM_LOADER_SLOT_LBA - 1u)*512UL)
+#define LM_MIN2(a,b)         ((a)<(b)?(a):(b))
+#define LM_DDR_IMAGE_MAX     LM_MIN2(LM_IMAGE_SPAN,LM_MIN2(LM_STAGE_SPAN,LM_MEDIA_SPAN))
+#if LOADER_DDR_RESIDENT
+#define LM_LOADER_IMAGE_MAX  LM_DDR_IMAGE_MAX
+#else
+#define LM_LOADER_IMAGE_MAX  LM_LOADER_LEGACY_MAX
+#endif
 #define LM_APP_BASE          0x06000000UL
 #define LM_APP_STRIDE        0x00200000UL
 #define LM_APP_STACK_LO      0x06600000UL
@@ -42,6 +64,13 @@
 #error "MMU test region layout"
 #endif
 
+#if LM_EMMC_VERIFY_DATA + LM_TRANSFER_BYTES + LM_GUARD_BYTES > LM_DDR_IMAGE_BASE || \
+    LM_DDR_IMAGE_BASE >= LM_DDR_IMAGE_END || LM_DDR_IMAGE_END >= LM_DDR_BSS_END || \
+    LM_DDR_BSS_END >= LM_DDR_STACK_TOP || LM_DDR_STACK_TOP + LM_GUARD_BYTES > LM_STAGE_BASE || \
+    LM_STAGE_BASE + LM_DDR_IMAGE_MAX + LM_GUARD_BYTES > LM_APP_BASE || \
+    (LM_DDR_IMAGE_MAX & 511u)
+#error "DDR resident layout overlap or sector alignment"
+#endif
 /* 检查固定缓冲及哨兵的范围与对齐。 */
 #if LM_USB_DDR_BASE + 0x1100u > LM_USB_LEGACY_READ - LM_GUARD_BYTES || \
     LM_USB_LEGACY_READ + LM_TRANSFER_BYTES + LM_GUARD_BYTES > LM_EMMC_ADMA_TABLE - LM_GUARD_BYTES || \
