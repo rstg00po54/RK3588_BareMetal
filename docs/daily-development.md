@@ -132,3 +132,9 @@ UART `cpu` / `mmu status` 只读显示 EL、MIDR、MPIDR、SCTLR、CTR、MMFR0�
 -15 旧 IRAM 构建超过64KiB，链接保护正确拒绝；用户随后误用旧 bin 更新，不能视为新构建成功。新 `ddr`/`ddr-single` 独立预设；保留旧 `daily`/`single` 和原板级启动槽作为救援，不直接更改 eMMC。DDR image 0x03001000..0x03feffff，BSS 不越0x04000000，栈至0x04010000，暂存0x05000000、应用0x06000000。镜像上界取运行区、暂存区、介质槽边界最小值，由 CMake 解析共享头并由链接器/设备/主机共同校验；当前为0xfef000字节，非独立写死1MiB或64KiB。LBA2048..65535 仅为实验布局上界，不代表实卡未分区或可覆盖；扩展前必须核实真实分区、备份所涉全部扇区。USB上传仍512B分块，ADMA仍64KiB分块，头最后提交，主机独立分块读回。D7 UPD2分别报告上传能力和持久启动能力，只有新版CODE471真实eMMC handoff cookie 才允许扩大持久更新；MaskROM单镜像、热跳和旧引导默认64KiB。单镜像仍物理受SRAM容量约束（CODE471 128KiB之后最多384KiB含RLB1），不能当作完整大镜像通用运输。
 
 第一阶段只执行 `cmake --preset ddr-single && cmake --build --preset ddr-single -j`，进入MaskROM，`sudo build/preset-ddr-single/host/rkboot/rkboot boot build/preset-ddr-single/bin/loader.bin`。核对 DDR resident / entry 0x03001000、USB/ADMA、mmu test、cache test、cache emmc、info。不得用旧 update-loader 安装大于64KiB的镜像；持久升级须后续备份并验证 CODE471 IDB 和RLB1，使用已知可写指定启动区的救援工具。尚未交叉编译/实机验证、未对实卡分区做确认；新主机 --expand-slot 仅是明确确认，不自动判断分区安全。保留旧文件并且构建失败不继续烧录。
+
+## DDR 常驻实机通过及永久迁移预检
+
+用户 MaskROM 启动 ddr-single-20261203-01：CODE471 冷态和四通道 DDR 训练通过；SRAM 内嵌 RLB1 与 DDR staging CRC32 PASS；CODE472 entry 0x03001000，DDR resident / DDR USB DMA，上传容量16707584B，持久启动容量仍65536B（无新 eMMC handoff cookie）。HS200/ADMA2、MST23、USB480Mbps 枚举及 RockUSB ready；mmu test PASS；cache test PASS（40423/1353 ticks）；cache emmc PASS（NC fill+descriptor 33728 ticks，WB fill+scope12928；NC compare48849，WB compare+scope13839）。后者含切换/维护开销，填充边界略不同；正常写路径未启用 Cache。尚未验证 DDR resident 的持久启动、大镜像上传/自更新、实际写入吞吐、主机 CTest。
+
+永久迁移先构建 `ddr`，从当前 RAM Loader 只读备份 LBA0 起65536扇区，使用 `tools/check-ddr-migration.py` 核验新旧 RKNS/RLB1 与扩展区。此脚本不写盘，发现 MBR 分区项/GPT 或非空扩展区即拒绝；备份必须保留。完成预检后才讨论使用已验证的旧 MaskROM writer 写 LBA64 与2048；不使用当前 scratch-only Loader 执行通用写，且无断电原子性。尚未确认实卡备份、分区布局或新永久镜像编译。

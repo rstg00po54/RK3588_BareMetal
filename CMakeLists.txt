@@ -439,6 +439,7 @@ if(DDR_EMMC_BOOT)
         COMMAND "${Python3_EXECUTABLE}" "${ROOT}/tools/pack-idb.py"
             "${OUT}/code471.bin" "${OUT}/idbloader.img"
         DEPENDS "${OUT}/code471.bin" "${ROOT}/tools/pack-idb.py" VERBATIM)
+    add_custom_target(idb-image DEPENDS "${OUT}/idbloader.img")
     list(APPEND emmc_payload "${OUT}/idbloader.img")
 endif()
 

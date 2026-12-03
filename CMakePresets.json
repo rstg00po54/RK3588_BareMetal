@@ -139,8 +139,8 @@
       "configurePreset": "ddr",
       "targets": [
         "emmc-payload",
-        "rkboot",
-        "firmware"
+        "idb-image",
+        "rkboot"
       ]
     },
     {
