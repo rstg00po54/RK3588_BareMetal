@@ -264,6 +264,16 @@ static void shell_mmu_test(unsigned cache) {
         raw_text("MMU test refused: CPU preconditions\r\n");
         return;
     }
+#if LOADER_COLD_RW_TEST && EMMC_WL_TUNED_VERIFY
+    if (cache==2) {
+        if (!read_guards() || !hot_guards() || emmc_probe_cache_test() ||
+            !read_guards() || !hot_guards()) {
+            storage_ready=0;
+            raw_text("Cache eMMC FAIL; reboot before storage access\r\n");
+        } else raw_text("Cache eMMC PASS; normal write path unchanged\r\n");
+        return;
+    }
+#endif
     struct loader_mmu_tables *t=(struct loader_mmu_tables *)LM_MMU_TABLE_BASE;
     volatile uint64_t *scratch=(volatile uint64_t *)LM_MMU_TEST_BASE;
     const uint64_t pattern=0x524b333538384d4dull;
@@ -357,6 +367,9 @@ static void shell_command(void) {
                  "run app | run emmc | run mipi | mipi | echo <text>\r\n"
                  "log info | log debug | log status | reboot | usb regs | usb probe\r\n"
                  "cpu | mmu status | mmu test | cache test\r\n"
+#if LOADER_COLD_RW_TEST && EMMC_WL_TUNED_VERIFY
+                 "cache emmc (read-only DMA verification experiment)\r\n"
+#endif
                  "usb fw (read-only DMA firewall snapshot)\r\n"
                  "usb retry8 | usb retry16 | usb retry8free | usb retry16free\r\n"
                  "usb retrybsp (16bit / no freeclk / GRF PIPE status)\r\n"
@@ -385,6 +398,9 @@ static void shell_command(void) {
     else if (same(s,"cpu") || same(s,"mmu status")) shell_cpu_status();
     else if (same(s,"mmu test")) shell_mmu_test(0);
     else if (same(s,"cache test")) shell_mmu_test(1);
+#if LOADER_COLD_RW_TEST && EMMC_WL_TUNED_VERIFY
+    else if (same(s,"cache emmc")) shell_mmu_test(2);
+#endif
     else if (same(s,"apps")) shell_apps();
     else if (same(s,"usb")) {
         if (usb_mmio_ok) usb_diag();

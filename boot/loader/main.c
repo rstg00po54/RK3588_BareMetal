@@ -800,7 +800,7 @@ const struct emmc_write_timing *emmc_probe_write_timing(void) { return &write_ti
 /* 0x02150000 独立读回缓冲，保留 0x02130000 原始 USB 数据。
  * 与 0x02120000 描述符、0x02130000 数据及哨兵互不重叠。 */
 #define VERIFY_DATA LM_EMMC_VERIFY_DATA
-#if EMMC_WL_CACHE_VERIFY
+#if EMMC_WL_CACHE_VERIFY || (LOADER_COLD_RW_TEST && EMMC_WL_TUNED_VERIFY)
 #include "verify_cache.h"
 #endif
 #if EMMC_WL_TUNED_VERIFY
@@ -1048,6 +1048,105 @@ static int write_verify_selftest(void) {
  * 当前 Loader 没有运行时 CMD6 修改卡配置的接口。 */
 static unsigned write_policy_left;
 void emmc_write_policy_invalidate(void) { write_policy_left = 0; }
+#if LOADER_COLD_RW_TEST
+/* Manual read-only experiment. The ordinary verify_batch path is unchanged.
+ * All DMA runs with M=C=0; only CPU ownership permits WBWA mappings. */
+static int cache_verify_scope(unsigned poison, unsigned *remain, uint64_t *elapsed) {
+    struct verify_cache_state scope;
+    const volatile uint64_t *src=(const volatile uint64_t *)(uintptr_t)ADMA_DATA;
+    volatile uint64_t *dst=(volatile uint64_t *)(uintptr_t)VERIFY_DATA;
+    uint64_t start=ticks(), oldpar, srcpar, dstpar, active;
+    if (verify_cache_enter(&scope)) return -7;
+    __asm__ volatile("mrs %0,par_el1; mrs %1,sctlr_el3" : "=r"(oldpar),"=r"(active));
+    __asm__ volatile("at s1e3r,%1; isb; mrs %0,par_el1"
+                     : "=r"(srcpar) : "r"((uintptr_t)src) : "memory");
+    __asm__ volatile("at s1e3r,%1; isb; mrs %0,par_el1"
+                     : "=r"(dstpar) : "r"((uintptr_t)dst) : "memory");
+    unsigned good=(active&5u)==5u && !(srcpar&1u) && !(dstpar&1u) &&
+        (srcpar>>56)==0xffu && (dstpar>>56)==0xffu &&
+        (srcpar&0x0000fffffffff000ull)==ADMA_DATA &&
+        (dstpar&0x0000fffffffff000ull)==VERIFY_DATA;
+    if (good) {
+        if (poison) verify_poison_pairs(src,dst,ADMA_BYTES);
+        else *remain=verify_compare_pairs(src,dst,ADMA_BYTES);
+    }
+    __asm__ volatile("msr par_el1,%0; isb" :: "r"(oldpar) : "memory");
+    verify_cache_leave(&scope);
+    *elapsed=ticks()-start;
+    return good?0:-7;
+}
+
+int emmc_probe_cache_test(void) {
+    const volatile uint64_t *src=(const volatile uint64_t *)(uintptr_t)ADMA_DATA;
+    volatile uint64_t *dst=(volatile uint64_t *)(uintptr_t)VERIFY_DATA;
+    volatile uint32_t *desc=(volatile uint32_t *)(uintptr_t)ADMA_TABLE;
+    uint64_t wb_fill, wb_compare, nc_fill, nc_compare, elapsed;
+    unsigned remain=ADMA_BYTES;
+    int rc=-7;
+    emmc_write_policy_invalidate();
+    if (verify_cache_init() || adma_guard(ADMA_DATA,ADMA_BYTES,0) ||
+        adma_guard(VERIFY_DATA,ADMA_BYTES,0)) goto fail;
+    puts("Cache eMMC: read-only LBA0..127, 64 KiB\r\n");
+    rc=emmc_probe_read_blocks(0,128,(uint8_t *)(uintptr_t)ADMA_DATA);
+    if (rc) goto fail;
+    rc=verify_batch(0,128);
+    if (rc) goto fail;
+    nc_fill=write_timing.fill;
+    nc_compare=write_timing.compare;
+    rc=cache_verify_scope(1,&remain,&wb_fill);
+    if (rc) goto fail;
+    /* Observe all poison words from uncached RAM before any DMA overwrite. */
+    rc=-6;
+    for (unsigned i=0;i<ADMA_BYTES/8u;++i)
+        if (dst[i]!=~src[i]) goto fail;
+    if (adma_guard(ADMA_DATA,ADMA_BYTES,0) || adma_guard(VERIFY_DATA,ADMA_BYTES,0))
+        goto fail;
+    adma_guard(ADMA_TABLE,16,1);
+    if (rk3588_sdhci_adma_plan(desc,VERIFY_DATA,128)) goto fail;
+    loader_dsb();
+    rc=rk3588_sdhci_adma_read(&host,0,128,ADMA_TABLE,&card.status,POLLS);
+    loader_dsb();
+    if (rc) goto fail;
+    rc=-6;
+    if (adma_guard(ADMA_TABLE,16,0) || adma_guard(ADMA_DATA,ADMA_BYTES,0) ||
+        adma_guard(VERIFY_DATA,ADMA_BYTES,0) || speed_status()) goto fail;
+    rc=cache_verify_scope(0,&remain,&wb_compare);
+    if (rc) goto fail;
+    rc=-6;
+    if (remain || verify_compare_pairs(src,dst,ADMA_BYTES)) goto fail;
+    const unsigned index[]={0,4095,8191};
+    for (unsigned i=0;i<3;++i) {
+        unsigned n=index[i];
+        dst[n]^=1u;
+        loader_dsb();
+        int status=cache_verify_scope(0,&remain,&elapsed);
+        dst[n]^=1u;
+        loader_dsb();
+        if (status || remain!=ADMA_BYTES-(n/8u)*64u) goto fail;
+    }
+    if (cache_verify_scope(0,&remain,&elapsed) || remain ||
+        adma_guard(ADMA_TABLE,16,0) || adma_guard(ADMA_DATA,ADMA_BYTES,0) ||
+        adma_guard(VERIFY_DATA,ADMA_BYTES,0)) goto fail;
+    dec("NC fill + descriptor ticks: ",nc_fill,"");
+    dec("WB fill + scope ticks: ",wb_fill,"");
+    dec("NC compare ticks: ",nc_compare,"");
+    dec("WB compare + scope ticks: ",wb_compare,"");
+    puts("Cache eMMC: poison writeback, DMA read, mismatch detection PASS\r\n");
+    emmc_write_policy_invalidate();
+    return 0;
+fail:
+    hex("Cache eMMC test failed rc ",(uint64_t)(int64_t)rc);
+    card.stage=RK_CARD_RESET;
+    emmc_write_policy_invalidate();
+    if (rk3588_sdhci_reset(&host,6,100000) || (hr32(0,0x24)&7u)) {
+        puts("Cache eMMC DMA stop failed; hardware RESET required\r\n");
+        for (;;) __asm__ volatile("wfe");
+    }
+    hw16(0,0x0c,0);
+    hw8(0,0x28,hr8(0,0x28)&(uint8_t)~0x18u);
+    return rc?rc:-6;
+}
+#endif
 #endif
 static int emmc_write_verified(uint32_t lba, unsigned count) {
     uint64_t el, sctlr;

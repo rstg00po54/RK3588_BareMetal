@@ -122,3 +122,7 @@ UART `cpu` / `mmu status` 只读显示 EL、MIDR、MPIDR、SCTLR、CTR、MMFR0�
 ## DCache 实验诊断修正（daily-20261203-14）
 
 -13 用户实测 NC 40424 ticks（约1684.33us），WB 1352 ticks（约56.33us），局部读取耗时比约29.9；两个 PAR 都是0x4400000007200900，SCTLR 恢复0xc52838，ESR/FAR=0，测试 FAIL。原代码两阶段都在 C=0 时执行 AT，PAR 可反映实际有效属性而非页表原始配置；因此旧 WB PAR=0x44 不能证明 WB 页表错误，也不能直接宣布完整测试通过。-14 保留开启前 PAR，增加实际 C 状态下的 SCTLR 与 PAR，输出页表描述符、累加值和写回结果；校验 active PAR、M/C 位、原描述符属性、地址、累加与写回，未放宽 PASS 判定。保留相同测试区、计时循环和 cache 维护流程。参考 Arm SCTLR_EL3.C 与 PAR_EL1.ATTR 定义。尚未编译/实机验证 -14；若 active PAR 仍不同，记录原值再分析，不忽略数据一致性问题。默认 MMU/DCache OFF 不变。
+
+## eMMC DMA 局部 Cache 只读实验（daily-20261203-15）
+
+-14 用户实测 cache test PASS：NC 40392 ticks、WB 1352 ticks，active PAR 0x44/0xff，SCTLR 0xc52839/0xc5283d，恢复0xc52838，累加8192和写回正确；读取耗时比29.87，仅限4KiB重复读取。-15 新增手动 cache emmc，只读 LBA0..127，不写 eMMC。独立 5页页表 0x07008000..0x0700cfff、fail-stop 向量0x0700d000；仅 0x02130000 和 0x02150000 两个64KiB缓冲页在CPU独占作用域 WBWA，DMA/描述符/哨兵/其它RAM仍NC。DMA始终M=C=0。测试普通verify_batch基线、缓存取反全量RAM写回、实际ADMA回读、缓存和NC全量比较、首/中/尾错误注入；缓存作用域包括维护与切换开销。两种fill计时边界不同（NC包含描述符/尾部准备），不可直接作为严格加速比；compare计时可作为近似对比。失败禁用存储直至重启；异常fail-stop需硬件RESET。正常写入/自更新仍旧路径，EMMC_WL_CACHE_VERIFY保持OFF。本轮尚未编译、实机或测量64KiB镜像余量；先通过构建/CTest，再测试cache emmc及info。不要并发主机请求。

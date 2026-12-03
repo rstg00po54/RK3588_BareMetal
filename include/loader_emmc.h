@@ -18,4 +18,5 @@ int emmc_probe_erase_lba(uint32_t lba, unsigned count);
 int emmc_probe_write_lba(uint32_t lba, unsigned count);
 int emmc_probe_write_test(uint32_t lba, unsigned count);
 int emmc_probe_install_loader(const volatile uint8_t *image, unsigned size, uint32_t crc);
+int emmc_probe_cache_test(void);
 #endif
