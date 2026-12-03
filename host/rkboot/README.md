@@ -42,8 +42,10 @@ sudo build/rkboot/rkboot shell
 
 MIPI 仍仅允许冷状态初始化一次；新版 RUN ACK 后通过一次状态查询等待应用完成，并检查运行计数与返回值；串口仍用于详细日志。触摸驱动不在此提交中。
 
-## Shell 交互与统一构建（本次新增，待实机回归）
+## Shell 交互与统一构建
 
 GNU Readline 支持历史、方向键、Tab 补全。支持括号粘贴的终端中，在空提示符粘贴多行时捕获整段并按顺序逐条显示执行，失败即停止；单行仍须回车。非括号粘贴终端可能仍提前回显。管道输入也逐条打印执行。RUN 后发一次有界状态查询，不重发 RUN；各 USB 阶段最多等待60秒，失败立即结束队列。Ctrl+C 为 Readline 默认中断，不代表板端应用已停止。
 
 可使用根目录 CMake 的 `-DRKBOOT_HOST=ON` 同时编译固件和主机工具，主机产物在 `build/<配置>/host/rkboot/rkboot`；独立构建方式继续有效。未迁移的 Python 工具保留供诊断、构建和恢复，不再作为推荐日常操作入口。
+
+65ce3c3 实机记录：GNU Readline 8.0、GCC 9.4 编译成功；一次粘贴 help/version/status/apps/run app/run app/apps/exit，逐条显示并执行，应用运行计数由4增至6，两次返回0，正常退出。方向键、Tab、统一根目录构建及 MIPI 主机命令仍待专项验证。
