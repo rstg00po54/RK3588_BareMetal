@@ -45,6 +45,9 @@ int emmc_probe_read_blocks(uint32_t lba, unsigned count, uint8_t *data);
 static unsigned storage_ready;
 #if EMMC_WL_SECTORS
 int emmc_probe_write_lba(uint32_t lba, unsigned count);
+#if LOADER_SELF_UPDATE
+int emmc_probe_install_loader(const volatile uint8_t *image, unsigned size, uint32_t crc);
+#endif
 static uint32_t wl_lba;
 static unsigned wl_count;
 static uint64_t wl_begin, wl_payload_done, wl_storage_done;
@@ -732,6 +735,9 @@ static int hot_command(const volatile unsigned char *p, unsigned op) {
         put_le(out + 92, resident_display_state);
 #endif
         put_le(out + 96, 0x31545352u); /* RST1 */
+#if LOADER_SELF_UPDATE
+        put_le(out + 100, 0x31445055u); /* UPD1 */
+#endif
         return rock_data(128);
     }
     if (p[12] != 0) return 0;
@@ -756,6 +762,29 @@ static int hot_command(const volatile unsigned char *p, unsigned op) {
         if (!reboot_prepare()) { reboot_pending=1; S.csw_status=0; }
         return rock_csw();
     }
+#if LOADER_SELF_UPDATE
+    if (op == 0xdf) {
+        unsigned size=get_le(p+20);
+        uint32_t crc=get_le(p+24);
+        unsigned ready=hot_state==2 && hot_size==size && hot_done==size &&
+            size>=512u && size<=HOT_MAX && !(size%512u) && hot_crc==crc &&
+            get_le(p+16)==0x31445055u && storage_ready && !app_mipi_used &&
+            !app_pending && !hot_jump && !reboot_pending && read_guards() &&
+            hot_checksum()==crc &&
+            *(const volatile uint32_t *)HOT_BASE==0xd5034fdfu;
+        hot_state=3; /* one-shot commit, including failure */
+        if (!ready) { msg("Loader update refused: stage or state invalid\n"); return rock_csw(); }
+        if (emmc_probe_install_loader((const volatile uint8_t *)HOT_BASE,size,crc) ||
+            !read_guards() || !hot_guards()) {
+            storage_ready=0;
+            msg("Loader update failed; do not reboot before rescue\n");
+            return rock_csw();
+        }
+        S.csw_status=0;
+        msg("Loader update verified; reboot separately\n");
+        return rock_csw();
+    }
+#endif
     if (op == 0xd8) {
         raw_text("\033[2J\033[H");
         shell_prompt();
@@ -890,6 +919,9 @@ static int rock_cbw(unsigned actual) {
     write_staged = 0; /* 其他命令使之前暂存失效 */
 #endif
     if ((op >= 0xd0 && op <= 0xd8) || op == 0xde) return hot_command(p, op);
+#if LOADER_SELF_UPDATE
+    if (op == 0xdf) return hot_command(p, op);
+#endif
 #if LOADER_DISPLAY
     if (op == 0xdd) return hot_command(p, op);
 #endif

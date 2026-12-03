@@ -105,3 +105,7 @@ cmp "$D/before.bin" "$D/restored.bin" && echo "RESTORE VERIFY PASS"
 ## 5. 尚未完成
 
 本版本不支持冷启动下覆盖 LBA2048 的固件更新，不允许擦除全用户区，不宣称已验证写擦。先完成本页测试，再单独设计只允许更新 RLB1 的固件更新接口（CRC/长度/边界、读回校验及恢复方案），最后考虑 IRAM 适配的缓存优化、权限缩小和单镜像。
+
+## 实机验证通过（2026-12-03，8d19ad0）
+
+自主冷启动 IRAM resident + DDR DMA + MST23：HS200/ADMA2、paired memory 批量校验自检、1024-sector erase group、USB 480Mbps 全通过。主机 read 65536 1024 备份完成；128 sectors 随机数据写入，WRITE + READBACK PASS；独立 read 128 与 cmp 得 COLD WRITE PASS；erase 65536 1024，ERASE COMMAND PASS；全组读回 524288 bytes，sorted(set(data))=[0]，最后恢复原 1024 sectors，WRITE + READBACK PASS。未做独立掉电保持或长时吞吐测试。下一阶段见 [Loader 自更新](loader-self-update.md)。

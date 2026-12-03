@@ -17,7 +17,7 @@
 - eMMC LBA64 的自研 CODE471（RKNS IDB）初始化 DDR，PIO 从 LBA2048 读取 RLB1 并校验 CODE472，不返回 BootROM、不依赖原厂 DDR/USBPlug/U-Boot。
 - CODE472 在 IRAM `0xff0c1000` 执行；IRAM 与 DDR 两种 USB DMA 布局均通过自主冷启动。MST23 对照修复后，100ms SOF=803、USB DMA 总线错误=0，480Mbps RockUSB 枚举正常。
 - DDR USB DMA 与 eMMC ADMA2 共享 `0x02130000`，64KiB 读取完成，53,760 字节 payload 独立 cmp 通过。
-- 冷启动写擦新实验仅允许 LBA65536..66559（512KiB），尚未实机验证；保留原救援写入器及只读基线。
+- 冷启动写擦 LBA65536..66559（512KiB）已实测通过：64KiB 随机写入及独立 cmp、512KiB 擦除全零、备份恢复并读回通过；保留原救援写入器及只读基线。专用自更新接口已开发，待编译和实机验证。
 
 详见 [自主启动、IRAM 和 USB 防火墙](docs/emmc-direct-boot.md) 与 [冷启动 eMMC 写擦验证手册](docs/emmc-cold-rw.md)。
 

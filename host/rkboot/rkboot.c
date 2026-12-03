@@ -608,6 +608,42 @@ static int read_range(struct link *l, uint32_t lba, uint32_t count,
     if (!rc && zero) puts("ZERO PASS");
     return rc;
 }
+/* Upload raw CODE472, not the RLB1 container; device builds the
+ * same header as pack-loader-payload.py. Always save old 129 sectors
+ * before commit, and independently verify new header/body after CSW. */
+static int update_loader(struct link *l,const char *path,const char *backup) {
+    unsigned char image[65536], verify[65536], hdr[512]={0}, args[12];
+    unsigned len;
+    uint32_t s[32];
+    if (raw_image(path,image,&len,1) || snapshot(l,s)) return -1;
+    if (s[25]!=0x31445055u || !s[2] || s[5]) {
+        fputs("当前 Loader 不支持自更新，或存储/显示状态不允许。\n",stderr);
+        return -1;
+    }
+    if (!bounds(l->capacity,2048,129) ||
+        read_range(l,2048,129,backup,0)) return -1;
+    printf("原启动槽备份: %s\n",backup);
+    if (upload_verified(l,image,len)) return -1;
+    uint32_t crc=crc32(image,len);
+    put32(args,0x31445055u); put32(args+4,len); put32(args+8,crc);
+    l->timeout_override=60000;
+    int rc=command_args(l,0xdf,0,NULL,0,0,0,16,args,12);
+    l->timeout_override=0;
+    if (rc) {
+        fputs("更新未确认；不要重启或重试，保留备份并检查 UART。\n",stderr);
+        return -1;
+    }
+    put32(hdr,0x31424c52u); put32(hdr+4,1u);
+    put32(hdr+8,len); put32(hdr+12,crc); put32(hdr+16,0xd5034fdfu);
+    put32(hdr+20,crc32(hdr,20));
+    if (command(l,0x14,1,verify,512,2048,1,10) || memcmp(hdr,verify,512) ||
+        command(l,0x14,1,verify,len,2049,len/512u,10) || memcmp(image,verify,len)) {
+        fputs("独立镜像读回失败；不要重启，使用 MaskROM 恢复。\n",stderr);
+        return -1;
+    }
+    puts("LOADER UPDATE + READBACK PASS；单独冷启动验证新镜像。");
+    return 0;
+}
 static int write_range(struct link *l, uint32_t lba, const char *file) {
     unsigned char buf[MAX_RW*SECTOR], verify[MAX_RW*SECTOR];
     FILE *f = fopen(file, "rb");
@@ -674,6 +710,7 @@ static void usage(void) {
     puts("rkboot ls | info | selftest\n"
          "rkboot boot CODE471.bin CODE472.bin\n"
          "rkboot hotload CODE472.bin [--run]\n"
+         "rkboot update-loader CODE472.bin 备份文件 --yes\n"
          "rkboot app APP.bin [--run]\n"
          "rkboot shell [命令]\n"
          "rkboot reboot\n"
@@ -704,6 +741,7 @@ int main(int argc,char **argv) {
     else if (argc>=2 && argc<=4 && !strcmp(op,"shell")) mode=11;
     else if ((argc==3 || (argc==4 && !strcmp(argv[3],"--run"))) && !strcmp(op,"mipi")) mode=12;
     else if (argc==2 && !strcmp(op,"reboot")) mode=13;
+    else if (argc==5 && !strcmp(op,"update-loader") && !strcmp(argv[4],"--yes")) mode=14;
     if (!mode) { usage(); return 1; }
     libusb_context *ctx=NULL;
     if (libusb_init(&ctx)) { fputs("libusb 初始化失败\n",stderr); return 1; }
@@ -742,6 +780,7 @@ int main(int argc,char **argv) {
         else if (mode==5) rc=write_range(&l,lba,argv[3]);
         else if (mode==6) rc=erase_range(&l,lba,count);
         else if (mode==7) rc=erase_range(&l,0,l.capacity);
+        else if (mode==14) rc=update_loader(&l,argv[2],argv[3]);
     }
     if (l.dev) {
         libusb_release_interface(l.dev,0);

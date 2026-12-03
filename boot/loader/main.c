@@ -1192,6 +1192,54 @@ write_failed:
     }
     return 0;
 }
+#if LOADER_SELF_UPDATE
+/* Dedicated fixed-slot installer, not an arbitrary LBA write API.
+ * Caller has checked complete staged image CRC and guards. The body
+ * is written/read back first, then the RLB1 header. Single slot:
+ * interruption can invalidate the old image; MaskROM rescue required. */
+static void update_put32(volatile uint8_t *p, uint32_t v) {
+    for (unsigned i=0;i<4;++i) p[i]=(uint8_t)(v>>(8*i));
+}
+static uint32_t update_crc(const volatile uint8_t *p, unsigned len) {
+    uint32_t c=~0u;
+    while (len--) {
+        c^=*p++;
+        for (unsigned i=0;i<8;++i) c=(c>>1)^((0u-(c&1u))&0xedb88320u);
+    }
+    return ~c;
+}
+int emmc_probe_install_loader(const volatile uint8_t *image, unsigned size, uint32_t crc) {
+    if ((uintptr_t)image!=0x05000000u || size<512u || size>65536u ||
+        size%512u || card.sectors<=2176u ||
+        image[0]!=0xdf || image[1]!=0x4f || image[2]!=0x03 || image[3]!=0xd5 ||
+        update_crc(image,size)!=crc || adma_guard(ADMA_DATA,ADMA_BYTES,0))
+        return -1;
+    volatile uint8_t *buf=(volatile uint8_t *)(uintptr_t)ADMA_DATA;
+    for (unsigned i=0;i<size;++i) buf[i]=image[i];
+    if (update_crc(buf,size)!=crc) return -1;
+#if EMMC_WL_TUNED_VERIFY
+    emmc_write_policy_invalidate();
+#endif
+    puts("Loader update: body write + readback\r\n");
+    int rc=emmc_write_verified(2049u,size/512u);
+    if (rc) goto done;
+    for (unsigned i=0;i<512;++i) buf[i]=0;
+    update_put32(buf,0x31424c52u);
+    update_put32(buf+4,1u);
+    update_put32(buf+8,size);
+    update_put32(buf+12,crc);
+    update_put32(buf+16,0xd5034fdfu);
+    update_put32(buf+20,update_crc(buf,20));
+    puts("Loader update: header write + readback\r\n");
+    rc=emmc_write_verified(2048u,1u);
+done:
+#if EMMC_WL_TUNED_VERIFY
+    emmc_write_policy_invalidate();
+#endif
+    if (!rc) puts("Loader update: RLB1 verified PASS\r\n");
+    return rc;
+}
+#endif
 int emmc_probe_write_test(uint32_t lba, unsigned count) {
     if (lba != EMMC_WRITE_TEST_LBA || (count != 1 && count != 4) ||
         lba >= card.sectors || 4u > card.sectors - lba) return -1;

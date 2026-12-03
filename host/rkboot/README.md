@@ -53,3 +53,7 @@ GNU Readline 支持历史、方向键、Tab 补全。支持括号粘贴的终端
 ## MIPI 上位机回归
 
 65ce3c3 实机：rkboot mipi 上传9728字节、CRC32=60e8f42e，运行计数1、返回0。UART 显示 power_and_clocks、panel_gpio、host_phy、video_start、framebuffer、cleanup 全部通过，面板 power mode=0x9d。第二次运行被冷状态保护拒绝，属预期行为；新增明确提示，未改变板端策略。实际屏幕显示效果仍由板卡操作者确认。方向键、Tab、统一构建及自研 erase-all 尚未单独验证。触摸驱动未改动。
+
+### Loader 自更新（实验）
+
+仅设备显式启用 LOADER_SELF_UPDATE 时可用：`rkboot update-loader CODE472.bin old-slot.bin --yes`。输入原始 CODE472，不是 RLB1 或 IDB；必须使用不存在的备份路径，先备份 LBA2048..2176，再上传 CRC32 验证、固定槽正文和头分别写入读回，最后主机独立比较。不会自动重启，不是 A/B 原子更新；断电可能需 MaskROM 恢复。详见 [自更新手册](../../docs/loader-self-update.md)。
