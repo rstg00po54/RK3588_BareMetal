@@ -72,4 +72,6 @@ cmake --build --preset readonly -j
 
 ## BOT 编解码独立模块
 
-用户报告 daily-20261203-05 固件自更新、flashboot CRC32、HS200/ADMA2、MST23、USB 枚举与新日志前缀正常。daily-20261203-06 将 CBW 校验/解析、CSW 编码、小端字段操作移至 drivers/usb/usb_bot.c/.h。保留原 CBW 31字节、LUN0、CDB长度1..16、方向保留位为0的校验；无效包仍拒绝，RockUSB 命令权限、DMA、状态机与 USB 描述符不变。主机构建增加 usb_bot_test 与 CTest，覆盖有效/无效 CBW、CSW 精确字节及两侧哨兵；执行 ctest --test-dir build/daily --output-on-failure。新增模块尚未交叉编译及实机回归。仅更新 CODE472 即可。
+用户报告 daily-20261203-05 固件自更新、flashboot CRC32、HS200/ADMA2、MST23、USB 枚举与新日志前缀正常。daily-20261203-06 将 CBW 校验/解析、CSW 编码、小端字段操作移至 drivers/usb/usb_bot.c/.h。保留原 CBW 31字节、LUN0、CDB长度1..16、方向保留位为0的校验；无效包仍拒绝，RockUSB 命令权限、DMA、状态机与 USB 描述符不变。主机构建增加 usb_bot_test 与 CTest，覆盖有效/无效 CBW、CSW 精确字节及两侧哨兵；执行 `(cd build/daily/host/rkboot && ctest --output-on-failure)`；兼容不识别 --test-dir 的旧 CTest，也可直接执行 build/daily/host/rkboot/usb_bot_test 和 build/daily/host/rkboot/rkboot selftest。新增模块尚未交叉编译及实机回归。仅更新 CODE472 即可。
+
+编译回归：用户报告 -06 CODE472 55244 bytes、RLB1 55808 bytes / 109 sectors，主机 usb_bot_test 与 rkboot 均构建成功。原 ctest --test-dir 命令实际显示仓库根目录且未发现测试，改为进入主机构建目录后运行；测试结果及 -06 实机启动仍待报告。
