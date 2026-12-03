@@ -182,10 +182,8 @@ static int raw_image(const char *path,unsigned char *buf,unsigned *len,int code4
     }
     return 0;
 }
-static int hotload(struct link *l,const char *path,int run) {
-    unsigned char image[65536], status[20], args[8];
-    unsigned len;
-    if (raw_image(path,image,&len,1)) return -1;
+static int upload_verified(struct link *l,unsigned char *image,unsigned len) {
+    unsigned char status[20], args[8];
     if (command(l,0xd4,1,status,sizeof status,0,0,16) || le32(status+16)!=0x05000000u)
         return -1;
     uint32_t crc=crc32(image,len);
@@ -199,13 +197,105 @@ static int hotload(struct link *l,const char *path,int run) {
         command(l,0xd4,1,status,sizeof status,0,0,16) ||
         le32(status)!=2 || le32(status+4)!=len || le32(status+8)!=len ||
         le32(status+12)!=crc || le32(status+16)!=0x05000000u) return -1;
-    printf("热更新 CRC32 PASS: %u bytes, %08" PRIx32 "\n",len,crc);
+    printf("上传 CRC32 PASS: %u bytes, %08" PRIx32 "\n",len,crc);
     fflush(stdout);
+    return 0;
+}
+static int hotload(struct link *l,const char *path,int run) {
+    unsigned char image[65536];
+    unsigned len;
+    if (raw_image(path,image,&len,1) || upload_verified(l,image,len)) return -1;
     if (run) {
         if (command(l,0xd3,0,NULL,0,0,0,16)) return -1;
         puts("RUN 已确认；等待 USB 重新枚举，再运行 info 检查。");
     }
     return 0;
+}
+static const char *const app_names[]={"app","mipi","emmc"};
+static int snapshot(struct link *l,uint32_t s[32]) {
+    unsigned char raw[128];
+    if (command(l,0xd7,1,raw,sizeof raw,0,0,16)) return -1;
+    for (unsigned i=0;i<32;++i) s[i]=le32(raw+4*i);
+    return s[0]==0x31534852u && s[9]==0x1101u ? 0 : -1;
+}
+static int run_app(struct link *l,unsigned kind) {
+    uint32_t s[32];
+    unsigned char args[4];
+    if (kind>2 || snapshot(l,s)) return -1;
+    if (!s[10+4*kind] || (kind==1 && s[5])) {
+        fprintf(stderr,"%s 未安装，或 MIPI 已运行过需冷启动。\n",app_names[kind]);
+        return -1;
+    }
+    put32(args,kind);
+    if (command_args(l,0xd6,0,NULL,0,0,0,16,args,4)) return -1;
+    printf("%s: RUN 已确认，执行结果请看 UART；等待应用结束后再发 USB 命令。\n",app_names[kind]);
+    return 0;
+}
+static int app_upload(struct link *l,const char *path,int run) {
+    unsigned char image[65536],args[4];
+    unsigned len;
+    uint32_t s[32];
+    if (raw_image(path,image,&len,0) || len<20 ||
+        le32(image)!=0x31504144u || le32(image+4)!=1 ||
+        le32(image+8)!=16 || le32(image+12)>2) {
+        fputs("需要 DAP1 ABI1 原始应用镜像。\n",stderr);
+        return -1;
+    }
+    unsigned kind=le32(image+12);
+    if (snapshot(l,s) || (run && kind==1 && s[5])) return -1;
+    unsigned padded=(len+511u)&~511u;
+    memset(image+len,0,padded-len);
+    if (upload_verified(l,image,padded)) return -1;
+    put32(args,kind);
+    if (command_args(l,0xd5,0,NULL,0,0,0,16,args,4) || snapshot(l,s) ||
+        s[10+4*kind]!=padded || s[11+4*kind]!=crc32(image,padded)) return -1;
+    printf("%s 已安装：%u bytes\n",app_names[kind],padded);
+    return run?run_app(l,kind):0;
+}
+static int shell_command(struct link *l,const char *cmd) {
+    uint32_t s[32];
+    if (!strcmp(cmd,"help")) {
+        puts("help | version | status | apps | usb | emmc | run app | run mipi | run emmc | clear-uart | exit");
+        return 0;
+    }
+    if (!strcmp(cmd,"clear-uart")) return command(l,0xd8,0,NULL,0,0,0,16);
+    for (unsigned i=0;i<3;++i) {
+        char name[32];
+        snprintf(name,sizeof name,"run %s",app_names[i]);
+        if (!strcmp(cmd,name)) return run_app(l,i);
+    }
+    if (strcmp(cmd,"version") && strcmp(cmd,"status") && strcmp(cmd,"apps") &&
+        strcmp(cmd,"usb") && strcmp(cmd,"emmc")) return -1;
+    if (snapshot(l,s)) return -1;
+    if (!strcmp(cmd,"version")) printf("Loader %04" PRIx32 "\n",s[9]);
+    else if (!strcmp(cmd,"apps")) {
+        for (unsigned i=0;i<3;++i)
+            printf("%s: %" PRIu32 " bytes, CRC=%08" PRIx32 ", runs=%" PRIu32 ", result=%08" PRIx32 "\n",
+                   app_names[i],s[10+4*i],s[11+4*i],s[12+4*i],s[13+4*i]);
+        printf("MIPI attempted=%" PRIu32 "\n",s[5]);
+    } else if (!strcmp(cmd,"usb"))
+        printf("configured=%" PRIu32 " DCTL=%08" PRIx32 " DSTS=%08" PRIx32 " events=%" PRIu32 "\n",s[1],s[6],s[7],s[8]);
+    else printf("USB=%" PRIu32 " eMMC=%" PRIu32 " sectors=%" PRIu32 " upload=%" PRIu32 " MIPI=%" PRIu32 "\n",
+                s[1],s[2],s[3],s[4],s[5]);
+    return 0;
+}
+static int shell_loop(struct link *l) {
+    char line[128];
+    puts("RK3588 USB Shell; type help");
+    for (;;) {
+        fputs("rk3588-usb> ",stdout); fflush(stdout);
+        if (!fgets(line,sizeof line,stdin)) return 0;
+        if (!strchr(line,'\n') && !feof(stdin)) {
+            int ch; while ((ch=getchar())!='\n' && ch!=EOF) {}
+            continue;
+        }
+        line[strcspn(line,"\r\n")]=0;
+        if (!strcmp(line,"exit") || !strcmp(line,"quit")) return 0;
+        if (*line && shell_command(l,line)) {
+            fputs("命令失败；检查 UART。若 USB 异常，退出后重连，不自动重试。\n",stderr);
+            return -1;
+        }
+    }
 }
 /* 仅允许单个相关设备，避免枚举切换期间操作其他板卡。 */
 static int find_stage(libusb_context *ctx,int stage,unsigned seconds,
@@ -418,6 +508,9 @@ static void usage(void) {
     puts("rkboot ls | info | selftest\n"
          "rkboot boot CODE471.bin CODE472.bin\n"
          "rkboot hotload CODE472.bin [--run]\n"
+         "rkboot app APP.bin [--run]\n"
+         "rkboot shell [命令]\n"
+         "rkboot mipi MIPI.bin [--run]\n"
          "rkboot read LBA 扇区数 输出文件\n"
          "rkboot verify-zero LBA 扇区数\n"
          "rkboot write LBA 原始镜像 --yes\n"
@@ -440,6 +533,9 @@ int main(int argc,char **argv) {
     else if (argc==3 && !strcmp(op,"erase-all") && !strcmp(argv[2],"--yes")) mode=7;
     else if (argc==4 && !strcmp(op,"boot")) mode=8;
     else if ((argc==3 || (argc==4 && !strcmp(argv[3],"--run"))) && !strcmp(op,"hotload")) mode=9;
+    else if ((argc==3 || (argc==4 && !strcmp(argv[3],"--run"))) && !strcmp(op,"app")) mode=10;
+    else if (argc>=2 && argc<=4 && !strcmp(op,"shell")) mode=11;
+    else if ((argc==3 || (argc==4 && !strcmp(argv[3],"--run"))) && !strcmp(op,"mipi")) mode=12;
     if (!mode) { usage(); return 1; }
     libusb_context *ctx=NULL;
     if (libusb_init(&ctx)) { fputs("libusb 初始化失败\n",stderr); return 1; }
@@ -448,7 +544,25 @@ int main(int argc,char **argv) {
     if (mode==1) rc=list_devices(ctx);
     else if (mode==8) rc=direct_boot(ctx,argv[2],argv[3]);
     else if (mode==9) { if (!open_loader(ctx,&l)) rc=hotload(&l,argv[2],argc==4); }
-    else if (!open_loader(ctx,&l) && !identify(&l)) {
+    else if (mode==10 || mode==12) {
+        if (!open_loader(ctx,&l)) {
+            if (mode==12) {
+                unsigned char image[65536]; unsigned len;
+                if (!raw_image(argv[2],image,&len,0) && len>=20 && le32(image+12)==1)
+                    rc=app_upload(&l,argv[2],argc==4);
+            } else rc=app_upload(&l,argv[2],argc==4);
+        }
+    } else if (mode==11) {
+        if (!open_loader(ctx,&l)) {
+            char cmd[128];
+            if (argc==2) rc=shell_loop(&l);
+            else if (argc==3) rc=shell_command(&l,argv[2]);
+            else {
+                int n=snprintf(cmd,sizeof cmd,"%s %s",argv[2],argv[3]);
+                if (n>=0 && (size_t)n<sizeof cmd) rc=shell_command(&l,cmd);
+            }
+        }
+    } else if (!open_loader(ctx,&l) && !identify(&l)) {
         if (mode==2) {
             printf("自研 Loader / eMMC 用户区\n容量：%" PRIu32 " 扇区 (%.2f GiB)\n擦除组：%u 扇区\n",
                    l.capacity,(double)l.capacity/2097152.0,l.group);

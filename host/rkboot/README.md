@@ -1,6 +1,6 @@
 # rkboot 自研主机工具（初版）
 
-当前为 Linux C11/libusb-1.0 版本，独立编译，不依赖 rkdeveloptool 的源码、程序或 Python。只连接唯一的自研 V9+ Loader，检查 USB 描述符及接口。新增 MaskROM 下载、CODE472 热更新；Shell 和 Windows 适配仍待开发。
+当前为 Linux C11/libusb-1.0 版本，独立编译，不依赖 rkdeveloptool 的源码、程序或 Python。只连接唯一的自研 V9+ Loader，检查 USB 描述符及接口。新增 MaskROM 下载、CODE472 热更新；新增应用上传、MIPI 入口与 USB Shell；Windows 适配仍待开发。
 
 ```sh
 sudo apt install libusb-1.0-0-dev pkg-config
@@ -28,3 +28,16 @@ sudo build/rkboot/rkboot boot build/flash/bin/code471.bin build/flash/bin/code47
 ```
 
 boot 复用已实测的控制传输顺序和 CRC16/CRC32，校验 DDRUSBN1 签名，等待 Loader 枚举。不写 Flash。hotload 复用 D0/D1/D2/D4/D3，校验完整上传状态、CRC 和目标地址，只有 --run 才执行。热更新 ACK 不代表新 Loader 已就绪，使用 info 和串口验证。失败不自动重试。新增标准 CRC 测试向量；尚未在主机编译或板卡运行。
+
+## 实机记录与应用工具
+
+df2ea91 实机编译、selftest、C hotload、单组 erase + verify-zero、C boot、eMMC 查询均通过。新增 app、mipi、shell 命令（待编译与实测）：
+
+```sh
+sudo build/rkboot/rkboot app build/flash/bin/hello.bin --run
+sudo build/rkboot/rkboot shell apps
+sudo build/rkboot/rkboot mipi build/flash/bin/mipi.bin --run
+sudo build/rkboot/rkboot shell
+```
+
+MIPI 仍仅允许冷状态初始化一次；RUN ACK 不是应用执行完成，观察 UART。触摸驱动不在此提交中。
