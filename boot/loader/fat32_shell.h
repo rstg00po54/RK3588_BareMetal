@@ -88,6 +88,40 @@ static int fs_print(void *ctx, const uint8_t *data, unsigned n) {
     }
     return 0;
 }
+/* Load only trusted DAP1 normal applications, never arbitrary raw binaries.
+ * Invalidate the old slot before copying; do not publish a partially read file.
+ * CRC is a RAM integrity check, not signature verification. */
+struct fs_app_copy { uintptr_t base; unsigned used, size; };
+static int fs_copy_app(void *ctx, const uint8_t *data, unsigned n) {
+    struct fs_app_copy *f=ctx;
+    if (f->used>f->size || n>f->size-f->used) return -1;
+    volatile uint8_t *dst=(volatile uint8_t *)(f->base+f->used);
+    for (unsigned i=0;i<n;++i) dst[i]=data[i];
+    f->used+=n;
+    return 0;
+}
+static int fs_load_app(const char *name) {
+    struct fs_lookup f={.name=name};
+    int rc=fat32_root(&fs_volume,32,fs_find,&f);
+    if (rc) return rc;
+    if (!f.found) return FAT32_NOT_FOUND;
+    if ((f.entry.attr&0x18u) || f.entry.size<20u ||
+        (f.entry.size&3u)) return FAT32_INVALID;
+    if (f.entry.size>DDR_APP_MAX) return FAT32_LIMIT;
+    uintptr_t base=app_base(DDR_APP_NORMAL);
+    if (!app_guard(base,DDR_APP_MAX)) return FAT32_INVALID;
+    apps[DDR_APP_NORMAL].size=0;
+    struct fs_app_copy copy={.base=base,.size=f.entry.size};
+    rc=fat32_read_file(&fs_volume,&f.entry,DDR_APP_MAX,fs_copy_app,&copy);
+    barrier();
+    if (rc) return rc;
+    if (copy.used!=copy.size || !app_guard(base,DDR_APP_MAX) ||
+        !app_header(base,copy.size,DDR_APP_NORMAL)) return FAT32_INVALID;
+    apps[DDR_APP_NORMAL]=(struct app_slot){.size=copy.size,
+        .crc=app_crc(base,copy.size)};
+    raw_text("[app] loaded from FAT32; run app to execute trusted EL3 code\r\n");
+    return FAT32_OK;
+}
 /* Returns 1 if the command is recognized. Re-read BPB every time, so
  * no cached disk metadata survives host changes between commands. */
 static int fs_command(const char *s) {
@@ -118,6 +152,14 @@ static int fs_command(const char *s) {
             dec("FAT32 sectors/cluster: ",fs_volume.spc,"");
             fs_result(FAT32_OK);
         }
+        return 1;
+    }
+    if (same(s,"load") || fs_prefix(s,"load ")) {
+        if (same(s,"load") || !s[5]) {
+            raw_text("usage: load <trusted DAP1 8.3 file>\r\n");
+            return 1;
+        }
+        if (fs_available() && fs_refresh()) fs_result(fs_load_app(s+5));
         return 1;
     }
     if (same(s,"ls") || same(s,"cat") || fs_prefix(s,"cat ")) {
