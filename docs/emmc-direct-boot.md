@@ -84,3 +84,5 @@ DDR 四通道、flashboot CRC32 和 resident shell，随后再接 USB。
 - Rockchip Linux develop-6.1 [USB2 PHY](https://github.com/rockchip-linux/kernel/blob/develop-6.1/drivers/phy/rockchip/phy-rockchip-inno-usb2.c)：rk3588_phy_cfgs 给出 bvalid_grf_con 0x10[3:2]、bvalid_phy_con 0x8[1:0]；pipe_phystatus=0x0189 仅在板级 rockchip,sel-pipe-phystatus 启用时使用，不直接改写为该值。
 - 原 RAM legacy 构建保持原配置与原时钟行为，仅新增 GUCTL1 只读快照。GUSB3PIPECTL.SUSPHY 在不同 BSP/阶段的处理有区别，暂不直接照抄 RAM 值。
 未实机或交叉编译验证。保留先前 VBUS 诊断修正。后续如果失败，优先核对 GUCTL1 entry/armed、板级 PHY 供电与复位时序，不改 DDR/eMMC。
+
+实机 a1f452c：VBUS control=0xc，UTMI16=0x00101408，GUCTL1=0x0404018a 均成功读回，但日志仍未出现 RockUSB ready。新增参考 Rockchip U-Boot next-dev drivers/usb/dwc3/core.c 的 dwc3_core_soft_reset：在 OTG0 device reset 完成、DMA 已停止后，清除旧 event buffer / DALEPENA，再置 GCTL[11]、GUSB3PIPECTL0[31]、GUSB2PHYCFG[31]，等待100ms，解除两个 PHY 接口复位，再等100ms，解除 core reset，检查位清零及 device halted。后续仍按原流程配置 UTMI/GUCTL1/event/EP0。仅非 legacy 路径执行；未重置共享 USBDP 模拟模块，未改 DDR/eMMC/IDB。尚未交叉编译或实机验证。若仍无事件，比较新版 usb regs 与同版本 legacy 快照的 GUCTL1 和控制器状态，并继续验证板级 PHY/VBUS 角色控制，而非重复调整位宽。

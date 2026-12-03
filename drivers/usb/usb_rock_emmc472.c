@@ -312,6 +312,43 @@ static int reset_device(void) {
     return wait(DCTL, RESET, 0, 500) && wait(DSTS, HALT, HALT, 500);
 }
 
+/* Rockchip U-Boot next-dev, dwc3_core_soft_reset():
+ * device soft reset is separate from global core and PHY interface resets.
+ * Only OTG0, with DMA stopped and before configuring any event/EP buffer.
+ * Do not reset the shared USBDP physical block or change its mode. */
+static int usb_core_phy_reset(void) {
+    const uint32_t core_reset=1u<<11, phy_reset=1u<<31;
+    if ((rd(DCTL)&RUN) || !(rd(DSTS)&HALT)) {
+        msg("USB core reset refused: device not halted\n");
+        return 0;
+    }
+    wr(0xc720,0);
+    wr(0xc408,0x80000000u);
+    wr(0xc400,0);
+    wr(0xc404,0);
+    msg("USB core/PHY reset begin\n");
+    wr(0xc110,rd(0xc110)|core_reset);
+    wr(0xc2c0,rd(0xc2c0)|phy_reset);
+    wr(0xc200,rd(0xc200)|phy_reset);
+    delay(100);
+    wr(0xc2c0,rd(0xc2c0)&~phy_reset);
+    wr(0xc200,rd(0xc200)&~phy_reset);
+    delay(100);
+    wr(0xc110,rd(0xc110)&~core_reset);
+    delay(2);
+    val("USB core reset GCTL ",rd(0xc110));
+    val("USB core reset USB2 ",rd(0xc200));
+    val("USB core reset PIPE ",rd(0xc2c0));
+    if ((rd(0xc110)&core_reset) || (rd(0xc200)&phy_reset) ||
+        (rd(0xc2c0)&phy_reset) || (rd(DCTL)&RUN) ||
+        !wait(DSTS,HALT,HALT,500)) {
+        msg("USB core/PHY reset state failed\n");
+        return 0;
+    }
+    msg("USB core/PHY reset PASS\n");
+    return 1;
+}
+
 /* 保留 V2 的事件环，独立的固定 DDR TRB、SETUP、DATA 和状态区域。 */
 #define ring4 ((volatile uint32_t *)RING)
 #define trb4 ((volatile uint32_t *)0x02002200UL)
@@ -1467,6 +1504,7 @@ usb_start:
         goto fail;
     }
     if (!reset_device()) goto fail;
+    if (!usb_core_phy_reset()) goto fail;
     }
     delay(300);
     wr(0xc110, (rd(0xc110) & ~((3u << 12) | (1u << 11))) | (2u << 12));
