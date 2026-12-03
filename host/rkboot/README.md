@@ -49,3 +49,7 @@ GNU Readline 支持历史、方向键、Tab 补全。支持括号粘贴的终端
 可使用根目录 CMake 的 `-DRKBOOT_HOST=ON` 同时编译固件和主机工具，主机产物在 `build/<配置>/host/rkboot/rkboot`；独立构建方式继续有效。未迁移的 Python 工具保留供诊断、构建和恢复，不再作为推荐日常操作入口。
 
 65ce3c3 实机记录：GNU Readline 8.0、GCC 9.4 编译成功；一次粘贴 help/version/status/apps/run app/run app/apps/exit，逐条显示并执行，应用运行计数由4增至6，两次返回0，正常退出。方向键、Tab、统一根目录构建及 MIPI 主机命令仍待专项验证。
+
+## MIPI 上位机回归
+
+65ce3c3 实机：rkboot mipi 上传9728字节、CRC32=60e8f42e，运行计数1、返回0。UART 显示 power_and_clocks、panel_gpio、host_phy、video_start、framebuffer、cleanup 全部通过，面板 power mode=0x9d。第二次运行被冷状态保护拒绝，属预期行为；新增明确提示，未改变板端策略。实际屏幕显示效果仍由板卡操作者确认。方向键、Tab、统一构建及自研 erase-all 尚未单独验证。触摸驱动未改动。

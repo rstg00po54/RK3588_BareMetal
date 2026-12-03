@@ -260,7 +260,12 @@ static int app_upload(struct link *l,const char *path,int run) {
         return -1;
     }
     unsigned kind=le32(image+12);
-    if (snapshot(l,s) || (run && kind==1 && s[5])) return -1;
+    if (snapshot(l,s)) return -1;
+    if (run && kind==1 && s[5]) {
+        fputs("MIPI 本次上电已尝试初始化；重复运行被保护机制拒绝。未上传或执行应用。\n"
+              "如需重复测试，请断电重新进入 MaskROM，再使用 rkboot boot。\n",stderr);
+        return -1;
+    }
     unsigned padded=(len+511u)&~511u;
     memset(image+len,0,padded-len);
     if (upload_verified(l,image,padded)) return -1;
