@@ -108,3 +108,9 @@ daily-20261203-06 实机更新、flashboot CRC32、版本标记、USB HS 枚举�
 ## MMU 第一阶段（daily-20261203-11）
 
 UART `cpu` / `mmu status` 只读显示 EL、MIDR、MPIDR、SCTLR、CTR、MMFR0、TCR、MAIR、TTBR0 和 DCache 最小行大小。不改变系统寄存器。旧 verify_cache.h 仅映射低1GiB，不适合当前 IRAM 入口。新增 mmu_layout.c 与 loader_mmu_layout.h 作为主机离线 EL3 identity-map 模型，低1GiB DDR Normal NC、0xf0000000..高地址 MMIO Device/XN（SRAM 1MiB单独4KiB页 Normal NC；其所在2MiB块剩余1MiB不映射）。其余 DDR 不映射，不是最终系统页表；RAM暂未细分执行/只读权限。保留 Attr2 WBWA 但不使用。模型不链接入当前固件，不分配实机页表、不启用MMU/DCache；0x07000000仅为测试示例。未来先核实物理范围、权限、EL3异常向量、DMA和缓存维护，再启用。主机 loader_mmu_model 测试覆盖描述符、RAM/MMIO属性、IRAM与未映射地址。尚未编译或实机验证-11。继续使用已验证的 reboot 路径。
+
+## MMU 第二阶段（daily-20261203-12）
+
+-11 用户实测启动及 cpu 命令正常：EL3、MIDR 0x412fd050、MPIDR 0x81000000、SCTLR 0xc52838，M/C/I 均0，CTR 0x84448004，DCache 最小行64B，MMFR0 0x101122。原 TCR/TTBR/MAIR 在 MMU 关闭时不代表有效映射。
+
+新增手动 mmu test，保留默认 M=C=0。固定低DDR 0x07000000..0x07003fff 页表、0x07004000测试页，避开现有 Loader/DMA/app 固定区；可信应用运行后拒绝测试。预检 EL3、DAIF、SPSEL、M/C/I/WXN/EE；USB 空闲、无固件上传/显示/应用/复位挂起。临时向量2KiB对齐，汇编短时启用 M，DCache 不启用，不访问真实 MMIO，通过 AT S1E3R 查询 DDR/UART/未映射地址，测试保留页 CPU 读写；退出恢复 SCTLR、TCR、MAIR、TTBR、VBAR、PAR。同步异常在向量仍可达时尝试恢复；若映射错误导致向量不可达可能挂起，需硬件 RESET。此版无全局 MMU/DCache、无 eMMC 写入；尚未编译或实机测试。先通过 CTest 和启动，再在空闲串口执行 mmu test，之后 cpu 与 rkboot info 确认恢复。页表仅覆盖低1GiB及实验 MMIO/SRAM 区，不是最终系统内存图。

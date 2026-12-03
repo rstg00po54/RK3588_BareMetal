@@ -1,6 +1,7 @@
 /* Included after RockUSB helpers. Cooperative EL3 apps; trusted lab code only. */
 #include "ddr_app_abi.h"
 #include "loader_memory_map.h"
+#include "loader_mmu_layout.h"
 #if DDR_APP_MAX + 2u * LM_GUARD_BYTES > LM_APP_STRIDE || LM_APP_BASE + (DDR_APP_COUNT-1u)*LM_APP_STRIDE + DDR_APP_MAX + LM_GUARD_BYTES > LM_APP_STACK_LO
 #error "application slot overlap"
 #endif
@@ -239,6 +240,61 @@ static void shell_cpu_status(void) {
     val("TTBR0_EL3 ", ttbr);
 }
 
+/* Manual short MMU-only probe; production runtime still requires M=C=0. */
+extern int loader_mmu_probe(uint64_t tables, uint64_t scratch,
+                            uint64_t result[6], uint64_t tcr, uint64_t mair);
+static void shell_mmu_test(void) {
+    uint64_t sctlr, daif, mmfr, spsel;
+    if (!hot_cpu_ok() || shell_usb_busy() || !storage_ready || hot_state ||
+        hot_jump || app_pending || app_mipi_used || reboot_pending ||
+        usb_probe_pending || usb_probe_deadline || usb_retry) {
+        raw_text("MMU test refused: busy or incompatible state\r\n");
+        return;
+    }
+    for (unsigned i=0; i<DDR_APP_COUNT; ++i)
+        if (apps[i].runs) {
+            raw_text("MMU test refused: app has run; reboot first\r\n");
+            return;
+        }
+    __asm__ volatile("mrs %0,sctlr_el3; mrs %1,daif; mrs %2,id_aa64mmfr0_el1; mrs %3,spsel"
+                     : "=r"(sctlr), "=r"(daif), "=r"(mmfr), "=r"(spsel));
+    if ((sctlr & ((1u<<25)|(1u<<19)|(1u<<12)|5u)) ||
+        (daif & 0x3c0u)!=0x3c0u || spsel!=1 ||
+        ((mmfr>>28)&15u)==15u) {
+        raw_text("MMU test refused: CPU preconditions\r\n");
+        return;
+    }
+    struct loader_mmu_tables *t=(struct loader_mmu_tables *)LM_MMU_TABLE_BASE;
+    volatile uint64_t *scratch=(volatile uint64_t *)LM_MMU_TEST_BASE;
+    const uint64_t pattern=0x524b333538384d4dull;
+    uint64_t result[6]={0};
+    if (!loader_mmu_build(t, LM_MMU_TABLE_BASE)) {
+        raw_text("MMU table build FAIL\r\n");
+        return;
+    }
+    *scratch=pattern;
+    barrier();
+    raw_text("MMU test: scoped EL3 translation, DCache OFF\r\n");
+    int ok=loader_mmu_probe(LM_MMU_TABLE_BASE, LM_MMU_TEST_BASE,
+                            result, LM_MMU_TCR, LM_MMU_MAIR);
+    uint64_t after;
+    __asm__ volatile("mrs %0,sctlr_el3" : "=r"(after));
+    val("MMU PAR DDR ",result[0]);
+    val("MMU PAR UART ",result[1]);
+    val("MMU PAR unmapped ",result[2]);
+    val("MMU SCTLR restored ",after);
+    if (!ok) { val("MMU ESR ",result[4]); val("MMU FAR ",result[5]); }
+    const uint64_t pa_mask=0x0000fffffffff000ull;
+    if (ok && !(result[0]&1u) && !(result[1]&1u) && (result[2]&1u) &&
+        (result[0]&pa_mask)==LM_MMU_TEST_BASE &&
+        (result[1]&pa_mask)==0xfeb50000ull &&
+        result[3]==pattern && *scratch==~pattern && after==sctlr)
+        raw_text("MMU scoped test PASS; MMU/DCache OFF\r\n");
+    else raw_text("MMU scoped test FAIL; use RESET if needed\r\n");
+    *scratch=0;
+    barrier();
+}
+
 static void shell_command(void) {
     const char *s = shell_line;
     if (!*s) return;
@@ -246,7 +302,7 @@ static void shell_command(void) {
         raw_text("help | clear | cls | version | status | apps | usb | emmc\r\n"
                  "run app | run emmc | run mipi | mipi | echo <text>\r\n"
                  "log info | log debug | log status | reboot | usb regs | usb probe\r\n"
-                 "cpu | mmu status (read-only CPU/MMU snapshot)\r\n"
+                 "cpu | mmu status | mmu test (scoped MMU only)\r\n"
                  "usb fw (read-only DMA firewall snapshot)\r\n"
                  "usb retry8 | usb retry16 | usb retry8free | usb retry16free\r\n"
                  "usb retrybsp (16bit / no freeclk / GRF PIPE status)\r\n"
@@ -273,6 +329,7 @@ static void shell_command(void) {
         else reboot_pending=2;
     }
     else if (same(s,"cpu") || same(s,"mmu status")) shell_cpu_status();
+    else if (same(s,"mmu test")) shell_mmu_test();
     else if (same(s,"apps")) shell_apps();
     else if (same(s,"usb")) {
         if (usb_mmio_ok) usb_diag();

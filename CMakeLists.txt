@@ -369,9 +369,10 @@ if(LOADER_IRAM)
     set(loader_link "${P}/probe-iram.ld")
 endif()
 compile_object(loader_entry loader "${P}/entry.S" FLAGS -Demmc_probe_main=usb_main "-DLOADER_IRAM=$<BOOL:${LOADER_IRAM}>")
-set(loader_objects "${loader_entry}")
+compile_object(mmu_probe loader "${P}/mmu_probe.S")
+set(loader_objects "${loader_entry}" "${mmu_probe}")
 foreach(src "${ROOT}/drivers/usb/usb_rock_emmc472.c"
-    "${ROOT}/drivers/usb/rk3588_usb2_hw.c" "${ROOT}/drivers/usb/usb_bot.c" "${ROOT}/drivers/usb/usb_descriptors.c" "${ROOT}/drivers/usb/dwc3_ep.c" "${P}/main.c"
+    "${ROOT}/drivers/usb/rk3588_usb2_hw.c" "${ROOT}/drivers/usb/usb_bot.c" "${ROOT}/drivers/usb/usb_descriptors.c" "${ROOT}/drivers/usb/dwc3_ep.c" "${P}/main.c" "${P}/mmu_layout.c"
     "${E}/rk3588_emmc.c" "${E}/rk3588_sdhci.c" "${E}/rk3588_mmc_card.c" "${MEMOPS}")
     compile_object(obj loader "${src}" FLAGS ${FREESTANDING} ${ABS_FLAGS} ${loader_tag_flags} "-DLOADER_VERBOSE_LOG=$<BOOL:${LOADER_VERBOSE_LOG}>" "-DEMMC_SPEED_TEST=${EMMC_SPEED_TEST}" "-DEMMC_MULTI_READ=$<BOOL:${EMMC_MULTI_READ}>" "-DEMMC_ADMA2=$<BOOL:${EMMC_ADMA2}>" "-DEMMC_ADMA_FAST=$<BOOL:${EMMC_ADMA_FAST}>" "-DEMMC_HS200=$<BOOL:${EMMC_HS200}>" ${emmc_write_flags} "-DLOADER_DISPLAY=$<BOOL:${LOADER_DISPLAY}>" "-DLOADER_USB_LEGACY=$<BOOL:${LOADER_USB_LEGACY}>" "-DLOADER_IRAM=$<BOOL:${LOADER_IRAM}>" "-DLOADER_USB_MST23=$<BOOL:${LOADER_USB_MST23}>" "-DLOADER_USB_DMA_DDR=$<BOOL:${LOADER_USB_DMA_DDR}>" "-I${E}" "-I${P}" "-I${ROOT}/include" "-I${M}/include")
     list(APPEND loader_objects "${obj}")

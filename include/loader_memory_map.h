@@ -16,6 +16,14 @@
 #define LM_APP_STRIDE        0x00200000UL
 #define LM_APP_STACK_LO      0x06600000UL
 #define LM_APP_STACK_TOP     0x06604000UL
+/* Dedicated lab scratch for EL3 MMU probe, never a DMA buffer. */
+#define LM_MMU_TABLE_BASE     0x07000000UL
+#define LM_MMU_TEST_BASE      0x07004000UL
+#if LM_APP_STACK_TOP + LM_GUARD_BYTES > LM_MMU_TABLE_BASE || \
+    LM_MMU_TABLE_BASE + 4u * 4096u != LM_MMU_TEST_BASE || \
+    ((LM_MMU_TABLE_BASE | LM_MMU_TEST_BASE) & 4095u)
+#error "MMU test region layout"
+#endif
 
 /* 检查固定缓冲及哨兵的范围与对齐。 */
 #if LM_USB_DDR_BASE + 0x1100u > LM_USB_LEGACY_READ - LM_GUARD_BYTES || \
