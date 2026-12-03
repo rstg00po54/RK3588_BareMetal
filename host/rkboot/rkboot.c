@@ -10,10 +10,61 @@
 #include <string.h>
 #include <sys/types.h>
 #include <time.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <io.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <wchar.h>
+#else
 #include <unistd.h>
 #include <readline/readline.h>
 #include <readline/history.h>
+#endif
 #include "loader_memory_map.h"
+
+/* 主机平台适配：保持 RockUSB 协议和写入保护完全一致。 */
+#ifdef _WIN32
+typedef int64_t file_offset_t;
+#define file_seek _fseeki64
+#define file_tell _ftelli64
+static wchar_t *utf8_path(const char *s) {
+    int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,s,-1,NULL,0);
+    if (!n) return NULL;
+    wchar_t *p=malloc((size_t)n*sizeof *p);
+    if (!p) return NULL;
+    if (!MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,s,-1,p,n)) {
+        free(p); return NULL;
+    }
+    return p;
+}
+static FILE *file_open(const char *path,const char *mode) {
+    wchar_t *p=utf8_path(path);
+    if (!p) { errno=EINVAL; return NULL; }
+    FILE *f=NULL;
+    if (!strcmp(mode,"wbx")) {
+        /* 必须原子独占创建：绝不覆盖既有备份。 */
+        int fd=_wopen(p,_O_WRONLY|_O_CREAT|_O_EXCL|_O_BINARY,_S_IREAD|_S_IWRITE);
+        if (fd>=0) {
+            f=_fdopen(fd,"wb");
+            if (!f) _close(fd);
+        }
+    } else f=_wfopen(p,L"rb");
+    free(p);
+    return f;
+}
+static void wait_200ms(void) { Sleep(200); }
+#else
+typedef off_t file_offset_t;
+#define file_seek fseeko
+#define file_tell ftello
+#define file_open fopen
+static void wait_200ms(void) {
+    const struct timespec interval={0,200000000};
+    nanosleep(&interval,NULL);
+}
+#endif
 
 #define SECTOR 512u
 #define MAX_RW 128u
@@ -171,7 +222,7 @@ static uint16_t crc16(const unsigned char *p, unsigned n) {
     return c;
 }
 static int raw_image_limit(const char *path,unsigned char *buf,unsigned *len,int code472,unsigned limit) {
-    FILE *f=fopen(path,"rb");
+    FILE *f=file_open(path,"rb");
     if (!f) { perror(path); return -1; }
     size_t n=fread(buf,1,limit,f);
     int invalid=ferror(f) || fgetc(f)!=EOF || ferror(f);
@@ -204,12 +255,12 @@ static int image_limits(const uint32_t snap[32],unsigned *upload,unsigned *boot)
 }
 static int snapshot(struct link *l,uint32_t s[32]);
 static unsigned char *read_code472(const char *path,unsigned limit,unsigned *len) {
-    FILE *f=fopen(path,"rb");
+    FILE *f=file_open(path,"rb");
     unsigned char *p=NULL;
     if (!f) { perror(path); return NULL; }
-    if (fseeko(f,0,SEEK_END)) goto fail;
-    off_t n=ftello(f);
-    if (n<4 || (uint64_t)n>limit || n%4 || fseeko(f,0,SEEK_SET)) goto fail;
+    if (file_seek(f,0,SEEK_END)) goto fail;
+    file_offset_t n=file_tell(f);
+    if (n<4 || (uint64_t)n>limit || n%4 || file_seek(f,0,SEEK_SET)) goto fail;
     *len=((unsigned)n+511u)&~511u;
     if (*len>limit) goto fail;
     p=calloc(1,*len);
@@ -381,6 +432,7 @@ static int shell_command(struct link *l,const char *cmd) {
 /* Readline 的括号粘贴回调：整段捕获，不把多行提前回显。
  * 单行粘贴仍作为普通可编辑输入，多行在空提示符处进入顺序队列。 */
 #define PASTE_MAX 8192u
+#ifndef _WIN32
 static char paste_batch[PASTE_MAX+1];
 static const char *const shell_words[]={
     "help","version","status","apps","usb","emmc","run","mipi","display",
@@ -443,6 +495,7 @@ static int capture_paste(int count,int key) {
     rl_done=1;
     return 0;
 }
+#endif
 static int execute_line(struct link *l,char *line,int echo) {
     while (*line==' ' || *line=='\t') ++line;
     size_t n=strlen(line);
@@ -452,7 +505,9 @@ static int execute_line(struct link *l,char *line,int echo) {
     if (echo) { printf("rk3588-usb> %s\n",line); fflush(stdout); }
     if (!strcmp(line,"exit") || !strcmp(line,"quit")) return 1;
     if (n>=128) { fputs("命令过长，停止队列。\n",stderr); return -1; }
+ #ifndef _WIN32
     add_history(line);
+#endif
     if (shell_command(l,line)) {
         fputs("命令失败；停止后续队列。检查 UART，不自动重试。\n",stderr);
         return -1;
@@ -462,6 +517,22 @@ static int execute_line(struct link *l,char *line,int echo) {
 static int shell_loop(struct link *l) {
     int rc=0;
     puts("RK3588 USB Shell; type help");
+#ifdef _WIN32
+    char line[1024];
+    int interactive=_isatty(_fileno(stdin));
+    for (;;) {
+        if (interactive) { fputs("rk3588-usb> ",stdout); fflush(stdout); }
+        if (!fgets(line,sizeof line,stdin)) {
+            if (ferror(stdin)) rc=-1;
+            break;
+        }
+        if (!strchr(line,'\n') && !feof(stdin)) {
+            fputs("命令过长，停止队列。\n",stderr);
+            rc=-1; break;
+        }
+        if ((rc=execute_line(l,line,!interactive))) break;
+    }
+#else
     using_history();
     stifle_history(256);
     if (!isatty(STDIN_FILENO)) {
@@ -488,12 +559,12 @@ static int shell_loop(struct link *l) {
         }
     }
     clear_history();
+#endif
     return rc<0?-1:0;
 }
 /* 仅允许单个相关设备，避免枚举切换期间操作其他板卡。 */
 static int find_stage(libusb_context *ctx,int stage,unsigned seconds,
                       libusb_device_handle **handle) {
-    const struct timespec interval={0,200000000};
     fprintf(stderr,"USB 阶段 %d: 开始扫描设备（目标等待 %u 秒）\n",stage,seconds);
     for (unsigned attempt=0;attempt<=seconds*5; ++attempt) {
         libusb_device **list=NULL, *found=NULL;
@@ -528,7 +599,7 @@ static int find_stage(libusb_context *ctx,int stage,unsigned seconds,
             return -1;
         }
         if (!rc) return 0;
-        if (attempt<seconds*5) nanosleep(&interval,NULL);
+        if (attempt<seconds*5) wait_200ms();
     }
     fprintf(stderr,"等待 USB 阶段 %d 超时；检查串口。\n",stage);
     return -1;
@@ -660,7 +731,7 @@ static int read_range(struct link *l, uint32_t lba, uint32_t count,
                       const char *file, int zero) {
     unsigned char buf[MAX_RW*SECTOR];
     if (!bounds(l->capacity, lba, count)) return -1;
-    FILE *f = zero ? NULL : fopen(file, "wbx");
+    FILE *f = zero ? NULL : file_open(file, "wbx");
     if (!zero && !f) { perror(file); return -1; }
     int rc = 0;
     for (uint32_t done = 0; done < count;) {
@@ -745,13 +816,13 @@ done:
 }
 static int write_range(struct link *l, uint32_t lba, const char *file) {
     unsigned char buf[MAX_RW*SECTOR], verify[MAX_RW*SECTOR];
-    FILE *f = fopen(file, "rb");
+    FILE *f = file_open(file, "rb");
     if (!f) { perror(file); return -1; }
     int rc=-1;
-    if (fseeko(f, 0, SEEK_END)) goto end;
-    off_t bytes=ftello(f);
+    if (file_seek(f, 0, SEEK_END)) goto end;
+    file_offset_t bytes=file_tell(f);
     if (bytes <= 0 || bytes % SECTOR || (uint64_t)bytes/SECTOR > UINT32_MAX ||
-        fseeko(f, 0, SEEK_SET)) goto end;
+        file_seek(f, 0, SEEK_SET)) goto end;
     uint32_t count=(uint32_t)((uint64_t)bytes/SECTOR);
     if (!bounds(l->capacity,lba,count)) goto end;
     for (uint32_t done=0; done<count;) {
@@ -831,7 +902,7 @@ static void usage(void) {
          "rkboot erase-all --yes\n"
          "地址单位为512字节扇区；写擦仅允许已显式启用对应功能的自研 Loader。");
 }
-int main(int argc,char **argv) {
+static int rkboot_main(int argc,char **argv) {
     if (argc<2 || !strcmp(argv[1],"--help")) { usage(); return argc<2?1:0; }
     if (argc==2 && !strcmp(argv[1],"selftest")) return selftest();
     const char *op=argv[1];
@@ -902,3 +973,25 @@ int main(int argc,char **argv) {
     if (rc) fputs("\n操作失败或范围/参数不合法；不自动重试。部分数据可能已改变。\n",stderr);
     return rc?1:0;
 }
+
+#ifdef _WIN32
+int wmain(int argc,wchar_t **wide) {
+    SetConsoleOutputCP(CP_UTF8);
+    char **argv=calloc((size_t)argc+1,sizeof *argv);
+    if (!argv) return 1;
+    int rc=1;
+    for (int i=0;i<argc;++i) {
+        int n=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,wide[i],-1,NULL,0,NULL,NULL);
+        if (!n || !(argv[i]=malloc((size_t)n)) ||
+            !WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,wide[i],-1,argv[i],n,NULL,NULL))
+            goto done;
+    }
+    rc=rkboot_main(argc,argv);
+done:
+    for (int i=0;i<argc;++i) free(argv[i]);
+    free(argv);
+    return rc;
+}
+#else
+int main(int argc,char **argv) { return rkboot_main(argc,argv); }
+#endif

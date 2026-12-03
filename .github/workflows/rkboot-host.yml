@@ -1,0 +1,60 @@
+name: rkboot Windows and Linux
+on:
+  push:
+    paths:
+      - 'host/rkboot/**'
+      - 'include/**'
+      - 'drivers/usb/**'
+      - 'boot/loader/mmu_layout.c'
+      - '.github/workflows/rkboot-host.yml'
+  pull_request:
+    paths:
+      - 'host/rkboot/**'
+      - 'include/**'
+      - 'drivers/usb/**'
+      - 'boot/loader/mmu_layout.c'
+      - '.github/workflows/rkboot-host.yml'
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-libusb
+      - name: Build and test
+        run: |
+          cmake -S host/rkboot -B build/windows -G Ninja
+          cmake --build build/windows
+          ctest --test-dir build/windows --output-on-failure
+      - name: Package native program and runtime DLLs
+        run: |
+          mkdir -p dist
+          cp build/windows/rkboot.exe dist/
+          # libusb and any MinGW runtime DLLs imported by the program.
+          for dll in libusb-1.0.dll libgcc_s_seh-1.dll libwinpthread-1.dll; do
+            if test -f "/ucrt64/bin/$dll"; then cp "/ucrt64/bin/$dll" dist/; fi
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rkboot-windows-x64
+          path: dist/
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libusb-1.0-0-dev libreadline-dev pkg-config
+      - run: cmake -S host/rkboot -B build/linux && cmake --build build/linux -j
+      - run: ctest --test-dir build/linux --output-on-failure

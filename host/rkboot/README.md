@@ -1,6 +1,6 @@
 # rkboot 自研主机工具（初版）
 
-当前为 Linux C11/libusb-1.0 版本，独立编译，不依赖 rkdeveloptool 的源码、程序或 Python。只连接唯一的自研 V9+ Loader，检查 USB 描述符及接口。新增 MaskROM 下载、CODE472 热更新；新增应用上传、MIPI 入口与 USB Shell；Windows 适配仍待开发。
+当前为 Linux / Windows C11/libusb-1.0 版本，独立编译，不依赖 rkdeveloptool 的源码、程序或 Python。只连接唯一的自研 V9+ Loader，检查 USB 描述符及接口。新增 MaskROM 下载、CODE472 热更新；新增应用上传、MIPI 入口与 USB Shell；Windows 使用 MSYS2 UCRT64 原生编译，USB 连接仍需实机验证；详见 [Windows开发与USB连接](../../docs/使用手册/Windows开发与USB连接.md)。
 
 ```sh
 sudo apt install libusb-1.0-0-dev libreadline-dev pkg-config

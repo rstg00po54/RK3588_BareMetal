@@ -1,0 +1,39 @@
+# Windows 开发与 USB 连接
+
+推荐使用 MSYS2 UCRT64 的 Bash 终端，保留原有 Linux 风格操作，同时生成 Windows 原生 x64 rkboot.exe。USB 直接经过 Windows WinUSB/libusb，不经过虚拟机或 USB/IP。
+
+## 安装及编译
+
+从 https://www.msys2.org/ 安装 MSYS2，打开 UCRT64 终端。执行 pacman -Syu 更新；如要求退出，重新打开 UCRT64 后再次更新。
+
+```sh
+pacman -S --needed git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-libusb
+git clone https://github.com/rstg00po54/RK3588_BareMetal.git
+cd RK3588_BareMetal
+cmake -S host/rkboot -B build/windows -G Ninja
+cmake --build build/windows
+ctest --test-dir build/windows --output-on-failure
+./build/windows/rkboot.exe selftest
+```
+
+已有 Windows 本地仓库则直接 git pull --ff-only。Windows 版内部 rkboot shell 暂用逐行输入，保留命令执行和管道功能，不影响 MSYS2 Bash 本身的历史、补全和编辑功能。Linux 原有 Readline 不变。
+
+## 连接 RK3588
+
+关闭 VMware 和原厂烧写工具，正常上电后连接板卡。当前 rockusb.sys 不是 libusb 的 WinUSB 后端。使用 https://zadig.akeo.ie/ 的 Zadig，Options → List All Devices，核对 USB ID 为 2207:350b 后，仅给该设备安装 WinUSB。不要修改 USB Hub 或其他外设。安装可能影响原厂 Windows 烧写工具；可通过设备管理器重新选择原厂驱动或原厂安装程序恢复。MaskROM 和自研 Loader 使用同一 VID/PID，但不同模式或接口实例仍需核对绑定；旧 EP0 路径 1209:0447 可能需要单独绑定。
+
+先执行无写入验证：
+
+```sh
+./build/windows/rkboot.exe ls
+./build/windows/rkboot.exe info
+./build/windows/rkboot.exe shell version
+```
+
+确认正常后才测试应用上传、读写及更新。初次验证不要使用 write、erase、update-loader。MaskROM 仅用于 RAM 下载和救援；控制传输及重新枚举仍需实机验证。
+
+## ARM64 固件编译
+
+UCRT64 的普通 GCC 只生成 Windows x64 程序，RK3588 固件需要独立的 AArch64 ELF GNU 交叉工具链及 Python。当前正式固件构建仍使用已验证的 Linux aarch64-linux-gnu-gcc；推荐先在 WSL2 中仅做编译，MSYS2 直接运行 rkboot.exe，不启用 usbipd。Windows 原生交叉编译尚未验证。
+
+如需在 PowerShell 使用 rkboot.exe，当前会话的 PATH 加入 MSYS2 安装目录下的 ucrt64/bin，或随 exe 提供对应运行时 DLL。
