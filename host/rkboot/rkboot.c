@@ -500,19 +500,35 @@ static int direct_boot(libusb_context *ctx,const char *first,const char *second)
     static unsigned char a[524288u+2u];
     unsigned char b[65536], sig[8];
     unsigned alen,blen;
-    if (raw_image_limit(first,a,&alen,0,524288u) || raw_image(second,b,&blen,1)) return -1;
+    if (raw_image_limit(first,a,&alen,0,524288u)) return -1;
+    if (second) {
+        if (raw_image(second,b,&blen,1)) return -1;
+    } else {
+        /* Combined image has RLB1 at fixed CODE471+128KiB. */
+        const unsigned off=0x20000u;
+        if (alen<off+1024u || alen>off+512u+65536u) return -1;
+        const unsigned char *hdr=a+off;
+        unsigned size=le32(hdr+8);
+        if (le32(hdr)!=0x31424c52u || le32(hdr+4)!=1u ||
+            size<512u || size>65536u || size%512u || alen!=off+512u+size ||
+            le32(hdr+16)!=0xd5034fdfu || le32(hdr+20)!=crc32(hdr,20) ||
+            le32(hdr+512)!=0xd5034fdfu || le32(hdr+12)!=crc32(hdr+512,size)) {
+            fputs("单镜像 RLB1 格式或 CRC 错误。\n",stderr);
+            return -1;
+        }
+    }
     uint16_t crc=crc16(a,alen);
     a[alen]=(unsigned char)(crc>>8); a[alen+1]=(unsigned char)crc;
     libusb_device_handle *dev=NULL;
     if (find_stage(ctx,0,3,&dev)) return -1;
-    printf("发送 CODE471: %u bytes\n",alen);
+    printf("发送 %s: %u bytes\n",second?"CODE471":"完整 Loader",alen);
     fflush(stdout);
     for (unsigned off=0;off<alen+2;) {
         unsigned n=alen+2-off>4096?4096:alen+2-off;
         int rc=libusb_control_transfer(dev,0x40,0x0c,0,0x471,a+off,(uint16_t)n,5000);
         if (rc!=(int)n) {
             if (rc<0 && off+n==alen+2) {
-                puts("末包状态未确认；仅以自研 EP0 枚举确认，不重发。");
+                puts("末包状态未确认；仅以自研设备枚举确认，不重发。");
             } else {
                 libusb_close(dev);
                 return -1;
@@ -521,6 +537,12 @@ static int direct_boot(libusb_context *ctx,const char *first,const char *second)
         off+=n;
     }
     libusb_close(dev); dev=NULL;
+    if (!second) {
+        if (find_stage(ctx,2,60,&dev)) return -1;
+        libusb_close(dev);
+        puts("单镜像 Loader 已枚举；请检查 UART singleboot 标记及 info。");
+        return 0;
+    }
     if (find_stage(ctx,3,60,&dev)) return -1;
     struct libusb_device_descriptor stage_desc;
     if (libusb_get_device_descriptor(libusb_get_device(dev),&stage_desc)) {
@@ -709,6 +731,7 @@ static int selftest(void) {
 static void usage(void) {
     puts("rkboot ls | info | selftest\n"
          "rkboot boot CODE471.bin CODE472.bin\n"
+         "rkboot boot loader.bin\n"
          "rkboot hotload CODE472.bin [--run]\n"
          "rkboot update-loader CODE472.bin 备份文件 --yes\n"
          "rkboot app APP.bin [--run]\n"
@@ -735,7 +758,7 @@ int main(int argc,char **argv) {
     else if (argc==5 && !strcmp(op,"write") && !number(argv[2],&lba) && !strcmp(argv[4],"--yes")) mode=5;
     else if (argc==5 && !strcmp(op,"erase") && !number(argv[2],&lba) && !number(argv[3],&count) && !strcmp(argv[4],"--yes")) mode=6;
     else if (argc==3 && !strcmp(op,"erase-all") && !strcmp(argv[2],"--yes")) mode=7;
-    else if (argc==4 && !strcmp(op,"boot")) mode=8;
+    else if ((argc==3 || argc==4) && !strcmp(op,"boot")) mode=8;
     else if ((argc==3 || (argc==4 && !strcmp(argv[3],"--run"))) && !strcmp(op,"hotload")) mode=9;
     else if ((argc==3 || (argc==4 && !strcmp(argv[3],"--run"))) && !strcmp(op,"app")) mode=10;
     else if (argc>=2 && argc<=4 && !strcmp(op,"shell")) mode=11;
@@ -748,7 +771,7 @@ int main(int argc,char **argv) {
     struct link l={0};
     int rc=-1;
     if (mode==1) rc=list_devices(ctx);
-    else if (mode==8) rc=direct_boot(ctx,argv[2],argv[3]);
+    else if (mode==8) rc=direct_boot(ctx,argv[2],argc==4?argv[3]:NULL);
     else if (mode==9) { if (!open_loader(ctx,&l)) rc=hotload(&l,argv[2],argc==4); }
     else if (mode==10 || mode==12) {
         if (!open_loader(ctx,&l)) {

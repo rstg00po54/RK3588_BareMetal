@@ -57,3 +57,7 @@ GNU Readline 支持历史、方向键、Tab 补全。支持括号粘贴的终端
 ### Loader 自更新（实验）
 
 仅设备显式启用 LOADER_SELF_UPDATE 时可用：`rkboot update-loader CODE472.bin old-slot.bin --yes`。输入原始 CODE472，不是 RLB1 或 IDB；必须使用不存在的备份路径，先备份 LBA2048..2176，再上传 CRC32 验证、固定槽正文和头分别写入读回，最后主机独立比较。不会自动重启，不是 A/B 原子更新；断电可能需 MaskROM 恢复。详见 [自更新手册](../../docs/loader-self-update.md)。
+
+### MaskROM 单镜像（实验）
+
+LOADER_SINGLE_IMAGE=ON 时生成 bin/loader.bin，使用 `rkboot boot loader.bin`。上位机先校验固定偏移 RLB1，再一次性通过 BootROM 发送；不进行中间 EP0 上传。仅下载到 RAM，不是 IDB 或 eMMC payload。保留双文件 boot 救援命令。详见 [单镜像启动](../../docs/loader-single-image.md)。

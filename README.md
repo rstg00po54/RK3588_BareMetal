@@ -79,3 +79,7 @@ MIPI 原生 C 版经板卡使用者确认实机正常，现统一生成 `mipi.bi
 ## eMMC 提速试验
 
 默认仍使用已验证 375 kHz。独立构建 `cmake -S . -B build/emmc24 -DEMMC_SPEED_TEST=1` 验证 24 MHz legacy SDR；`-DEMMC_SPEED_TEST=2` 进一步验证约 50 MHz HS SDR。两档均只读，失败禁用存储服务；详见 [提速验证](docs/emmc-speed-test.md)。
+
+## MaskROM 单镜像（实验）
+
+新增 LOADER_SINGLE_IMAGE=ON，生成独立 loader.bin，一次下载后 DDR 初始化并执行内嵌 CODE472。不改变 eMMC IDB、RLB1 独立更新机制。尚未实机验证超过128KiB的 BootROM 下载；详见 [单镜像启动](docs/loader-single-image.md)。

@@ -423,6 +423,13 @@ void boot_main(void) {
     msg("exec_test(): verify rom handoff\n");
 #endif
     exec_test();
+#ifdef DDR_SINGLE_IMAGE
+    /* This separate MaskROM-only artifact must not silently boot the
+     * installed eMMC image or fall back to EP0 upload. */
+    extern void single_boot_try(void);
+    single_boot_try();
+    stop("embedded loader handoff failed", -1);
+#endif
 #ifdef DDR_NO_RETURN
     extern void direct_usb_main(void);
 #ifdef DDR_EMMC_BOOT
