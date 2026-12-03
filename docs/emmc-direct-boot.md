@@ -61,3 +61,5 @@ DDR 四通道、flashboot CRC32 和 resident shell，随后再接 USB。
 冷启动实测：bdd9276 从 LBA64 执行 CODE471、DDR4GiB、LBA2048 读取/CRC/跳转、CODE472 eMMC HS200 自检均通过，但 DWC3 DEPCMD0 0xc80c=0x401 超时。修复方向：USB2 PHY 低功耗位清除（SUSPHY/ENBLSLPM），UART Shell 不依赖 USB 枚举；若 USB 失败且能确认停止 DMA，则进入 UART-only，保留 eMMC 状态及 reboot。仍需冷启动复测，可能需要进一步独立初始化 USB2 PHY/时钟。
 
 实机回归 5c0abd7：Flash 上电后进入 UART Shell，DDR/eMMC 均正常；USB2 SUSPHY/ENBLSLPM 原本为零（0x40102400），端点命令仍超时。新增 PHY0 GRF/CRU 冷态检查与退出 SIDDQ/suspend/reset，参考 Linux RK3588 USB2 PHY 驱动；同时采用 DTS UTMI wide 及 dis-u2-freeclk-exists-quirk。仍需实机验证，保留 UART-only fallback。
+
+实机回归 b5c5e49：PHY0 GRF clock=0x7066、analog=0xd00、suspend=0x200、reset=0，UTMI status=0x8c0；修改 DWC3 GUSB2PHYCFG 后 DEPCMD0 仍超时。U-Boot RK3588 修复 9d39a56922878562b263e45f45523021cf5e7789 说明 USB2-only 需要 USB3OTG0_CON1=0x0188 将输入时钟从 PIPE 切至 UTMI。新增停止 DMA 后的该配置及读回检查、二次 device reset；不写 OTG1，不修改 DDR/eMMC。实际 USB 冷启动尚待验证。

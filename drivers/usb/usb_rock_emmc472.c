@@ -1313,6 +1313,19 @@ void usb_main(void) {
         goto fail;
     }
     debug_msg("reset halt pass\n");
+    /* RK3588 USB3OTG0_CON1: select UTMI instead of PIPE input clock
+     * for USB2-only operation. U-Boot rk3588 arch_cpu_init uses 0xffff0188
+     * (commit 9d39a56922878562b263e45f45523021cf5e7789).
+     * The controller has stopped DMA; do not touch OTG1 or USBDP PHY. */
+    val("USB3OTG0 CON1 before ",soc_read(0xfd5ac01cul));
+    soc_mask(0xfd5ac01cul,0xffffu,0x0188u);
+    val("USB3OTG0 CON1 UTMI ",soc_read(0xfd5ac01cul));
+    delay(2);
+    if ((soc_read(0xfd5ac01cul)&0xffffu)!=0x0188u) {
+        msg("USB3OTG0 UTMI clock select readback failed\n");
+        goto fail;
+    }
+    if (!reset_device()) goto fail;
     delay(300);
     wr(0xc110, (rd(0xc110) & ~((3u << 12) | (1u << 11))) | (2u << 12));
     val("GUSB2PHYCFG before ", rd(0xc200));
