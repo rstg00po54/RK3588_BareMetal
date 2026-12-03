@@ -54,6 +54,13 @@ if(DDR_LARGE_SRAM)
     set(ddr_limit 524288)
     list(APPEND ddr_profile -DDDR_LARGE_SRAM)
 endif()
+option(DDR_EMMC_BOOT "Experimental self eMMC stage2 load; no BootROM return" OFF)
+if(DDR_EMMC_BOOT)
+    if(NOT DDR_LARGE_SRAM OR NOT DDR_NO_RETURN)
+        message(FATAL_ERROR "DDR_EMMC_BOOT requires DDR_LARGE_SRAM=ON and DDR_NO_RETURN=ON")
+    endif()
+    list(APPEND ddr_profile -DDDR_EMMC_BOOT)
+endif()
 if(DDR_NO_RETURN)
     if(DDR_BOARD_NATIVE)
         message(FATAL_ERROR "DDR_NO_RETURN uses the validated V4 base, disable DDR_BOARD_NATIVE")
@@ -178,6 +185,17 @@ if(DDR_NO_RETURN)
     compile_object(direct_usb ddr "${ROOT}/drivers/usb/usb_direct471.c"
         FLAGS ${FREESTANDING} ${ABS_FLAGS} -flto -ffunction-sections -fdata-sections ${ddr_extra})
     list(APPEND ddr_objects "${direct_usb}")
+endif()
+if(DDR_EMMC_BOOT)
+    foreach(src "${ROOT}/boot/startup/flash_boot.c" "${ROOT}/boot/loader/main.c"
+        "${E}/rk3588_emmc.c" "${E}/rk3588_sdhci.c" "${E}/rk3588_mmc_card.c")
+        compile_object(obj ddr-emmc "${src}" FLAGS ${FREESTANDING} ${ABS_FLAGS}
+            -flto -ffunction-sections -fdata-sections -DDDR_EMMC_BOOT
+            -DLOADER_VERBOSE_LOG=0 -DEMMC_SPEED_TEST=0 -DEMMC_MULTI_READ=0
+            -DEMMC_ADMA2=0 -DEMMC_ADMA_FAST=0 -DEMMC_HS200=0
+            "-I${E}" "-I${ROOT}/include" "-I${ROOT}/boot/loader")
+        list(APPEND ddr_objects "${obj}")
+    endforeach()
 endif()
 list(SORT ddr_objects)
 set(ddr_elf "${OBJ}/code471.elf")
@@ -311,6 +329,13 @@ add_custom_command(OUTPUT "${loader_elf}"
         ${loader_objects} -o "${loader_elf}"
     DEPENDS ${loader_objects} "${P}/probe.ld" VERBATIM)
 raw_binary(code472 "${loader_elf}" 65536 raw)
+if(DDR_EMMC_BOOT)
+    add_custom_command(OUTPUT "${OUT}/loader-payload.bin"
+        COMMAND "${Python3_EXECUTABLE}" "${ROOT}/tools/pack-loader-payload.py"
+            "${OUT}/code472.bin" "${OUT}/loader-payload.bin"
+        DEPENDS "${OUT}/code472.bin" "${ROOT}/tools/pack-loader-payload.py" VERBATIM)
+    add_custom_target(emmc-payload ALL DEPENDS "${OUT}/loader-payload.bin")
+endif()
 
 # 普通应用、eMMC 测试应用。
 foreach(name hello emmc)

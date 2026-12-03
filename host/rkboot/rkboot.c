@@ -470,7 +470,8 @@ static int find_stage(libusb_context *ctx,int stage,unsigned seconds,
             ++targets;
             if ((stage==0 && rock && !(d.bcdUSB&1)) ||
                 (stage==1 && ep0) ||
-                (stage==2 && own_loader(&d) && d.bcdDevice>=0x1101))
+                ((stage==2 || stage==3) && own_loader(&d) && d.bcdDevice>=0x1101) ||
+                (stage==3 && ep0))
                 found=list[i];
         }
         int rc=-1;
@@ -520,7 +521,16 @@ static int direct_boot(libusb_context *ctx,const char *first,const char *second)
         off+=n;
     }
     libusb_close(dev); dev=NULL;
-    if (find_stage(ctx,1,30,&dev)) return -1;
+    if (find_stage(ctx,3,60,&dev)) return -1;
+    struct libusb_device_descriptor stage_desc;
+    if (libusb_get_device_descriptor(libusb_get_device(dev),&stage_desc)) {
+        libusb_close(dev); return -1;
+    }
+    if (own_loader(&stage_desc)) {
+        libusb_close(dev);
+        puts("自研 Loader 已直接枚举（未上传 CODE472）；检查 UART 确认 eMMC 启动。");
+        return 0;
+    }
     int rc=-1;
     if (control_exact(dev,0xc0,0x51,0,0,sig,8) || memcmp(sig,"DDRUSBN1",8))
         goto end;

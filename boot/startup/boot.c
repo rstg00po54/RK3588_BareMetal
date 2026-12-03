@@ -425,6 +425,11 @@ void boot_main(void) {
     exec_test();
 #ifdef DDR_NO_RETURN
     extern void direct_usb_main(void);
+#ifdef DDR_EMMC_BOOT
+    extern void flash_boot_try(void);
+    flash_boot_try();
+    msg("flash boot unavailable; USB rescue\n");
+#endif
     msg("ddr ready; usb takeover\n");
     direct_usb_main();
     stop("usb takeover failed", -1);

@@ -16,3 +16,5 @@ SRAM LARGE IMAGE PROBE PASS，再执行原 DDR 初始化。此测试验证实际
 默认旧布局保持不变。若 ROM 拒绝大镜像或 UART 无输出，断电进入 MaskROM，
 恢复原 build/flash 或 build/display 的64KiB CODE471；不写 Flash。
 后续再接入 SRAM 精简 eMMC 读取驱动，实现不返回 ROM 的自启动。
+
+实机回归：aff7f7f，用户 UART 确认 128KiB 镜像末端 0xff020ff0 校验通过，工作区 0xff081830，DDR 四通道 4GiB、自研 EP0、CODE472、HS200/ADMA2 全部通过。512KiB 最大镜像和全部状态区仍未逐段验证。
