@@ -9,3 +9,12 @@ target_compile_options(rkboot PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(rkboot PRIVATE PkgConfig::LIBUSB PkgConfig::READLINE)
 enable_testing()
 add_test(NAME rkboot_model COMMAND rkboot selftest)
+
+# 在主机上直接测试固件使用的 BOT 编解码，不需要开发板。
+set(USB_SRC "${CMAKE_CURRENT_SOURCE_DIR}/../../drivers/usb")
+add_executable(usb_bot_test usb_bot_test.c "${USB_SRC}/usb_bot.c")
+target_include_directories(usb_bot_test PRIVATE "${USB_SRC}")
+set_target_properties(usb_bot_test PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES)
+target_compile_options(usb_bot_test PRIVATE -Wall -Wextra -Werror)
+add_test(NAME usb_bot_codec COMMAND usb_bot_test)
+add_dependencies(rkboot usb_bot_test)

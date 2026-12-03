@@ -69,3 +69,7 @@ cmake --build --preset readonly -j
 ## 存储服务接口整理与日志版本号
 
 用户报告 daily-20261203-04 RESET 后 CODE472 分隔符、五阶段 USB 初始化、HS200/ADMA2、MST23 与 RockUSB 枚举正常，简洁日志通过启动回归。daily-20261203-05 去掉 UART 标题及前缀的 v11.1，保留 Build tag；USB bcdDevice、协议能力标记与主机兼容判定保持原值。新增 include/loader_emmc.h，统一 USB、eMMC 实现、CODE471 flashboot 的存储服务声明，不改变函数名、签名、写擦权限或调用路径。CODE471 仅源码声明整理，已安装 IDB 不变。新版本待交叉编译和实机验证。
+
+## BOT 编解码独立模块
+
+用户报告 daily-20261203-05 固件自更新、flashboot CRC32、HS200/ADMA2、MST23、USB 枚举与新日志前缀正常。daily-20261203-06 将 CBW 校验/解析、CSW 编码、小端字段操作移至 drivers/usb/usb_bot.c/.h。保留原 CBW 31字节、LUN0、CDB长度1..16、方向保留位为0的校验；无效包仍拒绝，RockUSB 命令权限、DMA、状态机与 USB 描述符不变。主机构建增加 usb_bot_test 与 CTest，覆盖有效/无效 CBW、CSW 精确字节及两侧哨兵；执行 ctest --test-dir build/daily --output-on-failure。新增模块尚未交叉编译及实机回归。仅更新 CODE472 即可。

@@ -4,6 +4,7 @@
  */
 #include <stdint.h>
 #include "rk3588_usb2_hw.h"
+#include "usb_bot.h"
 #define USB 0xfc000000UL
 #ifndef LOADER_USB_LEGACY
 #define LOADER_USB_LEGACY 0
@@ -554,13 +555,9 @@ static int bulk_start(void) {
  * OUT TRB 按最大包长提交，短包完成后从残余长度计算真实长度。
  * V5 不声明任何存储能力，也不伪造芯片/Flash 信息。 */
 static volatile unsigned char *rock_in(void) { return (volatile unsigned char *)BULK_IN; }
-static uint32_t get_le(const volatile unsigned char *p) {
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
-           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-}
-static void put_le(volatile unsigned char *p, uint32_t v) {
-    for (unsigned i = 0; i < 4; ++i) p[i] = (unsigned char)(v >> (8 * i));
-}
+/* RockUSB 私有字段继续采用同一小端编解码接口。 */
+#define get_le usb_bot_get_le32
+#define put_le usb_bot_put_le32
 #if EMMC_ADMA_FAST
 /* 只在完成的 RockUSB 读请求中累计时间；不增加逐请求串口输出。
  * 单核轮询，CBW -> eMMC -> USB IN -> CSW -> 下一个 CBW 串行拥有缓冲。 */
@@ -650,13 +647,10 @@ static void perf_clear(void) {
 #endif
 static int rock_csw(void) {
     volatile unsigned char *p = rock_in();
-    put_le(p, 0x53425355u);
-    put_le(p + 4, S.tag);
-    put_le(p + 8, S.residue);
-    p[12] = (unsigned char)S.csw_status;
+    usb_bot_encode_csw(p, S.tag, S.residue, (uint8_t)S.csw_status);
     S.bulk_phase = 3;
-    S.in_len = 13;
-    return bulk_xfer(3, 13);
+    S.in_len = USB_BOT_CSW_BYTES;
+    return bulk_xfer(3, USB_BOT_CSW_BYTES);
 }
 static int rock_data(unsigned len) {
     S.residue = 0;
@@ -853,15 +847,15 @@ static int write_test_command(const volatile unsigned char *p, unsigned op) {
 
 static int rock_cbw(unsigned actual) {
     volatile const unsigned char *p = (volatile const unsigned char *)BULK_OUT;
-    if (actual != 31 || get_le(p) != 0x43425355u || p[13] ||
-        !p[14] || p[14] > 16 || (p[12] & 0x7f)) {
+    struct usb_bot_cbw cbw;
+    if (!usb_bot_decode_cbw(p, actual, &cbw)) {
         val("invalid cbw len ", actual);
         return 0;
     }
-    S.tag = get_le(p + 4);
-    S.residue = get_le(p + 8);
+    S.tag = cbw.tag;
+    S.residue = cbw.transfer_bytes;
     S.csw_status = 1;
-    unsigned op = p[15];
+    unsigned op = cbw.opcode;
 #if EMMC_WL_TUNED_VERIFY
     if (op != 0x15) emmc_write_policy_invalidate();
 #endif
