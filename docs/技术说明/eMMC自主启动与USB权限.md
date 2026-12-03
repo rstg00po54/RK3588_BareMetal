@@ -151,4 +151,4 @@ cmake --build build/iram-ddr-dma -j
 
 ### 自主启动写擦下一阶段
 
-新增显式 LOADER_COLD_RW_TEST，复用已验证的 IRAM resident + DDR USB DMA + MST23 及原 RockUSB 写擦驱动。仅允许 LBA65536..66559，实际擦除组必须为1024扇区，关闭全盘擦除、低地址写擦、resident display 与旧低地址 MMU/DCache 优化。默认只读配置不变，尚未编译/实机验证。详见 [冷启动写擦验证手册](emmc-cold-rw.md)。
+新增显式 LOADER_COLD_RW_TEST，复用已验证的 IRAM resident + DDR USB DMA + MST23 及原 RockUSB 写擦驱动。仅允许 LBA65536..66559，实际擦除组必须为1024扇区，关闭全盘擦除、低地址写擦、resident display 与旧低地址 MMU/DCache 优化。默认只读配置不变，尚未编译/实机验证。详见 [冷启动写擦验证手册](eMMC冷启动读写验证.md)。

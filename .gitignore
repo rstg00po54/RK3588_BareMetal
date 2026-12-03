@@ -7,3 +7,9 @@
 *.d
 *.pyc
 __pycache__/
+
+# 本地板卡测试输出；只忽略根目录，不影响 reference/、recovery/ 等目录内的固件。
+/*.bin
+/*.bin.json
+/Testing/
+/local-artifacts/

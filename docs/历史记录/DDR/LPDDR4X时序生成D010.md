@@ -67,4 +67,4 @@ tools/ddr-v118-oracle.c 仅在 Unicorn 中以原始地址加载精确原厂二�
 当时分析环境缺少 Unicorn，故该参考模型未执行。受限 LLVM 反汇编解释器已在本地运行并完成 6dc4 与 5e38，见 ddr-v118-offline-results.md。可复用精确二进制框架为 tools/ddr-v118-interpret.py，其输入/反汇编封装仍需完整文件集成验证。
 下一步：与独立 C 时序计算比较参考输出，追踪剩余 D010 运算及 53e4 位字段打包，再跟进首次 DFI/训练序列。无需板卡操作。
 
-后续离线执行结果和修正值见 [ddr-v118-offline-results.md](ddr-v118-offline-results.md)。
+后续离线执行结果和修正值见 [ddr-v118-offline-results.md](DDR原厂V118离线对照.md)。

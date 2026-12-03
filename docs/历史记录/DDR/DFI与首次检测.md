@@ -117,4 +117,4 @@ MRR 测试最初失败，因为模拟在触发前继承了 MRW 的读取值；�
 这些仅为注入寄存器回调的主机测试，无固件集成，不宣称 DDR/DFI/训练实机成功。
 下一步：重建 32a0 和 6214 实际冷启动路径；解码 41b8 及剩余几何/第二轮初始化。板卡保持当前部分前缀状态，不要求新操作。
 
-第二轮训练与 MR8 几何跟进：[ddr-training-41b8-mode8-geometry.md](ddr-training-41b8-mode8-geometry.md)。
+第二轮训练与 MR8 几何跟进：[ddr-training-41b8-mode8-geometry.md](DDR训练41B8模式8容量识别.md)。

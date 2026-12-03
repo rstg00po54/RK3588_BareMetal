@@ -6,4 +6,4 @@
 
 ## 实机结果
 
-c73d9c7：LBA65536，CMD24 单块、CMD25 四块、主机和板端读回比较、恢复原始四块全部通过。后续标准写入见 [RockUSB wl](emmc-rockusb-write.md)。
+c73d9c7：LBA65536，CMD24 单块、CMD25 四块、主机和板端读回比较、恢复原始四块全部通过。后续标准写入见 [RockUSB wl](RockUSB写入验证.md)。

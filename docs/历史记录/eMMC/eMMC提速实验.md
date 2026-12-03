@@ -6,4 +6,4 @@
 
 ## 实机结果（2026-12-02）
 
-档位 1 和 2 均通过，24MHz Loader 在线热更新至 HS SDR Loader 后，HS_TIMING=1，估算 49.5MHz；1024 扇区 SHA256 与原始基线相同，耗时 0.437s（约 1.14 MiB/s，端到端）。此后新增可选 EMMC_MULTI_READ，见 [CMD18 试验](emmc-multiblock.md)。
+档位 1 和 2 均通过，24MHz Loader 在线热更新至 HS SDR Loader 后，HS_TIMING=1，估算 49.5MHz；1024 扇区 SHA256 与原始基线相同，耗时 0.437s（约 1.14 MiB/s，端到端）。此后新增可选 EMMC_MULTI_READ，见 [CMD18 试验](多扇区读取.md)。

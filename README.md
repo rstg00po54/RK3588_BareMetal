@@ -1,5 +1,7 @@
 # RK3588 裸机系统
 
+完整中文技术文档见 [文档索引](docs/文档索引.md)。
+
 面向 RK3588/RK3588S 的自研 Bootloader 与裸机系统。当前已实现不返回 BootROM 的 RAM 下载启动和 eMMC 自主冷启动。
 
 ## 当前实机基线
@@ -19,7 +21,7 @@
 - DDR USB DMA 与 eMMC ADMA2 共享 `0x02130000`，64KiB 读取完成，53,760 字节 payload 独立 cmp 通过。
 - 冷启动写擦 LBA65536..66559（512KiB）已实测通过：64KiB 随机写入及独立 cmp、512KiB 擦除全零、备份恢复并读回通过；保留原救援写入器及只读基线。专用自更新接口同版本上传、固定槽写入与主机独立读回已实测通过，之后设备识别和存储查询正常；异版本更新与掉电容错仍待验证。
 
-详见 [自主启动、IRAM 和 USB 防火墙](docs/emmc-direct-boot.md) 与 [冷启动 eMMC 写擦验证手册](docs/emmc-cold-rw.md)。
+详见 [自主启动、IRAM 和 USB 防火墙](docs/技术说明/eMMC自主启动与USB权限.md) 与 [冷启动 eMMC 写擦验证手册](docs/技术说明/eMMC冷启动读写验证.md)。
 
 ## 日常开发（不进入 MaskROM）
 
@@ -32,7 +34,7 @@ D=$(mktemp -d "$HOME/rk3588-update.XXXXXX")
 sudo build/daily/host/rkboot/rkboot update-loader build/daily/bin/code472.bin "$D/old-slot.bin" --yes
 ```
 
-仅在更新及读回成功后断电正常上电，执行 ls/info，检查 UART Build tag。更新为单槽，必须保留备份及救援镜像，失败不自动重启或重试。daily 只编译 CODE472/RLB1 和主机工具；CODE471/IDB 不会更新。完整构建用 daily-all。MaskROM 单镜像用 single 预设，只读对照用 readonly 预设。详见 [日常开发手册](docs/daily-development.md)。
+仅在更新及读回成功后断电正常上电，执行 ls/info，检查 UART Build tag。更新为单槽，必须保留备份及救援镜像，失败不自动重启或重试。daily 只编译 CODE472/RLB1 和主机工具；CODE471/IDB 不会更新。完整构建用 daily-all。MaskROM 单镜像用 single 预设，只读对照用 readonly 预设。详见 [日常开发手册](docs/使用手册/日常开发与实测记录.md)。
 
 ## RAM 救援路径
 
@@ -85,14 +87,14 @@ sudo rkdeveloptool db build/rom-return/bin/rk3588-loader.bin
 - `reference/rkbin/`：原厂对照固件及打包工具。
 - `docs/`：技术文档。
 
-MIPI 原生 C 版经板卡使用者确认实机正常，现统一生成 `mipi.bin`，复用公共 DAP1 入口。第一阶段已将硬件会话、绘图和演示拆分（待回归），仍使用原有冷态保护。旧汇编及其专用诊断构建已删除，可从 `5ba481b` 恢复历史实验。仍仅支持指定面板冷启动后一次运行，重复初始化未验证。详见 [MIPI C 驱动](docs/mipi-c-port.md)。早期 SRAM Shell、SAP1 应用及无 USB 功能的旧 CODE472 测试已删除，历史记录可按 Git 提交查阅。后续重点为自主启动下的 eMMC 写擦安全验证、固件更新和合并启动镜像，而非继续压缩 DDR。
+MIPI 原生 C 版经板卡使用者确认实机正常，现统一生成 `mipi.bin`，复用公共 DAP1 入口。第一阶段已将硬件会话、绘图和演示拆分（待回归），仍使用原有冷态保护。旧汇编及其专用诊断构建已删除，可从 `5ba481b` 恢复历史实验。仍仅支持指定面板冷启动后一次运行，重复初始化未验证。详见 [MIPI C 驱动](docs/技术说明/MIPI原生C驱动.md)。早期 SRAM Shell、SAP1 应用及无 USB 功能的旧 CODE472 测试已删除，历史记录可按 Git 提交查阅。后续重点为自主启动下的 eMMC 写擦安全验证、固件更新和合并启动镜像，而非继续压缩 DDR。
 
-详见 [DDR 实机记录](drivers/ddr/README.md)、[维护边界](docs/repository-layout.md)、[MIPI 整合说明](docs/ddr-mipi-integration.md)。
+详见 [DDR 实机记录](drivers/ddr/README.md)、[维护边界](docs/使用手册/工程目录与维护规范.md)、[MIPI 整合说明](docs/历史记录/显示/DDR与MIPI工程整合.md)。
 
 ## eMMC 提速试验
 
-默认仍使用已验证 375 kHz。独立构建 `cmake -S . -B build/emmc24 -DEMMC_SPEED_TEST=1` 验证 24 MHz legacy SDR；`-DEMMC_SPEED_TEST=2` 进一步验证约 50 MHz HS SDR。两档均只读，失败禁用存储服务；详见 [提速验证](docs/emmc-speed-test.md)。
+默认仍使用已验证 375 kHz。独立构建 `cmake -S . -B build/emmc24 -DEMMC_SPEED_TEST=1` 验证 24 MHz legacy SDR；`-DEMMC_SPEED_TEST=2` 进一步验证约 50 MHz HS SDR。两档均只读，失败禁用存储服务；详见 [提速验证](docs/历史记录/eMMC/eMMC提速实验.md)。
 
 ## MaskROM 单镜像（实验）
 
-新增 LOADER_SINGLE_IMAGE=ON，生成独立 loader.bin，一次下载后 DDR 初始化并执行内嵌 CODE472。不改变 eMMC IDB、RLB1 独立更新机制。182.5KiB 单镜像下载及直接枚举已实测通过；详见 [单镜像启动](docs/loader-single-image.md)。
+新增 LOADER_SINGLE_IMAGE=ON，生成独立 loader.bin，一次下载后 DDR 初始化并执行内嵌 CODE472。不改变 eMMC IDB、RLB1 独立更新机制。182.5KiB 单镜像下载及直接枚举已实测通过；详见 [单镜像启动](docs/使用手册/MaskROM单镜像启动.md)。

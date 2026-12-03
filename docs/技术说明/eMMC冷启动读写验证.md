@@ -2,7 +2,7 @@
 
 ## 状态与设计
 
-基线 `33834a9` 已在 RK3588S 4GiB 板上实测：CODE471 从 eMMC IDB 启动，训练 LPDDR4X 1848MHz，PIO 加载 LBA2048 的 RLB1；CODE472 在 IRAM 运行，MST23 权限修复，USB High Speed 枚举，64KiB 读完成，payload 53,760 字节内容比对通过。详见 [自主启动记录](emmc-direct-boot.md)。
+基线 `33834a9` 已在 RK3588S 4GiB 板上实测：CODE471 从 eMMC IDB 启动，训练 LPDDR4X 1848MHz，PIO 加载 LBA2048 的 RLB1；CODE472 在 IRAM 运行，MST23 权限修复，USB High Speed 枚举，64KiB 读完成，payload 53,760 字节内容比对通过。详见 [自主启动记录](eMMC自主启动与USB权限.md)。
 
 本阶段仅打开一组明确的测试空间，不改变 CODE471、IDB、DDR 训练、PHY 或 MST23 设置。原有写入（RockUSB 0x15 / CMD24、CMD25）和擦除（0x25 / CMD35、CMD36、CMD38）路径及边界校验复用。USB 与 eMMC ADMA2 使用 DDR 共享缓冲，不额外复制大数据；代码、BSS、栈在 IRAM。
 
@@ -108,4 +108,4 @@ cmp "$D/before.bin" "$D/restored.bin" && echo "RESTORE VERIFY PASS"
 
 ## 实机验证通过（2026-12-03，8d19ad0）
 
-自主冷启动 IRAM resident + DDR DMA + MST23：HS200/ADMA2、paired memory 批量校验自检、1024-sector erase group、USB 480Mbps 全通过。主机 read 65536 1024 备份完成；128 sectors 随机数据写入，WRITE + READBACK PASS；独立 read 128 与 cmp 得 COLD WRITE PASS；erase 65536 1024，ERASE COMMAND PASS；全组读回 524288 bytes，sorted(set(data))=[0]，最后恢复原 1024 sectors，WRITE + READBACK PASS。未做独立掉电保持或长时吞吐测试。下一阶段见 [Loader 自更新](loader-self-update.md)。
+自主冷启动 IRAM resident + DDR DMA + MST23：HS200/ADMA2、paired memory 批量校验自检、1024-sector erase group、USB 480Mbps 全通过。主机 read 65536 1024 备份完成；128 sectors 随机数据写入，WRITE + READBACK PASS；独立 read 128 与 cmp 得 COLD WRITE PASS；erase 65536 1024，ERASE COMMAND PASS；全组读回 524288 bytes，sorted(set(data))=[0]，最后恢复原 1024 sectors，WRITE + READBACK PASS。未做独立掉电保持或长时吞吐测试。下一阶段见 [Loader 自更新](../使用手册/固件自更新.md)。
