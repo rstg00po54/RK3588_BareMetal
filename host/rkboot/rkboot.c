@@ -13,6 +13,7 @@
 #include <unistd.h>
 #include <readline/readline.h>
 #include <readline/history.h>
+#include "loader_memory_map.h"
 
 #define SECTOR 512u
 #define MAX_RW 128u
@@ -190,6 +191,36 @@ static int raw_image_limit(const char *path,unsigned char *buf,unsigned *len,int
 static int raw_image(const char *path,unsigned char *buf,unsigned *len,int code472) {
     return raw_image_limit(path,buf,len,code472,65536u);
 }
+/* Legacy devices leave these snapshot words zero. New devices report
+ * independent upload and persistent boot bounds, never infer one from the other. */
+static int image_limits(const uint32_t snap[32],unsigned *upload,unsigned *boot) {
+    *upload=*boot=LM_LOADER_LEGACY_MAX;
+    if (snap[26]!=0x32445055u) return 0;
+    if (snap[27]<LM_LOADER_LEGACY_MAX || snap[27]>LM_DDR_IMAGE_MAX ||
+        snap[28]<LM_LOADER_LEGACY_MAX || snap[28]>snap[27] ||
+        ((snap[27]|snap[28])&511u)) return -1;
+    *upload=snap[27]; *boot=snap[28];
+    return 0;
+}
+static int snapshot(struct link *l,uint32_t s[32]);
+static unsigned char *read_code472(const char *path,unsigned limit,unsigned *len) {
+    FILE *f=fopen(path,"rb");
+    unsigned char *p=NULL;
+    if (!f) { perror(path); return NULL; }
+    if (fseeko(f,0,SEEK_END)) goto fail;
+    off_t n=ftello(f);
+    if (n<4 || (uint64_t)n>limit || n%4 || fseeko(f,0,SEEK_SET)) goto fail;
+    *len=((unsigned)n+511u)&~511u;
+    if (*len>limit) goto fail;
+    p=calloc(1,*len);
+    if (!p || fread(p,1,(size_t)n,f)!=(size_t)n ||
+        fgetc(f)!=EOF || ferror(f) || le32(p)!=0xd5034fdfu) goto fail;
+    fclose(f);
+    return p;
+fail:
+    fprintf(stderr,"CODE472 文件无效或超过当前设备容量 %u bytes: %s\n",limit,path);
+    free(p); fclose(f); return NULL;
+}
 static int upload_verified(struct link *l,unsigned char *image,unsigned len) {
     unsigned char status[20], args[8];
     if (command(l,0xd4,1,status,sizeof status,0,0,16) || le32(status+16)!=0x05000000u)
@@ -201,8 +232,10 @@ static int upload_verified(struct link *l,unsigned char *image,unsigned len) {
         put32(args,off);
         if (command_args(l,0xd1,0,image+off,512,0,0,16,args,4)) return -1;
     }
-    if (command(l,0xd2,0,NULL,0,0,0,16) ||
-        command(l,0xd4,1,status,sizeof status,0,0,16) ||
+    l->timeout_override=10000u+len/1024u*10u;
+    int rc=command(l,0xd2,0,NULL,0,0,0,16);
+    l->timeout_override=0;
+    if (rc || command(l,0xd4,1,status,sizeof status,0,0,16) ||
         le32(status)!=2 || le32(status+4)!=len || le32(status+8)!=len ||
         le32(status+12)!=crc || le32(status+16)!=0x05000000u) return -1;
     printf("上传 CRC32 PASS: %u bytes, %08" PRIx32 "\n",len,crc);
@@ -210,9 +243,14 @@ static int upload_verified(struct link *l,unsigned char *image,unsigned len) {
     return 0;
 }
 static int hotload(struct link *l,const char *path,int run) {
-    unsigned char image[65536];
-    unsigned len;
-    if (raw_image(path,image,&len,1) || upload_verified(l,image,len)) return -1;
+    unsigned len,upload,boot;
+    uint32_t snap[32];
+    if (snapshot(l,snap) || image_limits(snap,&upload,&boot)) return -1;
+    unsigned char *image=read_code472(path,upload,&len);
+    if (!image) return -1;
+    int rc=upload_verified(l,image,len);
+    free(image);
+    if (rc) return -1;
     if (run) {
         if (command(l,0xd3,0,NULL,0,0,0,16)) return -1;
         puts("RUN 已确认；等待 USB 重新枚举，再运行 info 检查。");
@@ -516,11 +554,11 @@ static int direct_boot(libusb_context *ctx,const char *first,const char *second)
     } else {
         /* Combined image has RLB1 at fixed CODE471+128KiB. */
         const unsigned off=0x20000u;
-        if (alen<off+1024u || alen>off+512u+65536u) return -1;
+        if (alen<off+1024u || alen>524288u) return -1;
         const unsigned char *hdr=a+off;
         unsigned size=le32(hdr+8);
         if (le32(hdr)!=0x31424c52u || le32(hdr+4)!=1u ||
-            size<512u || size>65536u || size%512u || alen!=off+512u+size ||
+            size<512u || size>524288u-off-512u || size%512u || alen!=off+512u+size ||
             le32(hdr+16)!=0xd5034fdfu || le32(hdr+20)!=crc32(hdr,20) ||
             le32(hdr+512)!=0xd5034fdfu || le32(hdr+12)!=crc32(hdr+512,size)) {
             fputs("单镜像 RLB1 格式或 CRC 错误。\n",stderr);
@@ -646,41 +684,64 @@ static int read_range(struct link *l, uint32_t lba, uint32_t count,
     if (!rc && zero) puts("ZERO PASS");
     return rc;
 }
-/* Upload raw CODE472, not the RLB1 container; device builds the
- * same header as pack-loader-payload.py. Always save old 129 sectors
- * before commit, and independently verify new header/body after CSW. */
-static int update_loader(struct link *l,const char *path,const char *backup) {
-    unsigned char image[65536], verify[65536], hdr[512]={0}, args[12];
-    unsigned len;
-    uint32_t s[32];
-    if (raw_image(path,image,&len,1) || snapshot(l,s)) return -1;
-    if (s[25]!=0x31445055u || !s[2] || s[5]) {
+/* The new write span may exceed the legacy reserved slot. Never silently
+ * expand it: explicit operator confirmation and backup of all affected sectors. */
+static int update_loader(struct link *l,const char *path,const char *backup,int expand) {
+    unsigned char verify[MAX_RW*SECTOR], hdr[512]={0}, args[12];
+    unsigned len,upload,boot;
+    uint32_t snap[32];
+    if (snapshot(l,snap) || image_limits(snap,&upload,&boot)) return -1;
+    if (snap[25]!=0x31445055u || !snap[2] || snap[5]) {
         fputs("当前 Loader 不支持自更新，或存储/显示状态不允许。\n",stderr);
         return -1;
     }
-    if (!bounds(l->capacity,2048,129) ||
-        read_range(l,2048,129,backup,0)) return -1;
-    printf("原启动槽备份: %s\n",backup);
-    if (upload_verified(l,image,len)) return -1;
+    unsigned char *image=read_code472(path,boot,&len);
+    if (!image) return -1;
+    int rc=-1;
+    const uint32_t slot=LM_LOADER_SLOT_LBA;
+    uint32_t span=1u+len/SECTOR, old_span=1u+LM_LOADER_LEGACY_MAX/SECTOR;
+    if (command(l,0x14,1,verify,SECTOR,slot,1,10)) goto done;
+    uint32_t old_size=le32(verify+8);
+    if (le32(verify)==0x31424c52u && le32(verify+4)==1u &&
+        old_size>=SECTOR && old_size<=LM_DDR_IMAGE_MAX && !(old_size%SECTOR) &&
+        le32(verify+16)==0xd5034fdfu && le32(verify+20)==crc32(verify,20) &&
+        1u+old_size/SECTOR>old_span) old_span=1u+old_size/SECTOR;
+    if (span>old_span && !expand) {
+        fprintf(stderr,"新镜像扩大启动槽至 LBA %u..%u；必须先确认该范围已预留，再使用 --expand-slot。未写入。\n",slot,slot+span-1u);
+        goto done;
+    }
+    if (span<old_span) span=old_span;
+    if (span>LM_LOADER_SLOT_END-slot || !bounds(l->capacity,slot,span) ||
+        read_range(l,slot,span,backup,0)) goto done;
+    printf("原启动槽备份: %s (LBA %u..%u)\n",backup,slot,slot+span-1u);
+    if (upload_verified(l,image,len)) goto done;
     uint32_t crc=crc32(image,len);
     put32(args,0x31445055u); put32(args+4,len); put32(args+8,crc);
-    l->timeout_override=60000;
-    int rc=command_args(l,0xdf,0,NULL,0,0,0,16,args,12);
+    l->timeout_override=60000u+(len/SECTOR)*20u;
+    int status=command_args(l,0xdf,0,NULL,0,0,0,16,args,12);
     l->timeout_override=0;
-    if (rc) {
+    if (status) {
         fputs("更新未确认；不要重启或重试，保留备份并检查 UART。\n",stderr);
-        return -1;
+        goto done;
     }
     put32(hdr,0x31424c52u); put32(hdr+4,1u);
     put32(hdr+8,len); put32(hdr+12,crc); put32(hdr+16,0xd5034fdfu);
     put32(hdr+20,crc32(hdr,20));
-    if (command(l,0x14,1,verify,512,2048,1,10) || memcmp(hdr,verify,512) ||
-        command(l,0x14,1,verify,len,2049,len/512u,10) || memcmp(image,verify,len)) {
-        fputs("独立镜像读回失败；不要重启，使用 MaskROM 恢复。\n",stderr);
-        return -1;
+    if (command(l,0x14,1,verify,SECTOR,slot,1,10) || memcmp(hdr,verify,SECTOR)) goto mismatch;
+    for (unsigned off=0;off<len;) {
+        unsigned n=len-off>sizeof verify?sizeof verify:len-off;
+        if (command(l,0x14,1,verify,n,slot+1u+off/SECTOR,n/SECTOR,10) ||
+            memcmp(image+off,verify,n)) goto mismatch;
+        off+=n;
     }
-    puts("LOADER UPDATE + READBACK PASS；单独冷启动验证新镜像。");
-    return 0;
+    puts("LOADER UPDATE + READBACK PASS；单独重启验证新镜像。");
+    rc=0;
+    goto done;
+mismatch:
+    fputs("独立镜像读回失败；不要重启，使用 MaskROM 恢复。\n",stderr);
+done:
+    free(image);
+    return rc;
 }
 static int write_range(struct link *l, uint32_t lba, const char *file) {
     unsigned char buf[MAX_RW*SECTOR], verify[MAX_RW*SECTOR];
@@ -741,6 +802,15 @@ static int selftest(void) {
         bounds(61472768,61472640,129) || bounds(61472768,61472768,1) ||
         number("0x100",&n) || n!=256 || !number("-1",&n) ||
         !number("4294967296",&n)) return 1;
+    uint32_t snap[32]={0};
+    unsigned upload,boot;
+    if (image_limits(snap,&upload,&boot) || upload!=65536u || boot!=65536u) return 1;
+    snap[26]=0x32445055u; snap[27]=LM_DDR_IMAGE_MAX; snap[28]=65536u;
+    if (image_limits(snap,&upload,&boot) || upload!=LM_DDR_IMAGE_MAX || boot!=65536u) return 1;
+    snap[28]=LM_DDR_IMAGE_MAX;
+    if (image_limits(snap,&upload,&boot) || boot!=upload) return 1;
+    snap[28]++;
+    if (!image_limits(snap,&upload,&boot)) return 1;
     puts("RKBOOT MODEL PASS");
     return 0;
 }
@@ -749,7 +819,7 @@ static void usage(void) {
          "rkboot boot CODE471.bin CODE472.bin\n"
          "rkboot boot loader.bin\n"
          "rkboot hotload CODE472.bin [--run]\n"
-         "rkboot update-loader CODE472.bin 备份文件 --yes\n"
+         "rkboot update-loader CODE472.bin 备份文件 --yes [--expand-slot]\n"
          "rkboot app APP.bin [--run]\n"
          "rkboot shell [命令]\n"
          "rkboot reboot\n"
@@ -780,7 +850,7 @@ int main(int argc,char **argv) {
     else if (argc>=2 && argc<=4 && !strcmp(op,"shell")) mode=11;
     else if ((argc==3 || (argc==4 && !strcmp(argv[3],"--run"))) && !strcmp(op,"mipi")) mode=12;
     else if (argc==2 && !strcmp(op,"reboot")) mode=13;
-    else if (argc==5 && !strcmp(op,"update-loader") && !strcmp(argv[4],"--yes")) mode=14;
+    else if ((argc==5 || (argc==6 && !strcmp(argv[5],"--expand-slot"))) && !strcmp(op,"update-loader") && !strcmp(argv[4],"--yes")) mode=14;
     if (!mode) { usage(); return 1; }
     libusb_context *ctx=NULL;
     if (mode==8) fputs("boot: libusb_init...\n",stderr);
@@ -822,7 +892,7 @@ int main(int argc,char **argv) {
         else if (mode==5) rc=write_range(&l,lba,argv[3]);
         else if (mode==6) rc=erase_range(&l,lba,count);
         else if (mode==7) rc=erase_range(&l,0,l.capacity);
-        else if (mode==14) rc=update_loader(&l,argv[2],argv[3]);
+        else if (mode==14) rc=update_loader(&l,argv[2],argv[3],argc==6);
     }
     if (l.dev) {
         libusb_release_interface(l.dev,0);

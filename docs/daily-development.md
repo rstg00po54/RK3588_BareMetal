@@ -126,3 +126,9 @@ UART `cpu` / `mmu status` 只读显示 EL、MIDR、MPIDR、SCTLR、CTR、MMFR0�
 ## eMMC DMA 局部 Cache 只读实验（daily-20261203-15）
 
 -14 用户实测 cache test PASS：NC 40392 ticks、WB 1352 ticks，active PAR 0x44/0xff，SCTLR 0xc52839/0xc5283d，恢复0xc52838，累加8192和写回正确；读取耗时比29.87，仅限4KiB重复读取。-15 新增手动 cache emmc，只读 LBA0..127，不写 eMMC。独立 5页页表 0x07008000..0x0700cfff、fail-stop 向量0x0700d000；仅 0x02130000 和 0x02150000 两个64KiB缓冲页在CPU独占作用域 WBWA，DMA/描述符/哨兵/其它RAM仍NC。DMA始终M=C=0。测试普通verify_batch基线、缓存取反全量RAM写回、实际ADMA回读、缓存和NC全量比较、首/中/尾错误注入；缓存作用域包括维护与切换开销。两种fill计时边界不同（NC包含描述符/尾部准备），不可直接作为严格加速比；compare计时可作为近似对比。失败禁用存储直至重启；异常fail-stop需硬件RESET。正常写入/自更新仍旧路径，EMMC_WL_CACHE_VERIFY保持OFF。本轮尚未编译、实机或测量64KiB镜像余量；先通过构建/CTest，再测试cache emmc及info。不要并发主机请求。
+
+## CODE472 迁移到 DDR（ddr-20261203-01）
+
+-15 旧 IRAM 构建超过64KiB，链接保护正确拒绝；用户随后误用旧 bin 更新，不能视为新构建成功。新 `ddr`/`ddr-single` 独立预设；保留旧 `daily`/`single` 和原板级启动槽作为救援，不直接更改 eMMC。DDR image 0x03001000..0x03feffff，BSS 不越0x04000000，栈至0x04010000，暂存0x05000000、应用0x06000000。镜像上界取运行区、暂存区、介质槽边界最小值，由 CMake 解析共享头并由链接器/设备/主机共同校验；当前为0xfef000字节，非独立写死1MiB或64KiB。LBA2048..65535 仅为实验布局上界，不代表实卡未分区或可覆盖；扩展前必须核实真实分区、备份所涉全部扇区。USB上传仍512B分块，ADMA仍64KiB分块，头最后提交，主机独立分块读回。D7 UPD2分别报告上传能力和持久启动能力，只有新版CODE471真实eMMC handoff cookie 才允许扩大持久更新；MaskROM单镜像、热跳和旧引导默认64KiB。单镜像仍物理受SRAM容量约束（CODE471 128KiB之后最多384KiB含RLB1），不能当作完整大镜像通用运输。
+
+第一阶段只执行 `cmake --preset ddr-single && cmake --build --preset ddr-single -j`，进入MaskROM，`sudo build/preset-ddr-single/host/rkboot/rkboot boot build/preset-ddr-single/bin/loader.bin`。核对 DDR resident / entry 0x03001000、USB/ADMA、mmu test、cache test、cache emmc、info。不得用旧 update-loader 安装大于64KiB的镜像；持久升级须后续备份并验证 CODE471 IDB 和RLB1，使用已知可写指定启动区的救援工具。尚未交叉编译/实机验证、未对实卡分区做确认；新主机 --expand-slot 仅是明确确认，不自动判断分区安全。保留旧文件并且构建失败不继续烧录。
