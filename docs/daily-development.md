@@ -75,3 +75,7 @@ cmake --build --preset readonly -j
 用户报告 daily-20261203-05 固件自更新、flashboot CRC32、HS200/ADMA2、MST23、USB 枚举与新日志前缀正常。daily-20261203-06 将 CBW 校验/解析、CSW 编码、小端字段操作移至 drivers/usb/usb_bot.c/.h。保留原 CBW 31字节、LUN0、CDB长度1..16、方向保留位为0的校验；无效包仍拒绝，RockUSB 命令权限、DMA、状态机与 USB 描述符不变。主机构建增加 usb_bot_test 与 CTest，覆盖有效/无效 CBW、CSW 精确字节及两侧哨兵；执行 `(cd build/daily/host/rkboot && ctest --output-on-failure)`；兼容不识别 --test-dir 的旧 CTest，也可直接执行 build/daily/host/rkboot/usb_bot_test 和 build/daily/host/rkboot/rkboot selftest。新增模块尚未交叉编译及实机回归。仅更新 CODE472 即可。
 
 编译回归：用户报告 -06 CODE472 55244 bytes、RLB1 55808 bytes / 109 sectors，主机 usb_bot_test 与 rkboot 均构建成功。原 ctest --test-dir 命令实际显示仓库根目录且未发现测试，改为进入主机构建目录后运行；测试结果及 -06 实机启动仍待报告。
+
+## USB 描述符与 SETUP 解析拆分
+
+daily-20261203-06 实机更新、flashboot CRC32、版本标记、USB HS 枚举通过，主机 info 返回 61472768 扇区、29.31 GiB、擦除组1024扇区。两项主机测试均通过。daily-20261203-07 新增 usb_descriptors.c/.h，将描述符及 SETUP 解码移出常驻驱动，保留全部描述符字节、HS/FS 选择、Other Speed 类型修正、wLength 截断与原 EP0 状态机。新增 usb_descriptors 主机测试，验证实际描述符字节与速度选择、SETUP 小端字段。尚未交叉编译或实机验证 -07；本轮不修改 CODE471、DMA 地址、USB 命令权限或控制端点状态机。
