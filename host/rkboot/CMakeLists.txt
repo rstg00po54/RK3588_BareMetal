@@ -25,3 +25,10 @@ set_target_properties(usb_descriptors_test PROPERTIES C_STANDARD 11 C_STANDARD_R
 target_compile_options(usb_descriptors_test PRIVATE -Wall -Wextra -Werror)
 add_test(NAME usb_descriptors COMMAND usb_descriptors_test)
 add_dependencies(rkboot usb_descriptors_test)
+
+add_executable(dwc3_ep_test dwc3_ep_test.c "${USB_SRC}/dwc3_ep.c")
+target_include_directories(dwc3_ep_test PRIVATE "${USB_SRC}")
+set_target_properties(dwc3_ep_test PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES)
+target_compile_options(dwc3_ep_test PRIVATE -Wall -Wextra -Werror)
+add_test(NAME dwc3_ep_model COMMAND dwc3_ep_test)
+add_dependencies(rkboot dwc3_ep_test)

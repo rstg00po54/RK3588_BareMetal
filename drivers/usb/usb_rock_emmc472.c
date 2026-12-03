@@ -6,6 +6,7 @@
 #include "rk3588_usb2_hw.h"
 #include "usb_bot.h"
 #include "usb_descriptors.h"
+#include "dwc3_ep.h"
 #define USB 0xfc000000UL
 #ifndef LOADER_USB_LEGACY
 #define LOADER_USB_LEGACY 0
@@ -381,35 +382,20 @@ static void usb_diag(void) {
     for (unsigned i=0;i<usb_events && i<16;++i)
         val("initial event ",usb_trace[i]);
 }
+static const struct dwc3_ep_io ep_io = {
+    .read=rd, .write=wr, .wait=wait, .error=val
+};
 static int cmd4(unsigned ep, unsigned cmd, uint32_t p0, uint32_t p1, uint32_t p2) {
-    unsigned b = 0xc800 + ep * 16;
-    /* DWC3 USB2 endpoint commands require UTMI awake (SUSPHY and ENBLSLPM clear). */
-    uint32_t phy = rd(0xc200);
-    if (!LOADER_USB_LEGACY && (phy & ((1u << 6) | (1u << 8))))
-        wr(0xc200, phy & ~((1u << 6) | (1u << 8)));
-    if (!wait(b + 12, 1 << 10, 0, 50))
+    uint32_t result;
+    if (!dwc3_ep_command(&ep_io, LOADER_USB_LEGACY, ep, cmd, p0, p1, p2, &result))
         return 0;
-    wr(b, p2);
-    wr(b + 4, p1);
-    wr(b + 8, p0);
-    wr(b + 12, cmd | (1 << 10));
-    if (!wait(b + 12, 1 << 10, 0, 50))
-        return 0;
-    uint32_t result=rd(b+12);
-    if (result & 0xf000) {
-        val("ep cmd error ",result);
-        return 0;
-    }
     if (ep<2 && cmd==6) ep0_start_cmd[ep]=result;
     return 1;
 }
 
 static int xfer4(unsigned ep, volatile unsigned char *buf, unsigned len, unsigned type) {
     uint64_t a = (uintptr_t)buf, t = (uintptr_t)trb4;
-    trb4[0] = (uint32_t)a;
-    trb4[1] = (uint32_t)(a >> 32);
-    trb4[2] = len;
-    trb4[3] = (type << 4) | (1 << 11) | (1 << 10) | 3;
+    dwc3_trb_prepare(trb4, a, len, type);
     __asm__ volatile("dsb sy" ::: "memory");
     return cmd4(ep, 6, (uint32_t)(t >> 32), (uint32_t)t, 0);
 }
@@ -465,10 +451,7 @@ static int bulk_xfer(unsigned ep, unsigned len) {
     }
 #endif
     uintptr_t t = (uintptr_t)trb;
-    trb[0] = (uint32_t)a;
-    trb[1] = (uint32_t)(a >> 32);
-    trb[2] = len;
-    trb[3] = (1u << 4) | (1u << 11) | (1u << 10) | 3u;
+    dwc3_trb_prepare(trb, a, len, 1);
     barrier();
     return cmd4(ep, 6, (uint32_t)(t >> 32), (uint32_t)t, 0);
 }
@@ -477,10 +460,7 @@ static int bulk_xfer(unsigned ep, unsigned len) {
 static int wl_out(unsigned len) {
     if (S.bulk_phase != 7 || !len || len > READ_MAX_SECTORS * 512u ||
         len != wl_count * 512u || !read_guards()) return 0;
-    OUT_TRB[0] = (uint32_t)READ_BUF_ADDR;
-    OUT_TRB[1] = 0;
-    OUT_TRB[2] = len;
-    OUT_TRB[3] = (1u << 4) | (1u << 11) | (1u << 10) | 3u;
+    dwc3_trb_prepare(OUT_TRB, READ_BUF_ADDR, len, 1);
     barrier();
     uintptr_t t = (uintptr_t)OUT_TRB;
     return cmd4(2, 6, (uint32_t)(t >> 32), (uint32_t)t, 0);

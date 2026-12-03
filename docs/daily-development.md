@@ -79,3 +79,7 @@ cmake --build --preset readonly -j
 ## USB 描述符与 SETUP 解析拆分
 
 daily-20261203-06 实机更新、flashboot CRC32、版本标记、USB HS 枚举通过，主机 info 返回 61472768 扇区、29.31 GiB、擦除组1024扇区。两项主机测试均通过。daily-20261203-07 新增 usb_descriptors.c/.h，将描述符及 SETUP 解码移出常驻驱动，保留全部描述符字节、HS/FS 选择、Other Speed 类型修正、wLength 截断与原 EP0 状态机。新增 usb_descriptors 主机测试，验证实际描述符字节与速度选择、SETUP 小端字段。尚未交叉编译或实机验证 -07；本轮不修改 CODE471、DMA 地址、USB 命令权限或控制端点状态机。
+
+## DWC3 端点命令及 TRB 模块
+
+用户报告 daily-20261203-07 flashboot CRC32、版本标记、eMMC/USB 初始化及 480Mbps 枚举正常；未附该版 CTest 或独立 info/read 结果。daily-20261203-08 新增 dwc3_ep.c/.h，独立端点命令与 TRB 构造。保留 PHY 唤醒、参数寄存器写顺序、两个50ms等待、错误日志、EP0 result 记录和 STARTTRANSFER 前 DSB。EP0、Bulk、写入 OUT 共用 TRB 构造；缓冲区、权限、状态机不变。新增 dwc3_ep_model 主机模拟测试覆盖寄存器顺序、legacy、两处超时、命令错误、64位地址及 TRB 哨兵。尚未编译或实机验证 -08。回归应执行全部主机测试、info、USB probe 与独立只读 cmp，再继续拆分状态机。
