@@ -374,6 +374,7 @@ static void shell_command(void) {
                  "run app | run emmc | run mipi | mipi | echo <text>\r\n"
 #if LOADER_DDR_RESIDENT
                  "mount <LBA> <sectors> | umount | ls | cat <8.3 name>\r\n"
+                 "load <trusted DAP1 file> | run app\r\n"
 #endif
                  "log info | log debug | log status | reboot | usb regs | usb probe\r\n"
                  "cpu | mmu status | mmu test | cache test\r\n"
