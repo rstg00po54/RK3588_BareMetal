@@ -183,7 +183,7 @@ foreach(src "${ROOT}/boot/startup/boot.c" "${D}/physical/access.c")
 endforeach()
 if(DDR_NO_RETURN)
     compile_object(direct_usb ddr "${ROOT}/drivers/usb/usb_direct471.c"
-        FLAGS ${FREESTANDING} ${ABS_FLAGS} -flto -ffunction-sections -fdata-sections ${ddr_extra})
+        FLAGS ${FREESTANDING} ${ABS_FLAGS} -flto -ffunction-sections -fdata-sections ${ddr_extra} ${ddr_profile})
     list(APPEND ddr_objects "${direct_usb}")
 endif()
 if(DDR_EMMC_BOOT)
@@ -329,12 +329,14 @@ add_custom_command(OUTPUT "${loader_elf}"
         ${loader_objects} -o "${loader_elf}"
     DEPENDS ${loader_objects} "${P}/probe.ld" VERBATIM)
 raw_binary(code472 "${loader_elf}" 65536 raw)
+set(emmc_payload "")
 if(DDR_EMMC_BOOT)
     add_custom_command(OUTPUT "${OUT}/loader-payload.bin"
         COMMAND "${Python3_EXECUTABLE}" "${ROOT}/tools/pack-loader-payload.py"
             "${OUT}/code472.bin" "${OUT}/loader-payload.bin"
         DEPENDS "${OUT}/code472.bin" "${ROOT}/tools/pack-loader-payload.py" VERBATIM)
-    add_custom_target(emmc-payload ALL DEPENDS "${OUT}/loader-payload.bin")
+    set(emmc_payload "${OUT}/loader-payload.bin")
+    add_custom_target(emmc-payload DEPENDS "${emmc_payload}")
 endif()
 
 # 普通应用、eMMC 测试应用。
@@ -397,7 +399,7 @@ add_custom_command(OUTPUT "${OUT}/rk3588-loader.bin"
 endif()
 
 add_custom_target(firmware ALL DEPENDS
-    ${packed_loader} "${OUT}/code471.bin" "${OUT}/code472.bin"
+    ${packed_loader} ${emmc_payload} "${OUT}/code471.bin" "${OUT}/code472.bin"
     "${OUT}/hello.bin" "${OUT}/emmc.bin" "${OUT}/mipi.bin" "${OUT}/display_demo.bin")
 message(STATUS "GNU cross compiler: ${AARCH64_CC}")
 message(STATUS "All firmware output: ${OUT}")
