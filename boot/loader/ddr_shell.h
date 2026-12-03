@@ -242,8 +242,8 @@ static void shell_cpu_status(void) {
 
 /* Manual short MMU-only probe; production runtime still requires M=C=0. */
 extern int loader_mmu_probe(uint64_t tables, uint64_t scratch,
-                            uint64_t result[6], uint64_t tcr, uint64_t mair);
-static void shell_mmu_test(void) {
+                            uint64_t result[8], uint64_t tcr, uint64_t mair, unsigned mode);
+static void shell_mmu_test(unsigned cache) {
     uint64_t sctlr, daif, mmfr, spsel;
     if (!hot_cpu_ok() || shell_usb_busy() || !storage_ready || hot_state ||
         hot_jump || app_pending || app_mipi_used || reboot_pending ||
@@ -267,7 +267,52 @@ static void shell_mmu_test(void) {
     struct loader_mmu_tables *t=(struct loader_mmu_tables *)LM_MMU_TABLE_BASE;
     volatile uint64_t *scratch=(volatile uint64_t *)LM_MMU_TEST_BASE;
     const uint64_t pattern=0x524b333538384d4dull;
-    uint64_t result[6]={0};
+    uint64_t result[8]={0};
+    if (cache) {
+        uint64_t ctr;
+        __asm__ volatile("mrs %0,ctr_el0" : "=r"(ctr));
+        if (((ctr>>16)&15u)!=4u) {
+            raw_text("Cache test refused: cache line is not 64 bytes\r\n");
+            return;
+        }
+        scratch=(volatile uint64_t *)LM_CACHE_TEST_BASE;
+        uint64_t elapsed[2]={0};
+        raw_text("Cache test: dedicated 4 KiB, 16 read passes\r\n");
+        for (unsigned phase=0;phase<2;++phase) {
+            if (!(phase ? loader_mmu_build_cache(t, LM_MMU_TABLE_BASE) :
+                          loader_mmu_build(t, LM_MMU_TABLE_BASE))) {
+                raw_text("Cache table build FAIL\r\n");
+                return;
+            }
+            for (unsigned n=0;n<LM_CACHE_TEST_BYTES/8u;++n) scratch[n]=1;
+            for (unsigned n=0;n<8;++n) result[n]=0;
+            barrier();
+            int ok=loader_mmu_probe(LM_MMU_TABLE_BASE, LM_CACHE_TEST_BASE,
+                                  result, LM_MMU_TCR, LM_MMU_MAIR, phase?1u:2u);
+            uint64_t after;
+            __asm__ volatile("mrs %0,sctlr_el3" : "=r"(after));
+            val(phase?"Cache WB PAR ":"Cache NC PAR ",result[0]);
+            val("Cache SCTLR restored ",after);
+            elapsed[phase]=result[6];
+            dec(phase?"WB ticks: ":"NC ticks: ",elapsed[phase],"");
+            if (!ok || after!=sctlr || (result[0]&1u) ||
+                (result[0]&0x0000fffffffff000ull)!=LM_CACHE_TEST_BASE ||
+                (result[0]>>56)!=(phase?0xffu:0x44u) ||
+                !elapsed[phase] || result[7]!=8192u ||
+                result[3]!=1u || scratch[0]!=~1ull) {
+                val("Cache ESR ",result[4]); val("Cache FAR ",result[5]);
+                raw_text("Cache scoped test FAIL; reboot before retry\r\n");
+                return;
+            }
+        }
+        for (unsigned n=0;n<LM_CACHE_TEST_BYTES/8u;++n) scratch[n]=0;
+        barrier();
+        dec("NC time: ",elapsed[0]/24u," us");
+        dec("WB time: ",elapsed[1]/24u," us");
+        dec("Read speed ratio x100: ",elapsed[0]*100u/elapsed[1],"");
+        raw_text("Cache scoped test PASS; MMU/DCache OFF\r\n");
+        return;
+    }
     if (!loader_mmu_build(t, LM_MMU_TABLE_BASE)) {
         raw_text("MMU table build FAIL\r\n");
         return;
@@ -276,7 +321,7 @@ static void shell_mmu_test(void) {
     barrier();
     raw_text("MMU test: scoped EL3 translation, DCache OFF\r\n");
     int ok=loader_mmu_probe(LM_MMU_TABLE_BASE, LM_MMU_TEST_BASE,
-                            result, LM_MMU_TCR, LM_MMU_MAIR);
+                            result, LM_MMU_TCR, LM_MMU_MAIR, 0);
     uint64_t after;
     __asm__ volatile("mrs %0,sctlr_el3" : "=r"(after));
     val("MMU PAR DDR ",result[0]);
@@ -302,7 +347,7 @@ static void shell_command(void) {
         raw_text("help | clear | cls | version | status | apps | usb | emmc\r\n"
                  "run app | run emmc | run mipi | mipi | echo <text>\r\n"
                  "log info | log debug | log status | reboot | usb regs | usb probe\r\n"
-                 "cpu | mmu status | mmu test (scoped MMU only)\r\n"
+                 "cpu | mmu status | mmu test | cache test\r\n"
                  "usb fw (read-only DMA firewall snapshot)\r\n"
                  "usb retry8 | usb retry16 | usb retry8free | usb retry16free\r\n"
                  "usb retrybsp (16bit / no freeclk / GRF PIPE status)\r\n"
@@ -329,7 +374,8 @@ static void shell_command(void) {
         else reboot_pending=2;
     }
     else if (same(s,"cpu") || same(s,"mmu status")) shell_cpu_status();
-    else if (same(s,"mmu test")) shell_mmu_test();
+    else if (same(s,"mmu test")) shell_mmu_test(0);
+    else if (same(s,"cache test")) shell_mmu_test(1);
     else if (same(s,"apps")) shell_apps();
     else if (same(s,"usb")) {
         if (usb_mmio_ok) usb_diag();

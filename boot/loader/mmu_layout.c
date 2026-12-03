@@ -1,4 +1,5 @@
 #include "loader_mmu_layout.h"
+#include "loader_memory_map.h"
 
 #define AF (1ull << 10)
 #define SH (3ull << 8)
@@ -30,5 +31,13 @@ int loader_mmu_build(struct loader_mmu_tables *t, uint64_t phys) {
     /* 0xff000000..0xff0fffff: SRAM, 0xff100000..0xff1fffff unmapped. */
     for (unsigned i = 0; i < 256; ++i)
         t->iram_l3[i] = (0xff000000ull + ((uint64_t)i << 12)) | AF | SH | NORMAL_NC | PAGE;
+    return 1;
+}
+
+/* Only the dedicated experiment block is WBWA, never the DMA buffers. */
+int loader_mmu_build_cache(struct loader_mmu_tables *t, uint64_t phys) {
+    if (!loader_mmu_build(t, phys)) return 0;
+    t->low_l2[LM_CACHE_TEST_BASE >> 21] = LM_CACHE_TEST_BASE | AF | SH |
+        (2ull << 2) | XN | BLOCK;
     return 1;
 }

@@ -17,4 +17,5 @@ struct loader_mmu_tables {
     uint64_t iram_l3[512];
 };
 int loader_mmu_build(struct loader_mmu_tables *tables, uint64_t phys);
+int loader_mmu_build_cache(struct loader_mmu_tables *tables, uint64_t phys);
 #endif

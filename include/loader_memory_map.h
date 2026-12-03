@@ -19,6 +19,15 @@
 /* Dedicated lab scratch for EL3 MMU probe, never a DMA buffer. */
 #define LM_MMU_TABLE_BASE     0x07000000UL
 #define LM_MMU_TEST_BASE      0x07004000UL
+/* Dedicated 2 MiB WB experiment block; only first 4 KiB touched. */
+#define LM_CACHE_TEST_BASE    0x07200000UL
+#define LM_CACHE_TEST_BLOCK   0x00200000UL
+#define LM_CACHE_TEST_BYTES   4096u
+#if (LM_CACHE_TEST_BASE & (LM_CACHE_TEST_BLOCK - 1u)) || \
+    LM_MMU_TEST_BASE + 4096u > LM_CACHE_TEST_BASE || \
+    LM_CACHE_TEST_BASE + LM_CACHE_TEST_BLOCK > 0x40000000UL
+#error "cache test block layout"
+#endif
 #if LM_APP_STACK_TOP + LM_GUARD_BYTES > LM_MMU_TABLE_BASE || \
     LM_MMU_TABLE_BASE + 4u * 4096u != LM_MMU_TEST_BASE || \
     ((LM_MMU_TABLE_BASE | LM_MMU_TEST_BASE) & 4095u)

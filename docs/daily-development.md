@@ -114,3 +114,7 @@ UART `cpu` / `mmu status` 只读显示 EL、MIDR、MPIDR、SCTLR、CTR、MMFR0�
 -11 用户实测启动及 cpu 命令正常：EL3、MIDR 0x412fd050、MPIDR 0x81000000、SCTLR 0xc52838，M/C/I 均0，CTR 0x84448004，DCache 最小行64B，MMFR0 0x101122。原 TCR/TTBR/MAIR 在 MMU 关闭时不代表有效映射。
 
 新增手动 mmu test，保留默认 M=C=0。固定低DDR 0x07000000..0x07003fff 页表、0x07004000测试页，避开现有 Loader/DMA/app 固定区；可信应用运行后拒绝测试。预检 EL3、DAIF、SPSEL、M/C/I/WXN/EE；USB 空闲、无固件上传/显示/应用/复位挂起。临时向量2KiB对齐，汇编短时启用 M，DCache 不启用，不访问真实 MMIO，通过 AT S1E3R 查询 DDR/UART/未映射地址，测试保留页 CPU 读写；退出恢复 SCTLR、TCR、MAIR、TTBR、VBAR、PAR。同步异常在向量仍可达时尝试恢复；若映射错误导致向量不可达可能挂起，需硬件 RESET。此版无全局 MMU/DCache、无 eMMC 写入；尚未编译或实机测试。先通过 CTest 和启动，再在空闲串口执行 mmu test，之后 cpu 与 rkboot info 确认恢复。页表仅覆盖低1GiB及实验 MMIO/SRAM 区，不是最终系统内存图。
+
+## 局部 DCache 实验（daily-20261203-13）
+
+-12 实测 mmu test PASS：PAR DDR 0x4400000007004900、UART 0xfeb50900、未映射0x80b，SCTLR 恢复0xc52838。-13 增加 cache test：保留 0x07200000..0x073fffff 专用2MiB block，实际只触碰首4KiB，分别用 NC 与 WBWA 映射执行16遍8192个64位读取，计时并校验累加、PAR属性及写回。仅 WB 阶段开启 C，进入前逐64B invalidate，退出前逐64B clean+invalidate；页表、代码、栈及 USB/eMMC DMA 仍 NC。WB 同步异常不尝试不安全的脏缓存恢复，需硬件RESET。测试前禁止运行过可信应用、USB忙、显示、上传等状态；仅验证CPU局部缓存，不是DMA一致性或系统吞吐基准。默认启动不启用MMU/DCache，原 mmu test 保留。尚未编译或实机验证-13，需关注64KiB镜像限制。

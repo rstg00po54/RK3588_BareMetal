@@ -1,13 +1,14 @@
-/* Scoped EL3 MMU-only test. No UART/MMIO or cache maintenance while
- * translated. Caller masks exceptions, supplies identity-mapped result
- * storage, scratch and tables; no cache enabled. A synchronous abort
- * can return to cleanup if the temporary vectors remain reachable. */
+/* Scoped EL3 MMU/cache probe. No UART/MMIO while translated.
+ * x5: 0 original MMU probe, 1 WB benchmark, 2 NC benchmark.
+ * Only the dedicated test block may be cacheable. The WB path
+ * invalidates before C=1, cleans+invalidates before restoring C=0.
+ * WB synchronous faults fail-stop: no unsafe dirty-cache recovery. */
 .section .text.mmu_probe,"ax",%progbits
 .balign 4
 .global loader_mmu_probe
 .type loader_mmu_probe,%function
 loader_mmu_probe:
-    // x0 table PA, x1 scratch PA, x2 result[6], x3 TCR, x4 MAIR
+    // x0 table PA, x1 scratch PA, x2 result[8], x3 TCR, x4 MAIR, x5 mode
     mrs x9, sctlr_el3
     mrs x10, tcr_el3
     mrs x11, mair_el3
@@ -42,11 +43,61 @@ loader_mmu_probe:
     isb
     mrs x16, par_el1
     str x16, [x2,#16]
+    cmp x5, #1
+    b.ne 2f
+    // 64-byte cache lines verified by caller; invalidate dedicated page.
+    mov x15, x1
+    mov x17, #64
+1:
+    dc ivac, x15
+    add x15, x15, #64
+    subs x17, x17, #1
+    b.ne 1b
+    dsb sy
+    orr x16, x9, #1
+    orr x16, x16, #4
+    msr sctlr_el3, x16
+    isb
+2:
+    cbz x5, 5f
+    // 16 passes over the same 4 KiB, sum all 8192 64-bit loads.
+    mov x7, #0
+    mov x8, #16
+    isb
+    mrs x6, cntpct_el0
+3:
+    mov x15, x1
+    mov x17, #512
+4:
+    ldr x16, [x15], #8
+    add x7, x7, x16
+    subs x17, x17, #1
+    b.ne 4b
+    subs x8, x8, #1
+    b.ne 3b
+    dsb sy
+    isb
+    mrs x16, cntpct_el0
+    sub x16, x16, x6
+    str x16, [x2,#48]
+    str x7, [x2,#56]
+5:
     ldr x16, [x1]
     str x16, [x2,#24]
     mvn x16, x16
     str x16, [x1]
     dsb sy
+    cmp x5, #1
+    b.ne 7f
+    mov x15, x1
+    mov x17, #64
+6:
+    dc civac, x15
+    add x15, x15, #64
+    subs x17, x17, #1
+    b.ne 6b
+    dsb sy
+7:
     mov w0, #1
 mmu_probe_cleanup:
     dsb sy
@@ -63,6 +114,8 @@ mmu_probe_cleanup:
     isb
     ret
 mmu_probe_sync:
+    cmp x5, #1
+    b.eq mmu_probe_unexpected
     mrs x16, esr_el3
     str x16, [x2,#32]
     mrs x16, far_el3

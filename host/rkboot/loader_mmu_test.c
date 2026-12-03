@@ -28,6 +28,18 @@ int main(void) {
     CHECK(lookup(0xfeb50000u)&(1ull<<54));
     CHECK(lookup(0xfc000000u)&(1ull<<54));
     CHECK(!lookup(0xff100000u) && !lookup(0x80000000u));
-    puts("EL3 MMU layout model PASS (not enabled on hardware)");
+    CHECK((lookup(LM_CACHE_TEST_BASE)&0x1c)==4);
+    CHECK(loader_mmu_build_cache(&tables, LM_MMU_TABLE_BASE));
+    CHECK((lookup(LM_CACHE_TEST_BASE)&0x1c)==8);
+    CHECK((lookup(LM_CACHE_TEST_BASE+LM_CACHE_TEST_BLOCK-1)&0x1c)==8);
+    CHECK(lookup(LM_CACHE_TEST_BASE)&(1ull<<54));
+    CHECK((lookup(LM_CACHE_TEST_BASE-LM_CACHE_TEST_BLOCK)&0x1c)==4);
+    CHECK((lookup(LM_CACHE_TEST_BASE+LM_CACHE_TEST_BLOCK)&0x1c)==4);
+    CHECK((lookup(LM_EMMC_ADMA_DATA)&0x1c)==4);
+    CHECK((lookup(LM_EMMC_VERIFY_DATA)&0x1c)==4);
+    CHECK((lookup(LM_USB_DDR_BASE)&0x1c)==4);
+    CHECK((lookup(LM_MMU_TABLE_BASE)&0x1c)==4);
+    CHECK((lookup(0xff0c1000u)&0x1c)==4);
+    puts("EL3 MMU/Cache layout model PASS");
     return 0;
 }
