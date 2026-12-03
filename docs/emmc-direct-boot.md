@@ -144,3 +144,7 @@ cmake --build build/iram-ddr-dma -j
 # cmp -n "$(stat -c %s build/iram-ddr-dma/bin/loader-payload.bin)" build/iram-ddr-dma/bin/loader-payload.bin /tmp/ddr-dma-read.bin
 # 该镜像通常小于 64KiB，仅比较原 payload 的真实长度，不能强制比较64KiB。
 ```
+
+### DDR USB DMA 对照实机通过（2026-12-03，33834a9）
+
+独立 build/iram-ddr-dma 构建：LOADER_IRAM=ON、LOADER_USB_MST23=ON、LOADER_USB_DMA_DDR=ON。旧可写 RAM Loader 将 payload 写入 LBA2048，105/105 sectors，WRITE + READBACK PASS。断电后由 eMMC 自主启动，RLB1 CRC32 PASS，CODE472 entry=0xff0c1000，DDR event ring=0x02002000，EP0 TRB=0x02002200，大数据共享缓冲=0x02130000；MST23 两处 0xffffffff -> 0xffff0000，policy PASS，随后 High Speed / RockUSB ready。冷启动 rkboot ls 识别 2207:350b，read 2048 128 /tmp/ddr-dma-read.bin 完成 128/128 sectors；cmp 按 payload 实际大小比较得到 DATA VERIFY PASS（105 sectors=53760 bytes，非全部128 sectors）。usb probe 100ms SOF=0x323（803），all events=0x323，frame 0x2294->0x25c1，GBUSERRADDR0/1=0。至此两种 USB DMA 位置的冷启动均在 MST23 修复后通过，DDR 共享 ADMA 缓冲读取且内容验证通过；尚未验证冷启动写入、擦除、长时吞吐及最小权限。保持已验证配置与救援写入器，暂不修改驱动或默认开关。
