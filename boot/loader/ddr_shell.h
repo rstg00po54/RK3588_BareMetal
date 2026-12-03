@@ -214,6 +214,9 @@ static void shell_apps(void) {
         }
     }
 }
+static int shell_usb_busy(void) {
+    return usb_service && ((config_reported && S.bulk_phase!=1) || (rd(CNT)&0xfffcu));
+}
 static void shell_command(void) {
     const char *s = shell_line;
     if (!*s) return;
@@ -232,12 +235,15 @@ static void shell_command(void) {
     } else if (same(s,"clear") || same(s,"cls")) raw_text("\033[2J\033[H");
     else if (same(s,"version")) raw_text("rk3588 resident loader v11.1; app abi 1\r\n");
     else if (same(s,"reboot")) {
-        if (S.bulk_phase!=1 || (rd(CNT)&0xfffcu) || reboot_prepare())
+        if (shell_usb_busy() || reboot_prepare())
             raw_text("reboot refused; USB busy or display error\r\n");
         else reboot_pending=2;
     }
     else if (same(s,"apps")) shell_apps();
-    else if (same(s,"usb")) snapshot();
+    else if (same(s,"usb")) {
+        if (usb_mmio_ok) snapshot();
+        else raw_text("USB registers unavailable\r\n");
+    }
     else if (same(s,"log info")) { loader_log_verbose = 0; raw_text("Log: info\r\n"); }
     else if (same(s,"log debug")) { loader_log_verbose = 1; raw_text("Log: debug\r\n"); }
     else if (same(s,"log status")) raw_text(loader_log_verbose ? "Log: debug\r\n" : "Log: info\r\n");
@@ -259,7 +265,7 @@ static void shell_command(void) {
         }
     } else if (same(s,"run app") || same(s,"run emmc") ||
                same(s,"run mipi") || same(s,"mipi")) {
-        if (S.bulk_phase != 1 || (rd(CNT) & 0xfffcu)) {
+        if (shell_usb_busy()) {
             raw_text("usb busy; retry when idle\r\n");
             return;
         }
@@ -270,7 +276,7 @@ static void shell_command(void) {
     } else raw_text("unknown command; type help\r\n");
 }
 static void shell_poll(void) {
-    if (!config_reported || S.bulk_phase != 1) return;
+    if (shell_usb_busy()) return;
     if (!shell_started) {
         shell_started = 1;
         raw_text("\r\nrk3588 resident shell; type help\r\n");

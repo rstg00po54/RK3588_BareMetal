@@ -57,3 +57,5 @@ WRITE + READBACK PASS 后，解除 MaskROM 强制状态，断开 USB 数据线�
 DDR 四通道、flashboot CRC32 和 resident shell，随后再接 USB。
 若无日志或卡在 USB 初始化，用硬件 MaskROM 恢复已知 RAM-only Loader；
 不要反复擦除。先确认冷启动，再测试 UART reboot 或 rkboot reboot。
+
+冷启动实测：bdd9276 从 LBA64 执行 CODE471、DDR4GiB、LBA2048 读取/CRC/跳转、CODE472 eMMC HS200 自检均通过，但 DWC3 DEPCMD0 0xc80c=0x401 超时。修复方向：USB2 PHY 低功耗位清除（SUSPHY/ENBLSLPM），UART Shell 不依赖 USB 枚举；若 USB 失败且能确认停止 DMA，则进入 UART-only，保留 eMMC 状态及 reboot。仍需冷启动复测，可能需要进一步独立初始化 USB2 PHY/时钟。

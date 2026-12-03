@@ -75,6 +75,7 @@ uint64_t emmc_probe_dma_ticks(void);
 #define HOT_POST ((volatile uint32_t *)(HOT_BASE + HOT_MAX))
 static unsigned hot_state, hot_size, hot_done, hot_jump;
 static unsigned reboot_pending;
+static unsigned usb_service, usb_mmio_ok;
 static uint32_t hot_crc;
 
 static int hot_guards(void) {
@@ -223,6 +224,10 @@ struct epstate {
 #define stalls4 S.stalls
 static int cmd4(unsigned ep, unsigned cmd, uint32_t p0, uint32_t p1, uint32_t p2) {
     unsigned b = 0xc800 + ep * 16;
+    /* DWC3 USB2 endpoint commands require UTMI awake (SUSPHY and ENBLSLPM clear). */
+    uint32_t phy = rd(0xc200);
+    if (phy & ((1u << 6) | (1u << 8)))
+        wr(0xc200, phy & ~((1u << 6) | (1u << 8)));
     if (!wait(b + 12, 1 << 10, 0, 50))
         return 0;
     wr(b, p2);
@@ -1186,10 +1191,6 @@ void usb_main(void) {
     debug_val("code472 base ", pc);
     debug_val("cntfrq before ", hz);
     debug_val("gsnpsid ", rd(0xc120));
-    if (rd(0xc120) != 0x5533300au) {
-        msg("usb id guard fail\n");
-        return;
-    }
     /* BootROM 交接后可能清除 CNTFRQ_EL0；先恢复频率，不重置运行中的计数器。 */
     hz = 24000000u;
     __asm__ volatile("msr cntfrq_el0,%0; isb" :: "r"(hz) : "memory");
@@ -1218,6 +1219,20 @@ void usb_main(void) {
         }
     }
     msg("Timer: 24 MHz [OK]\n");
+    /* UART Shell、存储与应用的初始化不依赖 USB 主机。 */
+    storage_ready = emmc_probe_identify() == 0;
+    if (storage_ready) storage_ready = emmc_probe_bus8() == 0;
+    if (!storage_ready) msg("emmc init or bus width failed\n");
+    for (unsigned id = 0; id < DDR_APP_COUNT; ++id)
+        app_guard_init(app_base(id), DDR_APP_MAX);
+    app_guard_init(APP_STACK_LO, APP_STACK_TOP - APP_STACK_LO);
+    barrier();
+    S.config = S.reported = S.bulk_phase = 0;
+    if (rd(0xc120) != 0x5533300au) {
+        msg("usb id guard fail; UART only\n");
+        goto shell_only;
+    }
+    usb_mmio_ok=1;
     if (loader_log_verbose) snapshot();
     if (halt_device()) {
         debug_msg("old halt pass\n");
@@ -1226,34 +1241,34 @@ void usb_main(void) {
         msg("old halt timeout; device reset\n");
     }
     if (!reset_device()) {
-        msg("reset fail; power cycle\n");
-        return;
+        msg("reset fail; attempting safe USB halt\n");
+        goto fail;
     }
     debug_msg("reset halt pass\n");
-    storage_ready = emmc_probe_identify() == 0;
-    if (storage_ready) storage_ready = emmc_probe_bus8() == 0;
-    if (!storage_ready) msg("emmc init or bus width failed; usb hotload only\n");
     delay(300);
     wr(0xc110, (rd(0xc110) & ~((3u << 12) | (1u << 11))) | (2u << 12));
-    wr(0xc200, rd(0xc200) & ~((1u << 6) | (1u << 31)));
+    val("GUSB2PHYCFG before ", rd(0xc200));
+    wr(0xc200, rd(0xc200) & ~((1u << 6) | (1u << 8) | (1u << 31)));
+    val("GUSB2PHYCFG awake ", rd(0xc200));
+    delay(2);
     wr(0xc700, rd(0xc700) & ~((127u << 3) | 7u | (1u << 22)));
     wr(0xc720, 0);
     unsigned pending = rd(CNT) & 0xfffcu;
     if (pending > 256) {
         msg("old count invalid\n");
-        return;
+        goto fail;
     }
     if (pending) wr(CNT, pending);
     if (rd(CNT) & 0xfffcu) {
         msg("old count not zero\n");
-        return;
+        goto fail;
     }
     for (int i = -16; i < 80; ++i) ring[i] = MARK;
     barrier();
     for (int i = -16; i < 80; ++i) {
         if (ring[i] != MARK) {
             msg("ddr ring cpu test fail\n");
-            return;
+            goto fail;
         }
     }
     debug_msg("ddr ring cpu test pass\n");
@@ -1263,7 +1278,7 @@ void usb_main(void) {
     wr(0xc708, 7);
     if (rd(0xc400) != RING || rd(0xc404) || (rd(0xc408) & 0xffffu) != 256u) {
         msg("ring reg readback fail\n");
-        return;
+        goto fail;
     }
     debug_msg("ddr ring reg pass\n");
     /* 在控制器仍停止时初始化 DMA 工作区。 */
@@ -1285,10 +1300,6 @@ void usb_main(void) {
     if (!read_guards() || !hot_guards()) goto fail;
     debug_msg("read buffer guard pass\n");
     debug_msg("hot slot 0x05000000; 64 kib\n");
-    for (unsigned id = 0; id < DDR_APP_COUNT; ++id)
-        app_guard_init(app_base(id), DDR_APP_MAX);
-    app_guard_init(APP_STACK_LO, APP_STACK_TOP - APP_STACK_LO);
-    barrier();
     if (!cmd4(0, 9, 0, 0, 0)) goto fail;
     for (unsigned ep = 0; ep < 2; ++ep) {
         if (!cmd4(ep, 1, 64 << 3, (ep << 25) | (1 << 8) | (1 << 10), 0) ||
@@ -1300,6 +1311,7 @@ void usb_main(void) {
     if (!arm4()) goto fail;
     debug_msg("ddr ep0 trb armed\n");
     wr(DCTL, rd(DCTL) | RUN);
+    usb_service=1;
     msg("USB: waiting for host (2207:350b)\n");
     while (poll_ep()) {
         if (app_pending && S.bulk_phase == 5) {
@@ -1353,9 +1365,29 @@ fail:
 #if LOADER_DISPLAY
     if (resident_display_state==1 && hot_cpu_ok()) (void)resident_display_off();
 #endif
-    if (!halt_device() && !reset_device()) msg("final halt failed\n");
-    else msg("final halt pass\n");
+    if (!halt_device() && !reset_device()) {
+        msg("final halt failed; DMA state unsafe; power cycle required\n");
+        return;
+    }
+    msg("final halt pass\n");
     snapshot();
     val("rockusb rounds ", S.rounds);
-    msg("ram only; power cycle required\n");
+    wr(0xc720,0);
+    wr(0xc408,0x80000000u);
+    wr(0xc400,0);
+    wr(0xc404,0);
+    usb_service=0;
+    S.config=S.reported=S.bulk_phase=0;
+    hot_state=hot_jump=app_pending=0;
+shell_only:
+    msg("USB unavailable; UART shell active\n");
+    storage_summary();
+    while (reboot_pending!=2) shell_poll();
+    msg("reboot: global reset\n");
+    delay(50);
+    barrier();
+    *(volatile uint32_t *)0xfd7c0c08ul=0xfdb9u;
+    barrier();
+    delay(1000);
+    msg("reboot: reset did not occur; power cycle required\n");
 }
