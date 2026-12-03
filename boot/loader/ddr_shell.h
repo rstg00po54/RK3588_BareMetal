@@ -359,12 +359,22 @@ static void shell_mmu_test(unsigned cache) {
     barrier();
 }
 
+#if LOADER_DDR_RESIDENT
+#include "fat32_shell.h"
+#endif
+
 static void shell_command(void) {
     const char *s = shell_line;
     if (!*s) return;
+#if LOADER_DDR_RESIDENT
+    if (fs_command(s)) return;
+#endif
     if (same(s,"help")) {
         raw_text("help | clear | cls | version | status | apps | usb | emmc\r\n"
                  "run app | run emmc | run mipi | mipi | echo <text>\r\n"
+#if LOADER_DDR_RESIDENT
+                 "mount <LBA> <sectors> | umount | ls | cat <8.3 name>\r\n"
+#endif
                  "log info | log debug | log status | reboot | usb regs | usb probe\r\n"
                  "cpu | mmu status | mmu test | cache test\r\n"
 #if LOADER_COLD_RW_TEST && EMMC_WL_TUNED_VERIFY
