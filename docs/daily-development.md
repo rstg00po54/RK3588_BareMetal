@@ -55,3 +55,7 @@ cmake --build --preset readonly -j
 上传55296 bytes，CRC32 OK，正文与头分别写入读回，RLB1 verified PASS；随后完整 DDR cold init 四通道 4GiB、flashboot PIO CRC32 PASS、UART Build tag: daily-20261203-01、IRAM entry 0xff0c1000、HS200 ADMA2、MST23 policy PASS、USB High Speed / RockUSB ready，限定写擦窗口正常。日常 CODE472 免 MaskROM 更新闭环通过。
 
 下一版 daily-20261203-02 收拢 CODE472 内存常量至 include/loader_memory_map.h，增加编译期边界检查；物理地址不改变，CODE471 不修改。尚未交叉编译或实机回归。详见 [内存布局](loader-memory-map.md)。
+
+## 公共平台接口整理
+
+用户报告 daily-20261203-02 RESET 重启后正常运行，IRAM、DDR DMA 地址与预期一致，HS200/ADMA2 自检和 USB 枚举通过；未提供独立读写回归结果。RESET 按钮与完整掉电不视为等价。daily-20261203-03 新增 loader_platform.h / loader_crc32.h，USB、eMMC、应用校验共用实现。保留各调用路径的轮询上限、写后 DSB 策略、延时单位和原 CRC32 参数。未改变已安装 CODE471/IDB，不需为本轮进入 MaskROM。注意 main.c 同时用于 CODE471 的低速 eMMC 构建，未来重建 IDB 需独立回归；本轮 daily 只更新 CODE472。尚未交叉编译或实机验证新版本。

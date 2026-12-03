@@ -8,7 +8,9 @@
 #ifndef LOADER_USB_LEGACY
 #define LOADER_USB_LEGACY 0
 #endif
-#define UART 0xfeb50000UL
+#include "loader_platform.h"
+#include "loader_crc32.h"
+#define UART LOADER_UART_BASE
 #include "loader_usb_memory.h"
 #define RING USB_DMA_BASE
 #define DCTL 0xc704
@@ -105,38 +107,24 @@ static int hot_cpu_ok(void) {
     return el == 12 && !(sctlr & 5u);
 }
 static uint32_t hot_checksum(void) {
-    const volatile uint8_t *p = (const volatile uint8_t *)HOT_BASE;
-    uint32_t crc = 0xffffffffu;
-    for (unsigned i = 0; i < hot_size; ++i) {
-        crc ^= p[i];
-        for (unsigned b = 0; b < 8; ++b)
-            crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u)));
-    }
-    return crc ^ 0xffffffffu;
+    return loader_crc32((const volatile uint8_t *)HOT_BASE, hot_size);
 }
 
 static inline void barrier(void) {
-    __asm__ volatile("dsb sy" ::: "memory");
+    loader_dsb();
 }
 static uint32_t rd(unsigned off) {
-    return *(volatile uint32_t *)(USB + off);
+    return loader_mmio_read32(USB + off);
 }
 static void wr(unsigned off, uint32_t v) {
-    *(volatile uint32_t *)(USB + off) = v;
+    loader_mmio_write32(USB + off, v);
     barrier();
 }
 static uint64_t ticks(void) {
-    uint64_t v;
-    __asm__ volatile("isb; mrs %0,cntpct_el0" : "=r"(v));
-    return v;
+    return loader_counter_ticks();
 }
 static void put(char c) {
-    for (unsigned i = 0; i < 100000; ++i) {
-        if (*(volatile uint32_t *)(UART + 0x14) & 32) {
-            *(volatile uint32_t *)UART = (unsigned char)c;
-            return;
-        }
-    }
+    loader_uart_putc(c, 100000u, 0u);
 }
 /* val() 分两次调用 msg，中间直接打印十六进制；每行只加一次前缀。 */
 static unsigned log_line_start = 1;
@@ -863,14 +851,8 @@ static int write_test_command(const volatile unsigned char *p, unsigned op) {
         write_staged = 0; /* 一次性提交 */
         if (lba != EMMC_WRITE_TEST_LBA || (count != 1 && count != 4) ||
             count != staged) return rock_csw();
-        uint32_t crc = 0xffffffffu;
         const volatile uint8_t *src = (const volatile uint8_t *)READ_BUF_ADDR;
-        for (unsigned n = 0; n < count * 512u; ++n) {
-            crc ^= src[n];
-            for (unsigned b = 0; b < 8; ++b)
-                crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u)));
-        }
-        if ((crc ^ 0xffffffffu) != expected) return rock_csw();
+        if (loader_crc32(src, count * 512u) != expected) return rock_csw();
         barrier();
         if (emmc_probe_write_test(lba, count)) {
             storage_ready = 0;

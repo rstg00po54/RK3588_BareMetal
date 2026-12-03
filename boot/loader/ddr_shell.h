@@ -115,14 +115,7 @@ __asm__(".pushsection .text.ddr_app_call,\"ax\",%progbits\n"
         "ret\n.popsection\n");
 
 static uint32_t app_crc(uintptr_t a, unsigned size) {
-    const volatile uint8_t *p = (const volatile uint8_t *)a;
-    uint32_t crc = 0xffffffffu;
-    for (unsigned i = 0; i < size; ++i) {
-        crc ^= p[i];
-        for (unsigned b = 0; b < 8; ++b)
-            crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u)));
-    }
-    return crc ^ 0xffffffffu;
+    return loader_crc32((const volatile uint8_t *)a, size);
 }
 static int app_header(uintptr_t a, unsigned size, unsigned id) {
     const volatile uint32_t *h = (const volatile uint32_t *)a;

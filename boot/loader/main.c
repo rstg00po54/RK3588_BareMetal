@@ -7,19 +7,19 @@
 #include "emmc_erase_window.h"
 #include "loader_log.h"
 #include "emmc_write_perf.h"
-
-#define UART 0xfeb50000u
+#include "loader_platform.h"
+#include "loader_crc32.h"
 #define HOST RK3588_EMMC_BASE
 #define POLLS 1000000u
 
 static uint32_t r32(void *ctx, uint32_t a) {
     (void)ctx;
-    return *(volatile uint32_t *)(uintptr_t)a;
+    return loader_mmio_read32((uintptr_t)a);
 }
 static void w32(void *ctx, uint32_t a, uint32_t v) {
     (void)ctx;
-    *(volatile uint32_t *)(uintptr_t)a = v;
-    __asm__ volatile("dsb sy" ::: "memory");
+    loader_mmio_write32((uintptr_t)a, v);
+    loader_dsb();
 }
 static uint8_t hr8(void *ctx, uint32_t o) {
     (void)ctx;
@@ -46,9 +46,7 @@ static void hw32(void *ctx, uint32_t o, uint32_t v) {
     w32(ctx, HOST + o, v);
 }
 static uint64_t ticks(void) {
-    uint64_t n;
-    __asm__ volatile("isb; mrs %0, cntpct_el0" : "=r"(n));
-    return n;
+    return loader_counter_ticks();
 }
 static void delay(void *ctx, uint32_t us) {
     (void)ctx;
@@ -60,12 +58,7 @@ static void delay(void *ctx, uint32_t us) {
         __asm__ volatile("yield");
 }
 static void putc(char c) {
-    for (unsigned i = 0; i < 0x8000; ++i) {
-        if (r32(0, UART + 0x14) & 0x20) {
-            w32(0, UART, (uint8_t)c);
-            return;
-        }
-    }
+    loader_uart_putc(c, 0x8000u, 1u);
 }
 unsigned loader_log_verbose = LOADER_VERBOSE_LOG;
 static uint32_t log_clock_hz;
@@ -1200,23 +1193,15 @@ write_failed:
 static void update_put32(volatile uint8_t *p, uint32_t v) {
     for (unsigned i=0;i<4;++i) p[i]=(uint8_t)(v>>(8*i));
 }
-static uint32_t update_crc(const volatile uint8_t *p, unsigned len) {
-    uint32_t c=~0u;
-    while (len--) {
-        c^=*p++;
-        for (unsigned i=0;i<8;++i) c=(c>>1)^((0u-(c&1u))&0xedb88320u);
-    }
-    return ~c;
-}
 int emmc_probe_install_loader(const volatile uint8_t *image, unsigned size, uint32_t crc) {
     if ((uintptr_t)image!=LM_STAGE_BASE || size<512u || size>LM_TRANSFER_BYTES ||
         size%512u || card.sectors<=2176u ||
         image[0]!=0xdf || image[1]!=0x4f || image[2]!=0x03 || image[3]!=0xd5 ||
-        update_crc(image,size)!=crc || adma_guard(ADMA_DATA,ADMA_BYTES,0))
+        loader_crc32(image,size)!=crc || adma_guard(ADMA_DATA,ADMA_BYTES,0))
         return -1;
     volatile uint8_t *buf=(volatile uint8_t *)(uintptr_t)ADMA_DATA;
     for (unsigned i=0;i<size;++i) buf[i]=image[i];
-    if (update_crc(buf,size)!=crc) return -1;
+    if (loader_crc32(buf,size)!=crc) return -1;
 #if EMMC_WL_TUNED_VERIFY
     emmc_write_policy_invalidate();
 #endif
@@ -1229,7 +1214,7 @@ int emmc_probe_install_loader(const volatile uint8_t *image, unsigned size, uint
     update_put32(buf+8,size);
     update_put32(buf+12,crc);
     update_put32(buf+16,0xd5034fdfu);
-    update_put32(buf+20,update_crc(buf,20));
+    update_put32(buf+20,loader_crc32(buf,20));
     puts("Loader update: header write + readback\r\n");
     rc=emmc_write_verified(2048u,1u);
 done:
