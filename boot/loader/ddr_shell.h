@@ -214,6 +214,31 @@ static void shell_apps(void) {
 static int shell_usb_busy(void) {
     return usb_service && ((config_reported && S.bulk_phase!=1) || (rd(CNT)&0xfffcu));
 }
+/* Read-only diagnostics: do not change system registers or cache state. */
+static void shell_cpu_status(void) {
+    uint64_t el, midr, mpidr, sctlr, ctr, mmfr, tcr, mair, ttbr;
+    __asm__ volatile("mrs %0, CurrentEL; mrs %1, midr_el1; mrs %2, mpidr_el1"
+                     : "=r"(el), "=r"(midr), "=r"(mpidr));
+    val("CurrentEL ", el >> 2);
+    val("MIDR_EL1 ", midr);
+    val("MPIDR_EL1 ", mpidr);
+    if (el != 12) { raw_text("EL3 required for MMU status\r\n"); return; }
+    __asm__ volatile("mrs %0, sctlr_el3; mrs %1, ctr_el0; mrs %2, id_aa64mmfr0_el1"
+                     : "=r"(sctlr), "=r"(ctr), "=r"(mmfr));
+    __asm__ volatile("mrs %0, tcr_el3; mrs %1, mair_el3; mrs %2, ttbr0_el3"
+                     : "=r"(tcr), "=r"(mair), "=r"(ttbr));
+    val("SCTLR_EL3 ", sctlr);
+    raw_text(sctlr & 1u ? "MMU: ON\r\n" : "MMU: OFF\r\n");
+    raw_text(sctlr & 4u ? "DCache: ON\r\n" : "DCache: OFF\r\n");
+    raw_text(sctlr & (1u << 12) ? "ICache: ON\r\n" : "ICache: OFF\r\n");
+    val("CTR_EL0 ", ctr);
+    dec("DCache min line: ", 4u << ((ctr >> 16) & 15u), " bytes");
+    val("ID_AA64MMFR0_EL1 ", mmfr);
+    val("TCR_EL3 ", tcr);
+    val("MAIR_EL3 ", mair);
+    val("TTBR0_EL3 ", ttbr);
+}
+
 static void shell_command(void) {
     const char *s = shell_line;
     if (!*s) return;
@@ -221,6 +246,7 @@ static void shell_command(void) {
         raw_text("help | clear | cls | version | status | apps | usb | emmc\r\n"
                  "run app | run emmc | run mipi | mipi | echo <text>\r\n"
                  "log info | log debug | log status | reboot | usb regs | usb probe\r\n"
+                 "cpu | mmu status (read-only CPU/MMU snapshot)\r\n"
                  "usb fw (read-only DMA firewall snapshot)\r\n"
                  "usb retry8 | usb retry16 | usb retry8free | usb retry16free\r\n"
                  "usb retrybsp (16bit / no freeclk / GRF PIPE status)\r\n"
@@ -246,6 +272,7 @@ static void shell_command(void) {
             raw_text("reboot refused; USB busy or display error\r\n");
         else reboot_pending=2;
     }
+    else if (same(s,"cpu") || same(s,"mmu status")) shell_cpu_status();
     else if (same(s,"apps")) shell_apps();
     else if (same(s,"usb")) {
         if (usb_mmio_ok) usb_diag();

@@ -104,3 +104,7 @@ daily-20261203-06 实机更新、flashboot CRC32、版本标记、USB HS 枚举�
 用户通过 UART 执行 reboot，CRU_GLB_RST_CON 0→0x0c；PMU1GRF_SOC_CON1 0→0xffff，PMU1SGRF_SOC_CON0 0x18→0x1f，PMU1GRF_SOC_CON7 0→0x3000，PMU1SGRF_SOC_CON14 0→0x20，PMU0IOC 0x20 保持。全部读回通过。随后 CODE471 cold pass / dsu pass，四通道训练通过，容量0x100000000，reference policy pass；flashboot CODE472 CRC32 PASS，-10 从 eMMC 启动，HS200/ADMA2 自检、MST23、USB HS 480Mbps 枚举、RockUSB ready 均通过。与 -09 仅 CRU/PMU 联动仍 not cold map 的结果形成对照。确认这一轮 UART 软件复位及重启成功；尚未确认连续多次复位、USB 主机 reboot 及 VMware 重新接管稳定性，不把单次成功视为全面验证。建议先运行 info，再执行主机 reboot 并重复确认版本、冷态及 info，失败时保留硬件 RESET/MaskROM 恢复路径。未改动固件。
 
 用户随后确认主机端 rkboot reboot 也可用。UART 和 USB 主机发起的软件复位均有成功实测反馈；连续复位次数及独立读写压力测试未提供。日常可用 update-loader 成功后执行 rkboot reboot，重枚举后运行 info 验证；保留 RESET 与 MaskROM 恢复路径。
+
+## MMU 第一阶段（daily-20261203-11）
+
+UART `cpu` / `mmu status` 只读显示 EL、MIDR、MPIDR、SCTLR、CTR、MMFR0、TCR、MAIR、TTBR0 和 DCache 最小行大小。不改变系统寄存器。旧 verify_cache.h 仅映射低1GiB，不适合当前 IRAM 入口。新增 mmu_layout.c 与 loader_mmu_layout.h 作为主机离线 EL3 identity-map 模型，低1GiB DDR Normal NC、0xf0000000..高地址 MMIO Device/XN（SRAM 1MiB单独4KiB页 Normal NC；其所在2MiB块剩余1MiB不映射）。其余 DDR 不映射，不是最终系统页表；RAM暂未细分执行/只读权限。保留 Attr2 WBWA 但不使用。模型不链接入当前固件，不分配实机页表、不启用MMU/DCache；0x07000000仅为测试示例。未来先核实物理范围、权限、EL3异常向量、DMA和缓存维护，再启用。主机 loader_mmu_model 测试覆盖描述符、RAM/MMIO属性、IRAM与未映射地址。尚未编译或实机验证-11。继续使用已验证的 reboot 路径。

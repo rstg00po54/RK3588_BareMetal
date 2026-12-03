@@ -1,0 +1,33 @@
+#include <stdio.h>
+#include "loader_mmu_layout.h"
+#include "loader_memory_map.h"
+#define CHECK(x) do { if (!(x)) { fprintf(stderr,"MMU check failed at line %d\n",__LINE__); return 1; } } while (0)
+static struct loader_mmu_tables tables;
+/* Software walk of the exact proposed EL3 descriptors. */
+static uint64_t lookup(uint32_t a) {
+    unsigned l1=a>>30, l2=(a>>21)&511u;
+    if (l1==0) return tables.low_l2[l2];
+    if (l1==3 && l2==504) return tables.iram_l3[(a>>12)&511u];
+    if (l1==3) return tables.high_l2[l2];
+    return 0;
+}
+int main(void) {
+    CHECK(sizeof(tables)==LM_MMU_TABLES*LM_MMU_PAGE);
+    CHECK(!loader_mmu_build(&tables,0x7000001u));
+    CHECK(!loader_mmu_build(&tables,0xffffd000u));
+    CHECK(loader_mmu_build(&tables,0x07000000u));
+    CHECK(tables.l1[0]==0x07001003u && tables.l1[3]==0x07002003u);
+    CHECK(!tables.l1[1] && !tables.l1[2]);
+    CHECK(tables.high_l2[504]==0x07003003u);
+    CHECK((lookup(LM_EMMC_ADMA_DATA)&0x1c)==4);
+    CHECK((lookup(LM_USB_DDR_BASE)&0x1c)==4);
+    CHECK((lookup(LM_STAGE_BASE)&0x1c)==4);
+    CHECK((lookup(0xff0c1000u)&0xfffff000ull)==0xff0c1000u);
+    CHECK((lookup(0xff0dcfffu)&0x1c)==4);
+    CHECK((lookup(0xfeb50000u)&0x1c)==0);
+    CHECK(lookup(0xfeb50000u)&(1ull<<54));
+    CHECK(lookup(0xfc000000u)&(1ull<<54));
+    CHECK(!lookup(0xff100000u) && !lookup(0x80000000u));
+    puts("EL3 MMU layout model PASS (not enabled on hardware)");
+    return 0;
+}

@@ -1,0 +1,34 @@
+#include "loader_mmu_layout.h"
+
+#define AF (1ull << 10)
+#define SH (3ull << 8)
+#define XN (1ull << 54)
+#define NORMAL_NC (1ull << 2)
+#define BLOCK 1ull
+#define TABLE 3ull
+#define PAGE 3ull
+
+/* Prototype maps low DDR only; high address window is device, except
+ * system SRAM pages. No aliases. DDR executable for existing app ABI;
+ * finer XN/RO policy and DMA cache ownership are future work. */
+int loader_mmu_build(struct loader_mmu_tables *t, uint64_t phys) {
+    if (!t || (phys & (LM_MMU_PAGE - 1u)) ||
+        phys > 0x100000000ull - LM_MMU_TABLES * LM_MMU_PAGE)
+        return 0;
+    for (unsigned i = 0; i < 512; ++i) {
+        t->l1[i] = 0;
+        t->low_l2[i] = ((uint64_t)i << 21) | AF | SH | NORMAL_NC | BLOCK;
+        t->high_l2[i] = 0;
+        t->iram_l3[i] = 0;
+    }
+    t->l1[0] = (phys + LM_MMU_PAGE) | TABLE;
+    t->l1[3] = (phys + 2u * LM_MMU_PAGE) | TABLE;
+    /* 0xf0000000..0xffffffff (MMIO), skip the block containing SRAM. */
+    for (unsigned i = 384; i < 512; ++i)
+        t->high_l2[i] = (0xc0000000ull + ((uint64_t)i << 21)) | AF | XN | BLOCK;
+    t->high_l2[504] = (phys + 3u * LM_MMU_PAGE) | TABLE;
+    /* 0xff000000..0xff0fffff: SRAM, 0xff100000..0xff1fffff unmapped. */
+    for (unsigned i = 0; i < 256; ++i)
+        t->iram_l3[i] = (0xff000000ull + ((uint64_t)i << 12)) | AF | SH | NORMAL_NC | PAGE;
+    return 1;
+}

@@ -55,7 +55,7 @@
         "EMMC_ERASE_TEST_LBA": "65536",
         "EMMC_WL_FAST_VERIFY": "ON",
         "EMMC_WL_TUNED_VERIFY": "ON",
-        "LOADER_BUILD_TAG": "daily-20261203-10"
+        "LOADER_BUILD_TAG": "daily-20261203-11"
       }
     },
     {

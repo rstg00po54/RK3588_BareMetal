@@ -32,3 +32,11 @@ set_target_properties(dwc3_ep_test PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED 
 target_compile_options(dwc3_ep_test PRIVATE -Wall -Wextra -Werror)
 add_test(NAME dwc3_ep_model COMMAND dwc3_ep_test)
 add_dependencies(rkboot dwc3_ep_test)
+
+# EL3 页表纯软件模型；不链接到当前固件，不写硬件页表。
+add_executable(loader_mmu_test loader_mmu_test.c "${CMAKE_CURRENT_SOURCE_DIR}/../../boot/loader/mmu_layout.c")
+target_include_directories(loader_mmu_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../include")
+set_target_properties(loader_mmu_test PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES)
+target_compile_options(loader_mmu_test PRIVATE -Wall -Wextra -Werror)
+add_test(NAME loader_mmu_model COMMAND loader_mmu_test)
+add_dependencies(rkboot loader_mmu_test)
