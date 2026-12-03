@@ -17,3 +17,7 @@
 ## 完整用户区擦除实验
 
 bef1957 实机：LBA0 与末尾 LBA61472640 各128扇区随机写入后逐字节读回一致。新增 `EMMC_ERASE_FULL_USER=ON`，同时要求 `EMMC_ERASE_BOOT_AREA=ON`、`EMMC_ERASE_TEST_LBA=0`。标准 ef 的上游 RKDevice.cpp 每请求32768扇区；完整模式仅接受不超过32768扇区且起点、长度均按实际擦除组对齐的范围，容量必须为整 MiB 且可整组覆盖。逐组执行已验证的 CMD35/36/38，错误即停止，不自动重试。新增 READ_FLASH_ID 0x01 返回协议类型 EMMC，供 GetFlashInfo 识别。0xdc 查询仍只提供首组信息。默认仍限制单组或关闭擦除。未编译、未实机验证；上游 ef 完成后还会等待 MaskROM 枚举，目前 Loader 不自动重启。仅限允许销毁全部用户区数据的板卡，不是物理安全清除，不触及 boot0/boot1/RPMB。
+
+## 整盘擦除与热更新实测
+
+79f7a52 实机：CODE472 热更新 CRC32 通过（原始45088B，补齐45568B）；rid 返回 EMMC、rfi 容量61472768扇区、td 成功。rkdeveloptool ef 返回 Erasing flash complete，主机总耗时73.601秒。没有全盘读回，尚需抽样确认擦除结果。保留 RAM Loader，后续以自研 rkboot 逐步替换主机工具。
