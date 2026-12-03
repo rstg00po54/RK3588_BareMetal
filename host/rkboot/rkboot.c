@@ -275,7 +275,19 @@ static int app_upload(struct link *l,const char *path,int run) {
     printf("%s 已安装：%u bytes\n",app_names[kind],padded);
     return run?run_app(l,kind):0;
 }
+static int reboot_board(struct link *l) {
+    uint32_t s[32];
+    if (snapshot(l,s)) return -1;
+    if (s[24]!=0x31545352u) { fputs("Loader 不支持 reboot；先更新 Loader。\n",stderr); return -1; }
+    l->timeout_override=30000;
+    int rc=command(l,0xde,0,NULL,0,0,0,16);
+    l->timeout_override=0;
+    if (rc) return -1;
+    puts("reboot 已确认；等待 USB 断开并重新枚举，使用 ls/info 和 UART 确认启动。");
+    return 0;
+}
 static int shell_command(struct link *l,const char *cmd) {
+    if (!strcmp(cmd,"reboot")) return reboot_board(l);
     uint32_t s[32];
     if (!strcmp(cmd,"display on") || !strcmp(cmd,"display off") || !strcmp(cmd,"display status")) {
         if (snapshot(l,s)) return -1;
@@ -297,7 +309,7 @@ static int shell_command(struct link *l,const char *cmd) {
         return 0;
     }
     if (!strcmp(cmd,"help")) {
-        puts("help | version | status | apps | usb | emmc | run app | run mipi | run emmc | display on/off/status | clear | clear-uart | exit");
+        puts("help | version | status | apps | usb | emmc | run app | run mipi | run emmc | display on/off/status | reboot | clear | clear-uart | exit");
         return 0;
     }
     if (!strcmp(cmd,"clear") || !strcmp(cmd,"cls")) {
@@ -331,7 +343,7 @@ static int shell_command(struct link *l,const char *cmd) {
 static char paste_batch[PASTE_MAX+1];
 static const char *const shell_words[]={
     "help","version","status","apps","usb","emmc","run","mipi","display",
-    "clear","cls","clear-uart","exit","quit",NULL
+    "clear","cls","clear-uart","reboot","exit","quit",NULL
 };
 static char *completion_word(const char *text,int state) {
     static unsigned i;
@@ -404,7 +416,7 @@ static int execute_line(struct link *l,char *line,int echo) {
         fputs("命令失败；停止后续队列。检查 UART，不自动重试。\n",stderr);
         return -1;
     }
-    return 0;
+    return !strcmp(line,"reboot")?1:0;
 }
 static int shell_loop(struct link *l) {
     int rc=0;
@@ -650,6 +662,7 @@ static void usage(void) {
          "rkboot hotload CODE472.bin [--run]\n"
          "rkboot app APP.bin [--run]\n"
          "rkboot shell [命令]\n"
+         "rkboot reboot\n"
          "rkboot mipi MIPI.bin [--run]\n"
          "rkboot read LBA 扇区数 输出文件\n"
          "rkboot verify-zero LBA 扇区数\n"
@@ -676,6 +689,7 @@ int main(int argc,char **argv) {
     else if ((argc==3 || (argc==4 && !strcmp(argv[3],"--run"))) && !strcmp(op,"app")) mode=10;
     else if (argc>=2 && argc<=4 && !strcmp(op,"shell")) mode=11;
     else if ((argc==3 || (argc==4 && !strcmp(argv[3],"--run"))) && !strcmp(op,"mipi")) mode=12;
+    else if (argc==2 && !strcmp(op,"reboot")) mode=13;
     if (!mode) { usage(); return 1; }
     libusb_context *ctx=NULL;
     if (libusb_init(&ctx)) { fputs("libusb 初始化失败\n",stderr); return 1; }
@@ -692,6 +706,8 @@ int main(int argc,char **argv) {
                     rc=app_upload(&l,argv[2],argc==4);
             } else rc=app_upload(&l,argv[2],argc==4);
         }
+    } else if (mode==13) {
+        if (!open_loader(ctx,&l)) rc=reboot_board(&l);
     } else if (mode==11) {
         if (!open_loader(ctx,&l)) {
             char cmd[128];

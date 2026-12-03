@@ -79,6 +79,17 @@ static int app_display_flush(void) {
     return 0;
 }
 #endif
+static int reboot_prepare(void) {
+    if (!hot_cpu_ok() || reboot_pending || hot_jump || app_pending || hot_state==1) return -1;
+#if LOADER_DISPLAY
+    if (resident_display_state==1 && resident_display_off()) {
+        msg("reboot refused: display shutdown failed; power cycle required\n");
+        return -1;
+    }
+    if (resident_display_state==3) return -1;
+#endif
+    return 0;
+}
 static const struct ddr_app_api app_api = {
     .abi=DDR_APP_ABI,.size=sizeof(app_api),.puts=app_puts,.ticks=ticks,.read_lba=app_read,
 #if LOADER_DISPLAY
@@ -209,7 +220,7 @@ static void shell_command(void) {
     if (same(s,"help")) {
         raw_text("help | clear | cls | version | status | apps | usb | emmc\r\n"
                  "run app | run emmc | run mipi | mipi | echo <text>\r\n"
-                 "log info | log debug | log status\r\n"
+                 "log info | log debug | log status | reboot\r\n"
                  "Ctrl-L: clear; Ctrl-C: cancel input\r\n"
 #if EMMC_ADMA_FAST
                  "perf | perf raw | perf clear\r\n"
@@ -220,6 +231,11 @@ static void shell_command(void) {
                  );
     } else if (same(s,"clear") || same(s,"cls")) raw_text("\033[2J\033[H");
     else if (same(s,"version")) raw_text("rk3588 resident loader v11.1; app abi 1\r\n");
+    else if (same(s,"reboot")) {
+        if (S.bulk_phase!=1 || (rd(CNT)&0xfffcu) || reboot_prepare())
+            raw_text("reboot refused; USB busy or display error\r\n");
+        else reboot_pending=2;
+    }
     else if (same(s,"apps")) shell_apps();
     else if (same(s,"usb")) snapshot();
     else if (same(s,"log info")) { loader_log_verbose = 0; raw_text("Log: info\r\n"); }

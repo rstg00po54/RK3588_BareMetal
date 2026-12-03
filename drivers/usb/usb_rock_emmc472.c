@@ -74,6 +74,7 @@ uint64_t emmc_probe_dma_ticks(void);
 #define HOT_PRE ((volatile uint32_t *)(HOT_BASE - 64))
 #define HOT_POST ((volatile uint32_t *)(HOT_BASE + HOT_MAX))
 static unsigned hot_state, hot_size, hot_done, hot_jump;
+static unsigned reboot_pending;
 static uint32_t hot_crc;
 
 static int hot_guards(void) {
@@ -516,6 +517,7 @@ static int hot_command(const volatile unsigned char *p, unsigned op) {
         put_le(out + 88, 0x31505344u); /* DSP1 */
         put_le(out + 92, resident_display_state);
 #endif
+        put_le(out + 96, 0x31545352u); /* RST1 */
         return rock_data(128);
     }
     if (p[12] != 0) return 0;
@@ -536,6 +538,10 @@ static int hot_command(const volatile unsigned char *p, unsigned op) {
         return rock_csw();
     }
 #endif
+    if (op == 0xde) {
+        if (!reboot_prepare()) { reboot_pending=1; S.csw_status=0; }
+        return rock_csw();
+    }
     if (op == 0xd8) {
         raw_text("\033[2J\033[H");
         shell_prompt();
@@ -669,7 +675,7 @@ static int rock_cbw(unsigned actual) {
     if (op >= 0xd9 && op <= 0xdb) return write_test_command(p, op);
     write_staged = 0; /* 其他命令使之前暂存失效 */
 #endif
-    if (op >= 0xd0 && op <= 0xd8) return hot_command(p, op);
+    if ((op >= 0xd0 && op <= 0xd8) || op == 0xde) return hot_command(p, op);
 #if LOADER_DISPLAY
     if (op == 0xdd) return hot_command(p, op);
 #endif
@@ -966,6 +972,10 @@ static int bulk_event(unsigned ep, unsigned type, unsigned st, uint32_t e) {
 #endif
                 ) || S.csw_status)
                 if (loader_log_verbose || S.csw_status) val("rockusb csw complete ", S.rounds);
+            if (reboot_pending==1) {
+                reboot_pending=2; /* CSW 已完成，不再接收新命令。 */
+                return 0;
+            }
             if (hot_jump) {
                 hot_jump = 2; /* host has received CSW; no new OUT DMA */
                 return 0;
@@ -1302,6 +1312,19 @@ void usb_main(void) {
             shell_prompt();
         }
         shell_poll();
+        if (reboot_pending==2) break;
+    }
+    if (reboot_pending==2) {
+        msg("reboot: global reset\n");
+        delay(50);
+        if (!halt_device()) msg("reboot: USB halt not confirmed\n");
+        /* CRU_GLB_SRST_FST_VALUE: RK3588 first global reset. */
+        barrier();
+        *(volatile uint32_t *)0xfd7c0c08ul=0xfdb9u;
+        barrier();
+        delay(1000);
+        msg("reboot: reset did not occur; power cycle required\n");
+        goto fail;
     }
     if (hot_jump == 2 && hot_state == 2 && hot_cpu_ok() && hot_guards() &&
         hot_checksum() == hot_crc) {
