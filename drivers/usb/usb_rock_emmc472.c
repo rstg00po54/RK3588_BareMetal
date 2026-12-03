@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include "rk3588_usb2_hw.h"
 #include "usb_bot.h"
+#include "usb_descriptors.h"
 #define USB 0xfc000000UL
 #ifndef LOADER_USB_LEGACY
 #define LOADER_USB_LEGACY 0
@@ -1227,27 +1228,6 @@ static int reject4(void) {
     return cmd4(0, 4, 0, 0, 0) && arm4();
 }
 
-static const unsigned char dev4[] = {18, 1, 1, 2, 0, 0, 0, 64, 0x07, 0x22, 0x0b, 0x35, 1, 0x11, 0, 0, 0, 1};
-static const unsigned char cfg4[] = {
-    9, 2, 32, 0, 1, 1, 0, 0x80, 50,
-    9, 4, 0, 0, 2, 0xff, 6, 5, 0,
-    7, 5, 0x01, 2, 0, 2, 0,
-    7, 5, 0x81, 2, 0, 2, 0
-};
-static const unsigned char cfgfs[] = {
-    9, 2, 32, 0, 1, 1, 0, 0x80, 50,
-    9, 4, 0, 0, 2, 0xff, 6, 5, 0,
-    7, 5, 0x01, 2, 64, 0, 0,
-    7, 5, 0x81, 2, 64, 0, 0
-};
-static const unsigned char qual4[] = {10, 6, 1, 2, 0, 0, 0, 64, 1, 0};
-/* bcdUSB=0x0201 是 rkdeveloptool 的 Loader 识别约定。
- * BOS 含 USB 2.0 Extension，不宣告尚未实现的 LPM 或 SuperSpeed。
- * 总长 12 字节；reply4 按 wLength 截断，兼容先读 5 字节头部。 */
-static const unsigned char bos4[] = {
-    5, 0x0f, 12, 0, 1,
-    7, 0x10, 2, 0, 0, 0, 0
-};
 static int reply4(const unsigned char *p, unsigned n, unsigned len, unsigned other) {
     if (n > len)
         n = len;
@@ -1262,8 +1242,10 @@ static int reply4(const unsigned char *p, unsigned n, unsigned len, unsigned oth
 }
 
 static int handle4(void) {
-    unsigned bm = setup4[0], req = setup4[1], v = setup4[2] | (setup4[3] << 8),
-             idx = setup4[4] | (setup4[5] << 8), len = setup4[6] | (setup4[7] << 8);
+    struct usb_setup_packet setup;
+    usb_setup_decode(setup4, &setup);
+    unsigned bm = setup.bm, req = setup.request, v = setup.value,
+             idx = setup.index, len = setup.length;
     ++setups4;
     if (bm == 0xc0 && req == 0x51 && !v && !idx && len && config4) {
         static const unsigned char pong[] = {'D','D','R','U','S','B','V','B'};
@@ -1273,18 +1255,11 @@ static int handle4(void) {
         debug_val("setup ", ((uint64_t)bm << 56) | ((uint64_t)req << 48) |
             ((uint64_t)v << 32) | ((uint64_t)idx << 16) | len);
     if (bm == 0x80 && req == 6 && (v & 255) == 0 && idx == 0 && len) {
-        switch (v >> 8) {
-            case 1:
-                return reply4(dev4, sizeof(dev4), len, 0);
-            case 2:
-                return reply4(S.speed == 0 ? cfg4 : cfgfs, sizeof(cfg4), len, 0);
-            case 6:
-                return reply4(qual4, sizeof(qual4), len, 0);
-            case 7:
-                return reply4(S.speed == 0 ? cfgfs : cfg4, sizeof(cfg4), len, 1);
-            case 0x0f:
-                debug_val("bos reply length ", len < sizeof(bos4) ? len : sizeof(bos4));
-                return reply4(bos4, sizeof(bos4), len, 0);
+        struct usb_descriptor_view descriptor;
+        if (usb_descriptor_lookup(v >> 8, S.speed, &descriptor)) {
+            if ((v >> 8) == 0x0f)
+                debug_val("bos reply length ", len < descriptor.size ? len : descriptor.size);
+            return reply4(descriptor.data, descriptor.size, len, descriptor.other_speed);
         }
     }
     if (bm == 0 && req == 5 && v <= 127 && !idx && !len && !config4) {

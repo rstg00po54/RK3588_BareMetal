@@ -18,3 +18,10 @@ set_target_properties(usb_bot_test PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED 
 target_compile_options(usb_bot_test PRIVATE -Wall -Wextra -Werror)
 add_test(NAME usb_bot_codec COMMAND usb_bot_test)
 add_dependencies(rkboot usb_bot_test)
+
+add_executable(usb_descriptors_test usb_descriptors_test.c "${USB_SRC}/usb_descriptors.c")
+target_include_directories(usb_descriptors_test PRIVATE "${USB_SRC}")
+set_target_properties(usb_descriptors_test PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES)
+target_compile_options(usb_descriptors_test PRIVATE -Wall -Wextra -Werror)
+add_test(NAME usb_descriptors COMMAND usb_descriptors_test)
+add_dependencies(rkboot usb_descriptors_test)
