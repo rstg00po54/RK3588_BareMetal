@@ -59,3 +59,5 @@ DDR 四通道、flashboot CRC32 和 resident shell，随后再接 USB。
 不要反复擦除。先确认冷启动，再测试 UART reboot 或 rkboot reboot。
 
 冷启动实测：bdd9276 从 LBA64 执行 CODE471、DDR4GiB、LBA2048 读取/CRC/跳转、CODE472 eMMC HS200 自检均通过，但 DWC3 DEPCMD0 0xc80c=0x401 超时。修复方向：USB2 PHY 低功耗位清除（SUSPHY/ENBLSLPM），UART Shell 不依赖 USB 枚举；若 USB 失败且能确认停止 DMA，则进入 UART-only，保留 eMMC 状态及 reboot。仍需冷启动复测，可能需要进一步独立初始化 USB2 PHY/时钟。
+
+实机回归 5c0abd7：Flash 上电后进入 UART Shell，DDR/eMMC 均正常；USB2 SUSPHY/ENBLSLPM 原本为零（0x40102400），端点命令仍超时。新增 PHY0 GRF/CRU 冷态检查与退出 SIDDQ/suspend/reset，参考 Linux RK3588 USB2 PHY 驱动；同时采用 DTS UTMI wide 及 dis-u2-freeclk-exists-quirk。仍需实机验证，保留 UART-only fallback。

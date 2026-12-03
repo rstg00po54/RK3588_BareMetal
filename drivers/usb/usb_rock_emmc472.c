@@ -175,6 +175,73 @@ static void delay(unsigned ms) {
     for (unsigned i = 0; i < 20000000u; ++i)
         if (ticks() - t >= (uint64_t)ms * 24000) break;
 }
+/* RK3588 USB2PHY0: Linux rk3588-base.dtsi, clk-rk3588.c,
+ * rst-rk3588.c and phy-rockchip-inno-usb2.c. Only USB2 device mode.
+ * Preserve the already running MaskROM PHY where possible. */
+#define USB2_GRF 0xfd5d0000ul
+#define USB_GATE 0xfd7c08a8ul
+#define USB_REF_SEL 0xfd7f0338ul
+#define USB_REF_GATE 0xfd7f0810ul
+#define USB_PHY_RESET 0xfd7f0a10ul
+#define USB_GRF_RESET 0xfd7c0b20ul
+static uint32_t soc_read(uintptr_t a) {
+    return *(volatile uint32_t *)a;
+}
+static void soc_mask(uintptr_t a,uint32_t mask,uint32_t value) {
+    *(volatile uint32_t *)a=(mask<<16)|(value&mask);
+    barrier();
+}
+static int usb2phy_prepare(void) {
+    /* CLK_GATE_CON42: aclk_usb_root, aclk_usb, aclk_usb3otg0,
+     * suspend_clk_usb3otg0 and ref_clk_usb3otg0. */
+    soc_mask(USB_GATE,0x0075u,0);
+    soc_mask(USB_REF_GATE,1u<<7,0);
+    soc_mask(USB_GRF_RESET,1u<<8,0);
+    delay(2);
+    uint32_t clk=soc_read(USB2_GRF),analog=soc_read(USB2_GRF+8),
+             suspend=soc_read(USB2_GRF+12),rst=soc_read(USB_PHY_RESET);
+    val("USB2 GRF clock ",clk);
+    val("USB2 GRF analog ",analog);
+    val("USB2 GRF suspend ",suspend);
+    val("USB2 PHY reset ",rst);
+    val("USB2 ref select ",soc_read(USB_REF_SEL));
+    if ((clk|analog|suspend|rst)==0xffffffffu) {
+        msg("USB2 PHY GRF inaccessible\n");
+        return 0;
+    }
+    if ((clk&1u)||(analog&(1u<<13))||(suspend&(1u<<11))||(rst&(1u<<7))) {
+        msg("USB2 PHY cold initialization\n");
+        /* 24MHz oscillator parent; no division. Reference clock is shared,
+         * change only for a cold PHY, before any display app. */
+        soc_mask(USB_REF_SEL,0x7e00u,0);
+        soc_mask(USB2_GRF+8,1u<<13,0); /* deassert SIDDQ */
+        soc_mask(USB_PHY_RESET,1u<<7,1u<<7);
+        delay(1);
+        soc_mask(USB_PHY_RESET,1u<<7,0);
+        delay(1);
+        soc_mask(USB2_GRF+12,0x001fu,0x0015u);
+        soc_mask(USB2_GRF+4,0x0f00u,0x0900u);
+        soc_mask(USB2_GRF+8,0x0018u,0x0010u);
+        soc_mask(USB2_GRF+16,3u,3u);
+        soc_mask(USB2_GRF,1u,0); /* 480MHz clock output enable */
+        delay(2);
+        soc_mask(USB2_GRF+12,1u<<11,0);
+        soc_mask(USB_PHY_RESET,1u<<7,1u<<7);
+        delay(1);
+        soc_mask(USB_PHY_RESET,1u<<7,0);
+        delay(3);
+    } else msg("USB2 PHY already awake\n");
+    val("USB2 GRF analog after ",soc_read(USB2_GRF+8));
+    val("USB2 GRF suspend after ",soc_read(USB2_GRF+12));
+    val("USB2 GRF clock after ",soc_read(USB2_GRF));
+    val("USB2 UTMI status ",soc_read(USB2_GRF+0xc0));
+    if ((soc_read(USB2_GRF)&1u)||(soc_read(USB2_GRF+8)&(1u<<13))||
+        (soc_read(USB2_GRF+12)&(1u<<11))||(soc_read(USB_PHY_RESET)&(1u<<7))) {
+        msg("USB2 PHY state check failed\n");
+        return 0;
+    }
+    return 1;
+}
 static void snapshot(void) {
     val("dctl ", rd(DCTL));
     val("dsts ", rd(DSTS));
@@ -1233,6 +1300,7 @@ void usb_main(void) {
         goto shell_only;
     }
     usb_mmio_ok=1;
+    if (!usb2phy_prepare()) goto fail;
     if (loader_log_verbose) snapshot();
     if (halt_device()) {
         debug_msg("old halt pass\n");
@@ -1248,7 +1316,8 @@ void usb_main(void) {
     delay(300);
     wr(0xc110, (rd(0xc110) & ~((3u << 12) | (1u << 11))) | (2u << 12));
     val("GUSB2PHYCFG before ", rd(0xc200));
-    wr(0xc200, rd(0xc200) & ~((1u << 6) | (1u << 8) | (1u << 31)));
+    /* RK3588 binding: dis-u2-freeclk-exists-quirk; UTMI wide, 16-bit. */
+    wr(0xc200, (rd(0xc200) & ~((1u << 6) | (1u << 8) | (1u << 30) | (1u << 31) | (15u << 10))) | (1u << 3) | (5u << 10));
     val("GUSB2PHYCFG awake ", rd(0xc200));
     delay(2);
     wr(0xc700, rd(0xc700) & ~((127u << 3) | 7u | (1u << 22)));
