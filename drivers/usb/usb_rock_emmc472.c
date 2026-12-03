@@ -234,6 +234,33 @@ static void usb_reg_compare(void) {
         msg("\n");
     }
 }
+/* Read-only firewall snapshot, documented ranges from TF-A RK3588
+ * drivers/secure/secure.h. Do not modify master permissions or regions.
+ * Compare the exact same loader in MaskROM and autonomous eMMC boot. */
+static void usb_dma_firewall(void) {
+    static const struct {
+        uint32_t base;
+        unsigned regions, masters, controls;
+    } fw[] = {
+        {0xfe030000u,16,42,1},
+        {0xfe038000u,8,43,1},
+        {0xfe010000u,16,2,4}
+    };
+    msg("USB DMA firewall read-only address/value\n");
+    for (unsigned k=0;k<sizeof(fw)/sizeof(fw[0]);++k) {
+        for (unsigned group=0;group<3;++group) {
+            unsigned n=group==0?fw[k].regions:group==1?fw[k].masters:fw[k].controls;
+            unsigned off=group==0?0:group==1?0x40:0xf0;
+            for (unsigned i=0;i<n;++i) {
+                uint32_t a=fw[k].base+off+i*4;
+                uint32_t v=soc_read(a);
+                val("FW address/value ",((uint64_t)a<<32)|v);
+            }
+        }
+    }
+    val("USB DMA bus error low ",rd(0xc130));
+    val("USB DMA bus error high ",rd(0xc134));
+}
 static void snapshot(void) {
     val("dctl ", rd(DCTL));
     val("dsts ", rd(DSTS));
