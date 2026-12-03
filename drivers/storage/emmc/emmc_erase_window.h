@@ -20,6 +20,12 @@ static inline int emmc_erase_full_ok(uint32_t capacity, unsigned group,
 }
 static inline int emmc_erase_window_ok(uint32_t start, uint32_t capacity,
                                        unsigned group, uint32_t lba, unsigned count) {
+#if defined(LOADER_COLD_RW_TEST) && LOADER_COLD_RW_TEST
+    /* The scratch contract is exactly 512 KiB, even if another card
+     * reports a different physical erase-group geometry. */
+    if (start != 65536u || group != 1024u || lba != 65536u || count != 1024u)
+        return 0;
+#endif
     if (EMMC_ERASE_FULL_USER)
         return start == 0 && emmc_erase_full_ok(capacity, group, lba, count);
     return group && group <= 65535u && start < capacity &&

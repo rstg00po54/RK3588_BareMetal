@@ -509,6 +509,9 @@ static int wl_out(unsigned len) {
 #endif
 static void storage_summary(void) {
     if (!storage_ready || !emmc_probe_card()) { msg("eMMC: unavailable; hotload only\n"); return; }
+#if defined(LOADER_COLD_RW_TEST) && LOADER_COLD_RW_TEST
+    msg("Cold RW scratch only: LBA 65536..66559; boot area protected\n");
+#endif
 #if EMMC_ERASE_TEST
     unsigned group = emmc_probe_erase_group();
     const struct rk3588_mmc_card *ec = emmc_probe_card();

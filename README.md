@@ -1,6 +1,6 @@
 # RK3588 裸机系统
 
-面向 RK3588/RK3588S 的自研 Bootloader 与裸机系统。当前开发基线为无 BootROM 返回的 RAM-only 启动链。
+面向 RK3588/RK3588S 的自研 Bootloader 与裸机系统。当前已实现不返回 BootROM 的 RAM 下载启动和 eMMC 自主冷启动。
 
 ## 当前实机基线
 
@@ -10,9 +10,18 @@
 - 常驻 Loader v11.1 在 DDR 运行，RockUSB 枚举、eMMC 8 bit SDR 初始化与 Shell 均通过。
 - CODE471 64904 字节；LBA 0 起连续读取 1024 扇区（512 KiB）与参考镜像 SHA256 一致。
 - 实测基线提交：`d0d4368c71ca30344b8b7d90c8c79cae35e17487`；第一轮整理 `7404cb2` 已通过编译、冷启动及 1024 扇区读取回归。
-- 后续已实机验证 HS200/ADMA2、用户区首尾读写、单组及整盘擦除（首中尾抽样全零）、自研 C 上位机启动/热更新/应用上传及 USB Shell。尚未验证长期稳定性、其他板卡和 Flash 独立启动。
+- 后续已实机验证 HS200/ADMA2、用户区首尾读写、单组及整盘擦除（首中尾抽样全零）、自研 C 上位机启动/热更新/应用上传及 USB Shell。尚未验证长期稳定性和其他板卡。
 
-## 正式构建与启动（推荐）
+2026-12-03 自主启动新增实机基线（`33834a9`）：
+
+- eMMC LBA64 的自研 CODE471（RKNS IDB）初始化 DDR，PIO 从 LBA2048 读取 RLB1 并校验 CODE472，不返回 BootROM、不依赖原厂 DDR/USBPlug/U-Boot。
+- CODE472 在 IRAM `0xff0c1000` 执行；IRAM 与 DDR 两种 USB DMA 布局均通过自主冷启动。MST23 对照修复后，100ms SOF=803、USB DMA 总线错误=0，480Mbps RockUSB 枚举正常。
+- DDR USB DMA 与 eMMC ADMA2 共享 `0x02130000`，64KiB 读取完成，53,760 字节 payload 独立 cmp 通过。
+- 冷启动写擦新实验仅允许 LBA65536..66559（512KiB），尚未实机验证；保留原救援写入器及只读基线。
+
+详见 [自主启动、IRAM 和 USB 防火墙](docs/emmc-direct-boot.md) 与 [冷启动 eMMC 写擦验证手册](docs/emmc-cold-rw.md)。
+
+## 正式构建与启动（RAM 救援路径）
 
 依赖：CMake 3.20+、GNU AArch64 交叉工具链、Python 3（固件构建辅助）、libusb、GNU Readline。
 
@@ -63,7 +72,7 @@ sudo rkdeveloptool db build/rom-return/bin/rk3588-loader.bin
 - `reference/rkbin/`：原厂对照固件及打包工具。
 - `docs/`：技术文档。
 
-MIPI 原生 C 版经板卡使用者确认实机正常，现统一生成 `mipi.bin`，复用公共 DAP1 入口。第一阶段已将硬件会话、绘图和演示拆分（待回归），仍使用原有冷态保护。旧汇编及其专用诊断构建已删除，可从 `5ba481b` 恢复历史实验。仍仅支持指定面板冷启动后一次运行，重复初始化未验证。详见 [MIPI C 驱动](docs/mipi-c-port.md)。早期 SRAM Shell、SAP1 应用及无 USB 功能的旧 CODE472 测试已删除，历史记录可按 Git 提交查阅。后续重点为 eMMC 提速、多块读写安全验证和从存储自主启动，而非继续压缩 DDR。
+MIPI 原生 C 版经板卡使用者确认实机正常，现统一生成 `mipi.bin`，复用公共 DAP1 入口。第一阶段已将硬件会话、绘图和演示拆分（待回归），仍使用原有冷态保护。旧汇编及其专用诊断构建已删除，可从 `5ba481b` 恢复历史实验。仍仅支持指定面板冷启动后一次运行，重复初始化未验证。详见 [MIPI C 驱动](docs/mipi-c-port.md)。早期 SRAM Shell、SAP1 应用及无 USB 功能的旧 CODE472 测试已删除，历史记录可按 Git 提交查阅。后续重点为自主启动下的 eMMC 写擦安全验证、固件更新和合并启动镜像，而非继续压缩 DDR。
 
 详见 [DDR 实机记录](drivers/ddr/README.md)、[维护边界](docs/repository-layout.md)、[MIPI 整合说明](docs/ddr-mipi-integration.md)。
 
