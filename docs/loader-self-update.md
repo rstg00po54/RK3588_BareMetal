@@ -52,3 +52,7 @@ sudo build/rkboot/rkboot update-loader build/iram-update/bin/code472.bin "$D/old
 sudo build/rkboot/rkboot write 2048 "$D/old-slot.bin" --yes
 ```
 备份为完整129扇区，仅覆盖原固定槽。也可使用已知可启动的 loader-payload.bin 恢复。不得执行 erase-all。没有硬件实测之前不要将此功能视作稳定发布。
+
+## 实机验证记录（2026-12-03，376890b）
+
+固件及 C 上位机编译通过。旧 MaskROM RAM writer 安装 build/iram-update/bin/loader-payload.bin：109/109 扇区，WRITE + READBACK PASS。随后运行支持 UPD1 的 Loader，使用 update-loader 对同一 CODE472 进行更新：完整旧槽备份129/129扇区，上传 CRC32 PASS（55296 bytes，5b794d9d），LOADER UPDATE + READBACK PASS。说明专用更新协议、固定槽正文及头的写入校验和主机独立比较已实机通过。更新后断电冷启动尚未报告，异版本升级、掉电容错、双槽回滚尚未验证。保留本次 old-slot.bin 及原 MaskROM 救援写入器。
