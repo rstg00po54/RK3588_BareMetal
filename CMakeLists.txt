@@ -186,11 +186,35 @@ if(DDR_NO_RETURN)
         FLAGS ${FREESTANDING} ${ABS_FLAGS} -flto -ffunction-sections -fdata-sections ${ddr_extra} ${ddr_profile})
     list(APPEND ddr_objects "${direct_usb}")
 endif()
+option(LOADER_DDR_RESIDENT "Run CODE472 in DDR, derive image capacity from region bounds" OFF)
+file(READ "${ROOT}/include/loader_memory_map.h" loader_layout)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ROOT}/include/loader_memory_map.h")
+foreach(key LM_DDR_IMAGE_BASE LM_DDR_IMAGE_END LM_DDR_BSS_END LM_DDR_STACK_TOP LM_STAGE_BASE LM_APP_BASE LM_GUARD_BYTES LM_LOADER_SLOT_LBA LM_LOADER_SLOT_END LM_LOADER_LEGACY_MAX)
+    string(REGEX MATCH "#define[ \t]+${key}[ \t]+(0x[0-9a-fA-F]+|[0-9]+)" found "${loader_layout}")
+    if(NOT found)
+        message(FATAL_ERROR "Missing loader layout boundary: ${key}")
+    endif()
+    math(EXPR ${key} "${CMAKE_MATCH_1}")
+endforeach()
+math(EXPR loader_runtime_span "${LM_DDR_IMAGE_END}-${LM_DDR_IMAGE_BASE}")
+math(EXPR loader_stage_span "(${LM_APP_BASE}-${LM_STAGE_BASE}-${LM_GUARD_BYTES}) & ~511")
+math(EXPR loader_media_span "(${LM_LOADER_SLOT_END}-${LM_LOADER_SLOT_LBA}-1)*512")
+set(loader_image_limit ${LM_LOADER_LEGACY_MAX})
+if(LOADER_DDR_RESIDENT)
+    set(loader_image_limit ${loader_runtime_span})
+    foreach(span loader_stage_span loader_media_span)
+        if(${span} LESS loader_image_limit)
+            set(loader_image_limit ${${span}})
+        endif()
+    endforeach()
+endif()
+message(STATUS "CODE472 image limit from layout: ${loader_image_limit} bytes")
+set(loader_resident_flag "-DLOADER_DDR_RESIDENT=$<BOOL:${LOADER_DDR_RESIDENT}>")
 if(DDR_EMMC_BOOT)
     foreach(src "${ROOT}/boot/startup/flash_boot.c" "${ROOT}/boot/loader/main.c"
         "${E}/rk3588_emmc.c" "${E}/rk3588_sdhci.c" "${E}/rk3588_mmc_card.c")
         compile_object(obj ddr-emmc "${src}" FLAGS ${FREESTANDING} ${ABS_FLAGS}
-            -flto -ffunction-sections -fdata-sections -DDDR_EMMC_BOOT
+            -flto -ffunction-sections -fdata-sections -DDDR_EMMC_BOOT ${loader_resident_flag}
             -DLOADER_VERBOSE_LOG=0 -DEMMC_SPEED_TEST=0 -DEMMC_MULTI_READ=0
             -DEMMC_ADMA2=0 -DEMMC_ADMA_FAST=0 -DEMMC_HS200=0
             "-I${E}" "-I${ROOT}/include" "-I${ROOT}/boot/loader")
@@ -322,9 +346,9 @@ if(LOADER_SELF_UPDATE)
     list(APPEND emmc_write_flags -DLOADER_SELF_UPDATE=1)
 endif()
 if(LOADER_COLD_RW_TEST)
-    if(NOT DDR_EMMC_BOOT OR NOT DDR_LARGE_SRAM OR NOT LOADER_IRAM OR
+    if(NOT DDR_EMMC_BOOT OR NOT DDR_LARGE_SRAM OR (NOT LOADER_IRAM AND NOT LOADER_DDR_RESIDENT) OR
        NOT LOADER_USB_MST23 OR NOT LOADER_USB_DMA_DDR OR LOADER_USB_LEGACY OR LOADER_DISPLAY)
-        message(FATAL_ERROR "Cold RW test requires IRAM + DDR USB DMA + MST23, no legacy USB or resident display")
+        message(FATAL_ERROR "Cold RW test requires resident loader + DDR USB DMA + MST23, no legacy USB or resident display")
     endif()
     if(NOT EMMC_WRITE_TEST_LBA STREQUAL "65536" OR NOT EMMC_WL_SECTORS STREQUAL "1024" OR
        NOT EMMC_ERASE_TEST_LBA STREQUAL "65536" OR EMMC_ERASE_FULL_USER OR
@@ -337,8 +361,8 @@ if(LOADER_COLD_RW_TEST)
     list(APPEND emmc_write_flags -DLOADER_COLD_RW_TEST=1)
     message(STATUS "Cold RW scratch: LBA 65536..66559 (512 KiB), erase group must be 1024 sectors")
 endif()
-if(LOADER_USB_DMA_DDR AND (NOT LOADER_IRAM OR NOT LOADER_USB_MST23))
-    message(FATAL_ERROR "LOADER_USB_DMA_DDR requires LOADER_IRAM=ON and LOADER_USB_MST23=ON")
+if(LOADER_USB_DMA_DDR AND ((NOT LOADER_IRAM AND NOT LOADER_DDR_RESIDENT) OR NOT LOADER_USB_MST23))
+    message(FATAL_ERROR "LOADER_USB_DMA_DDR requires resident loader and MST23")
 endif()
 if(LOADER_USB_MST23)
     if(NOT DDR_EMMC_BOOT OR LOADER_USB_LEGACY)
@@ -359,6 +383,19 @@ if(NOT LOADER_BUILD_TAG STREQUAL "")
     list(APPEND loader_tag_flags "-DLOADER_BUILD_TAG=\"${LOADER_BUILD_TAG}\"")
 endif()
 set(loader_link "${P}/probe.ld")
+set(loader_link_flags "")
+if(LOADER_DDR_RESIDENT)
+    if(LOADER_IRAM OR NOT DDR_EMMC_BOOT OR NOT DDR_LARGE_SRAM OR
+       NOT LOADER_USB_MST23 OR NOT LOADER_USB_DMA_DDR OR NOT LOADER_COLD_RW_TEST)
+        message(FATAL_ERROR "DDR resident requires the explicit autonomous cold RW profile, IRAM=OFF")
+    endif()
+    set(loader_link "${P}/probe-ddr.ld")
+    list(APPEND loader_link_flags
+        "-Wl,--defsym=__ddr_image_base=${LM_DDR_IMAGE_BASE}"
+        "-Wl,--defsym=__ddr_image_max=${loader_image_limit}"
+        "-Wl,--defsym=__ddr_bss_end=${LM_DDR_BSS_END}"
+        "-Wl,--defsym=__ddr_stack_top=${LM_DDR_STACK_TOP}")
+endif()
 if(LOADER_IRAM)
     if(NOT DDR_LARGE_SRAM OR NOT DDR_EMMC_BOOT OR LOADER_USB_LEGACY)
         message(FATAL_ERROR "LOADER_IRAM requires DDR_LARGE_SRAM=ON, DDR_EMMC_BOOT=ON, LOADER_USB_LEGACY=OFF")
@@ -368,13 +405,13 @@ if(LOADER_IRAM)
     endif()
     set(loader_link "${P}/probe-iram.ld")
 endif()
-compile_object(loader_entry loader "${P}/entry.S" FLAGS -Demmc_probe_main=usb_main "-DLOADER_IRAM=$<BOOL:${LOADER_IRAM}>")
+compile_object(loader_entry loader "${P}/entry.S" FLAGS -Demmc_probe_main=usb_main ${loader_resident_flag} "-DLOADER_IRAM=$<BOOL:${LOADER_IRAM}>")
 compile_object(mmu_probe loader "${P}/mmu_probe.S")
 set(loader_objects "${loader_entry}" "${mmu_probe}")
 foreach(src "${ROOT}/drivers/usb/usb_rock_emmc472.c"
     "${ROOT}/drivers/usb/rk3588_usb2_hw.c" "${ROOT}/drivers/usb/usb_bot.c" "${ROOT}/drivers/usb/usb_descriptors.c" "${ROOT}/drivers/usb/dwc3_ep.c" "${P}/main.c" "${P}/mmu_layout.c"
     "${E}/rk3588_emmc.c" "${E}/rk3588_sdhci.c" "${E}/rk3588_mmc_card.c" "${MEMOPS}")
-    compile_object(obj loader "${src}" FLAGS ${FREESTANDING} ${ABS_FLAGS} ${loader_tag_flags} "-DLOADER_VERBOSE_LOG=$<BOOL:${LOADER_VERBOSE_LOG}>" "-DEMMC_SPEED_TEST=${EMMC_SPEED_TEST}" "-DEMMC_MULTI_READ=$<BOOL:${EMMC_MULTI_READ}>" "-DEMMC_ADMA2=$<BOOL:${EMMC_ADMA2}>" "-DEMMC_ADMA_FAST=$<BOOL:${EMMC_ADMA_FAST}>" "-DEMMC_HS200=$<BOOL:${EMMC_HS200}>" ${emmc_write_flags} "-DLOADER_DISPLAY=$<BOOL:${LOADER_DISPLAY}>" "-DLOADER_USB_LEGACY=$<BOOL:${LOADER_USB_LEGACY}>" "-DLOADER_IRAM=$<BOOL:${LOADER_IRAM}>" "-DLOADER_USB_MST23=$<BOOL:${LOADER_USB_MST23}>" "-DLOADER_USB_DMA_DDR=$<BOOL:${LOADER_USB_DMA_DDR}>" "-I${E}" "-I${P}" "-I${ROOT}/include" "-I${M}/include")
+    compile_object(obj loader "${src}" FLAGS ${FREESTANDING} ${ABS_FLAGS} ${loader_resident_flag} -ffunction-sections -fdata-sections ${loader_tag_flags} "-DLOADER_VERBOSE_LOG=$<BOOL:${LOADER_VERBOSE_LOG}>" "-DEMMC_SPEED_TEST=${EMMC_SPEED_TEST}" "-DEMMC_MULTI_READ=$<BOOL:${EMMC_MULTI_READ}>" "-DEMMC_ADMA2=$<BOOL:${EMMC_ADMA2}>" "-DEMMC_ADMA_FAST=$<BOOL:${EMMC_ADMA_FAST}>" "-DEMMC_HS200=$<BOOL:${EMMC_HS200}>" ${emmc_write_flags} "-DLOADER_DISPLAY=$<BOOL:${LOADER_DISPLAY}>" "-DLOADER_USB_LEGACY=$<BOOL:${LOADER_USB_LEGACY}>" "-DLOADER_IRAM=$<BOOL:${LOADER_IRAM}>" "-DLOADER_USB_MST23=$<BOOL:${LOADER_USB_MST23}>" "-DLOADER_USB_DMA_DDR=$<BOOL:${LOADER_USB_DMA_DDR}>" "-I${E}" "-I${P}" "-I${ROOT}/include" "-I${M}/include")
     list(APPEND loader_objects "${obj}")
 endforeach()
 if(LOADER_DISPLAY)
@@ -386,15 +423,15 @@ list(SORT loader_objects)
 set(loader_elf "${OBJ}/code472.elf")
 add_custom_command(OUTPUT "${loader_elf}"
     COMMAND "${AARCH64_CC}" -nostdlib -static -no-pie
-        "-Wl,--build-id=none,--no-undefined,-T,${loader_link},-Map,${OBJ}/code472.map"
+        "-Wl,--gc-sections,--build-id=none,--no-undefined,-T,${loader_link},-Map,${OBJ}/code472.map" ${loader_link_flags}
         ${loader_objects} -o "${loader_elf}"
     DEPENDS ${loader_objects} "${loader_link}" VERBATIM)
-raw_binary(code472 "${loader_elf}" 65536 raw)
+raw_binary(code472 "${loader_elf}" ${loader_image_limit} raw)
 set(emmc_payload "")
 if(DDR_EMMC_BOOT)
     add_custom_command(OUTPUT "${OUT}/loader-payload.bin"
         COMMAND "${Python3_EXECUTABLE}" "${ROOT}/tools/pack-loader-payload.py"
-            "${OUT}/code472.bin" "${OUT}/loader-payload.bin"
+            "${OUT}/code472.bin" "${OUT}/loader-payload.bin" --limit ${loader_image_limit}
         DEPENDS "${OUT}/code472.bin" "${ROOT}/tools/pack-loader-payload.py" VERBATIM)
     set(emmc_payload "${OUT}/loader-payload.bin")
     add_custom_target(emmc-payload DEPENDS "${emmc_payload}")
@@ -409,7 +446,7 @@ endif()
 option(LOADER_SINGLE_IMAGE "Build standalone MaskROM loader.bin with embedded CODE472" OFF)
 set(single_image "")
 if(LOADER_SINGLE_IMAGE)
-    if(NOT DDR_EMMC_BOOT OR NOT DDR_LARGE_SRAM OR NOT LOADER_IRAM OR
+    if(NOT DDR_EMMC_BOOT OR NOT DDR_LARGE_SRAM OR (NOT LOADER_IRAM AND NOT LOADER_DDR_RESIDENT) OR
        NOT LOADER_USB_MST23 OR NOT LOADER_USB_DMA_DDR)
         message(FATAL_ERROR "LOADER_SINGLE_IMAGE requires autonomous IRAM + DDR DMA + MST23 configuration")
     endif()
@@ -421,7 +458,7 @@ if(LOADER_SINGLE_IMAGE)
         -flto -ffunction-sections -fdata-sections -DVENDOR1848_PREFIX -DDDR_RETURN_ROM -DDDR_SINGLE_IMAGE ${ddr_extra} ${ddr_profile}
         "-I${D}/core" "-I${D}/vendor" "-I${D}" "-I${D}/physical")
     compile_object(single_handoff single "${ROOT}/boot/startup/single_boot.c" FLAGS ${FREESTANDING} ${ABS_FLAGS}
-        -flto -ffunction-sections -fdata-sections)
+        -flto -ffunction-sections -fdata-sections ${loader_resident_flag} "-I${ROOT}/include")
     set(single_objects ${ddr_objects})
     list(REMOVE_ITEM single_objects "${OBJ}/ddr/boot.o")
     list(APPEND single_objects "${single_main}" "${single_handoff}" "${single_payload}")
@@ -434,7 +471,7 @@ if(LOADER_SINGLE_IMAGE)
             "-Wl,-T,${single_link},-Map,${OBJ}/loader.map"
             ${single_objects} -o "${single_elf}"
         DEPENDS ${single_objects} "${single_link}" VERBATIM)
-    raw_binary(loader "${single_elf}" 197120 raw)
+    raw_binary(loader "${single_elf}" 524288 raw)
     set(single_image "${OUT}/loader.bin")
     add_custom_target(single-loader DEPENDS "${single_image}")
 endif()

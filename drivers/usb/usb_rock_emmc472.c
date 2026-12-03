@@ -62,7 +62,16 @@ static uint8_t sector_data[512];
 /* 仅允许可信物理 USB 调试连接。沿用 SRAM 上传的顺序写入、
  * CRC32 校验、显式执行语义，不开放任意地址写入或 Flash 写入。 */
 #define HOT_BASE LM_STAGE_BASE
-#define HOT_MAX LM_TRANSFER_BYTES
+#define HOT_MAX LM_LOADER_IMAGE_MAX
+#if LOADER_DDR_RESIDENT
+uint32_t loader_boot_cookie, loader_boot_limit;
+static unsigned boot_image_limit(void) {
+    return loader_boot_cookie==LM_BOOT_COOKIE && loader_boot_limit==LM_DDR_IMAGE_MAX ?
+        loader_boot_limit : LM_LOADER_LEGACY_MAX;
+}
+#else
+static unsigned boot_image_limit(void) { return LM_LOADER_LEGACY_MAX; }
+#endif
 #define HOT_CHUNK 512u
 #define HOT_PRE ((volatile uint32_t *)(HOT_BASE - 64))
 #define HOT_POST ((volatile uint32_t *)(HOT_BASE + HOT_MAX))
@@ -686,6 +695,11 @@ static int hot_command(const volatile unsigned char *p, unsigned op) {
         put_le(out + 96, 0x31545352u); /* RST1 */
 #if LOADER_SELF_UPDATE
         put_le(out + 100, 0x31445055u); /* UPD1 */
+#if LOADER_DDR_RESIDENT
+        put_le(out + 104, 0x32445055u); /* UPD2 layout capability */
+        put_le(out + 108, HOT_MAX);
+        put_le(out + 112, boot_image_limit());
+#endif
 #endif
         return rock_data(128);
     }
@@ -716,7 +730,7 @@ static int hot_command(const volatile unsigned char *p, unsigned op) {
         unsigned size=get_le(p+20);
         uint32_t crc=get_le(p+24);
         unsigned ready=hot_state==2 && hot_size==size && hot_done==size &&
-            size>=512u && size<=HOT_MAX && !(size%512u) && hot_crc==crc &&
+            size>=512u && size<=HOT_MAX && size<=boot_image_limit() && !(size%512u) && hot_crc==crc &&
             get_le(p+16)==0x31445055u && storage_ready && !app_mipi_used &&
             !app_pending && !hot_jump && !reboot_pending && read_guards() &&
             hot_checksum()==crc &&
@@ -1423,7 +1437,8 @@ void usb_main(void) {
     volatile uint32_t *ring = (volatile uint32_t *)RING;
     uint64_t hz, pc;
     __asm__ volatile("mrs %0,cntfrq_el0" : "=r"(hz));
-    __asm__ volatile("adr %0,_start" : "=r"(pc));
+    extern const unsigned char _start[];
+    pc=(uintptr_t)_start;
     raw_text("\r\n=================RK3588 CODE472 LOADER======================\r\n");
     log_line_start = 1;
 #ifdef LOADER_BUILD_TAG
@@ -1442,6 +1457,11 @@ void usb_main(void) {
     val("USB DDR EP0 TRB ",USB_DMA_ADDR(0x200u));
     val("USB DDR large buffer ",READ_BUF_ADDR);
 #endif
+#elif LOADER_DDR_RESIDENT
+    val("CODE472 entry ",pc);
+    msg("DDR resident / DDR USB DMA\n");
+    dec("Image upload capacity: ",HOT_MAX," bytes");
+    dec("Persistent boot capacity: ",boot_image_limit()," bytes");
 #else
     debug_val("code472 base ", pc);
 #endif
@@ -1683,7 +1703,7 @@ usb_start:
             debug_msg("hot ========== old loader end / jump to new code472 ==========\n");
             msg("hot update: starting new loader\n");
             uint64_t entry = HOT_BASE;
-            __asm__ volatile("dsb sy; ic iallu; dsb sy; isb; br %0" :: "r"(entry) : "memory");
+            __asm__ volatile("dsb sy; ic iallu; dsb sy; isb; mov x0,xzr; mov x1,xzr; br %0" :: "r"(entry) : "x0","x1","memory");
             __builtin_unreachable();
         }
         msg("hot run halt failed; no jump\n");

@@ -39,7 +39,8 @@
         "EMMC_ERASE_TEST_LBA": "",
         "EMMC_WL_FAST_VERIFY": "OFF",
         "EMMC_WL_TUNED_VERIFY": "OFF",
-        "RKBOOT_HOST": "ON"
+        "RKBOOT_HOST": "ON",
+        "LOADER_DDR_RESIDENT": "OFF"
       }
     },
     {
@@ -77,6 +78,27 @@
         "LOADER_DISPLAY": "ON",
         "LOADER_BUILD_TAG": "readonly-20261203-01"
       }
+    },
+    {
+      "name": "ddr",
+      "displayName": "DDR 常驻 CODE472（新启动布局）",
+      "inherits": "daily",
+      "binaryDir": "${sourceDir}/build/preset-ddr",
+      "cacheVariables": {
+        "LOADER_IRAM": "OFF",
+        "LOADER_DDR_RESIDENT": "ON",
+        "LOADER_BUILD_TAG": "ddr-20261203-01"
+      }
+    },
+    {
+      "name": "ddr-single",
+      "displayName": "DDR 常驻 MaskROM RAM 验证",
+      "inherits": "ddr",
+      "binaryDir": "${sourceDir}/build/preset-ddr-single",
+      "cacheVariables": {
+        "LOADER_SINGLE_IMAGE": "ON",
+        "LOADER_BUILD_TAG": "ddr-single-20261203-01"
+      }
     }
   ],
   "buildPresets": [
@@ -109,6 +131,23 @@
       "configurePreset": "daily",
       "targets": [
         "firmware",
+        "rkboot"
+      ]
+    },
+    {
+      "name": "ddr",
+      "configurePreset": "ddr",
+      "targets": [
+        "emmc-payload",
+        "rkboot",
+        "firmware"
+      ]
+    },
+    {
+      "name": "ddr-single",
+      "configurePreset": "ddr-single",
+      "targets": [
+        "single-loader",
         "rkboot"
       ]
     }

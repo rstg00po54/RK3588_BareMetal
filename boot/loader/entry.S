@@ -19,7 +19,13 @@ _start:
     ldr x1, =_start
     cmp x0, x1
     b.eq enter
+#if LOADER_DDR_RESIDENT
+    /* Both source and destination are 4KiB aligned; no ADR +/-1MiB cap. */
+    adrp x2, __image_end
+    add x2, x2, :lo12:__image_end
+#else
     adr x2, __image_end
+#endif
 1:
     ldr w3, [x0], #4
     str w3, [x1], #4

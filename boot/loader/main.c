@@ -1289,20 +1289,26 @@ static void update_put32(volatile uint8_t *p, uint32_t v) {
     for (unsigned i=0;i<4;++i) p[i]=(uint8_t)(v>>(8*i));
 }
 int emmc_probe_install_loader(const volatile uint8_t *image, unsigned size, uint32_t crc) {
-    if ((uintptr_t)image!=LM_STAGE_BASE || size<512u || size>LM_TRANSFER_BYTES ||
-        size%512u || card.sectors<=2176u ||
+    if ((uintptr_t)image!=LM_STAGE_BASE || size<512u || size>LM_LOADER_IMAGE_MAX ||
+        size%512u || card.sectors<=LM_LOADER_SLOT_LBA ||
+        size/512u > card.sectors-LM_LOADER_SLOT_LBA-1u ||
         image[0]!=0xdf || image[1]!=0x4f || image[2]!=0x03 || image[3]!=0xd5 ||
         loader_crc32(image,size)!=crc || adma_guard(ADMA_DATA,ADMA_BYTES,0))
         return -1;
     volatile uint8_t *buf=(volatile uint8_t *)(uintptr_t)ADMA_DATA;
-    for (unsigned i=0;i<size;++i) buf[i]=image[i];
-    if (loader_crc32(buf,size)!=crc) return -1;
 #if EMMC_WL_TUNED_VERIFY
     emmc_write_policy_invalidate();
 #endif
     puts("Loader update: body write + readback\r\n");
-    int rc=emmc_write_verified(2049u,size/512u);
-    if (rc) goto done;
+    int rc=0;
+    for (unsigned off=0;off<size;) {
+        unsigned n=size-off>LM_TRANSFER_BYTES?LM_TRANSFER_BYTES:size-off;
+        for (unsigned i=0;i<n;++i) buf[i]=image[off+i];
+        if (loader_crc32(buf,n)!=loader_crc32(image+off,n)) { rc=-6; goto done; }
+        rc=emmc_write_verified(LM_LOADER_SLOT_LBA+1u+off/512u,n/512u);
+        if (rc) goto done;
+        off+=n;
+    }
     for (unsigned i=0;i<512;++i) buf[i]=0;
     update_put32(buf,0x31424c52u);
     update_put32(buf+4,1u);
@@ -1311,7 +1317,7 @@ int emmc_probe_install_loader(const volatile uint8_t *image, unsigned size, uint
     update_put32(buf+16,0xd5034fdfu);
     update_put32(buf+20,loader_crc32(buf,20));
     puts("Loader update: header write + readback\r\n");
-    rc=emmc_write_verified(2048u,1u);
+    rc=emmc_write_verified(LM_LOADER_SLOT_LBA,1u);
 done:
 #if EMMC_WL_TUNED_VERIFY
     emmc_write_policy_invalidate();
