@@ -1376,6 +1376,32 @@ static int poll_ep(void) {
     }
     return 1;
 }
+/* First global reset must also trigger PMU reset. RK3588 TRM
+ * CRU_GLB_RST_CON (0xc10) bits 3:2; ordinary R/W, not GRF hiword mask.
+ * See TF-A rk3588/drivers/soc/soc.c system_reset_init().
+ * Keep all unrelated watchdog/TSADC/CRC reset selectors unchanged. */
+static void system_reboot(void) {
+    const uintptr_t rst_con = 0xfd7c0c10UL;
+    const uint32_t pmu_first = (1u << 3) | (1u << 2);
+    uint32_t old = loader_mmio_read32(rst_con);
+    val("reboot CRU_GLB_RST_CON before ", old);
+    loader_mmio_write32(rst_con, old | pmu_first);
+    barrier();
+    uint32_t got = loader_mmio_read32(rst_con);
+    val("reboot CRU_GLB_RST_CON after ", got);
+    if (got != (old | pmu_first)) {
+        msg("reboot: reset routing readback failed; use RESET button\n");
+        return;
+    }
+    msg("reboot: first global reset + PMU\n");
+    delay(50);
+    barrier();
+    loader_mmio_write32(0xfd7c0c08UL, 0xfdb9u);
+    barrier();
+    delay(1000);
+    msg("reboot: reset did not occur; power cycle required\n");
+}
+
 void usb_main(void) {
     volatile uint32_t *ring = (volatile uint32_t *)RING;
     uint64_t hz, pc;
@@ -1613,15 +1639,13 @@ usb_start:
         goto usb_start;
     }
     if (reboot_pending==2) {
-        msg("reboot: global reset\n");
+        reboot_pending=0;
         delay(50);
-        if (!halt_device()) msg("reboot: USB halt not confirmed\n");
-        /* CRU_GLB_SRST_FST_VALUE: RK3588 first global reset. */
-        barrier();
-        *(volatile uint32_t *)0xfd7c0c08ul=0xfdb9u;
-        barrier();
-        delay(1000);
-        msg("reboot: reset did not occur; power cycle required\n");
+        if (!halt_device()) {
+            msg("reboot: USB halt not confirmed; refusing reset\n");
+            goto fail;
+        }
+        system_reboot();
         goto fail;
     }
     if (hot_jump == 2 && hot_state == 2 && hot_cpu_ok() && hot_guards() &&
@@ -1676,11 +1700,6 @@ shell_only:
         usb_retry=0;
         goto usb_start;
     }
-    msg("reboot: global reset\n");
-    delay(50);
-    barrier();
-    *(volatile uint32_t *)0xfd7c0c08ul=0xfdb9u;
-    barrier();
-    delay(1000);
-    msg("reboot: reset did not occur; power cycle required\n");
+    reboot_pending=0;
+    system_reboot();
 }

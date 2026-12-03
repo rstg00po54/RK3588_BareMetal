@@ -234,7 +234,13 @@ static void shell_command(void) {
 #endif
                  );
     } else if (same(s,"clear") || same(s,"cls")) raw_text("\033[2J\033[H");
-    else if (same(s,"version")) raw_text("rk3588 resident loader v11.1; app abi 1\r\n");
+    else if (same(s,"version")) {
+#ifdef LOADER_BUILD_TAG
+        raw_text("rk3588 resident loader; build " LOADER_BUILD_TAG "; app abi 1\r\n");
+#else
+        raw_text("rk3588 resident loader; app abi 1\r\n");
+#endif
+    }
     else if (same(s,"reboot")) {
         if (shell_usb_busy() || reboot_prepare())
             raw_text("reboot refused; USB busy or display error\r\n");

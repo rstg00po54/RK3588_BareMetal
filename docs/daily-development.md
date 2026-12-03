@@ -83,3 +83,11 @@ daily-20261203-06 实机更新、flashboot CRC32、版本标记、USB HS 枚举�
 ## DWC3 端点命令及 TRB 模块
 
 用户报告 daily-20261203-07 flashboot CRC32、版本标记、eMMC/USB 初始化及 480Mbps 枚举正常；未附该版 CTest 或独立 info/read 结果。daily-20261203-08 新增 dwc3_ep.c/.h，独立端点命令与 TRB 构造。保留 PHY 唤醒、参数寄存器写顺序、两个50ms等待、错误日志、EP0 result 记录和 STARTTRANSFER 前 DSB。EP0、Bulk、写入 OUT 共用 TRB 构造；缓冲区、权限、状态机不变。新增 dwc3_ep_model 主机模拟测试覆盖寄存器顺序、legacy、两处超时、命令错误、64位地址及 TRB 哨兵。尚未编译或实机验证 -08。回归应执行全部主机测试、info、USB probe 与独立只读 cmp，再继续拆分状态机。
+
+## 软件复位修正（daily-20261203-09）
+
+-08 自主启动和 USB 枚举通过，用户软件 reboot 触发 CRU first global reset 后重新进入 CODE471，但冷态检查在 0xfd58a208 读到 0x32c512c5，拒绝 DDR 重训。硬件 RESET 已验证能启动。不能删除冷态检查。
+
+对照 RK3588 TRM CRU_GLB_RST_CON（0x0c10）及 TF-A `plat/rockchip/rk3588/drivers/soc/soc.c` 的 system_reset_init：first global reset 应配置联动 PMU。新增共用 system_reboot()，仅 RMW 设置 bit3/bit2（0x0c），读回验证，保留其它复位源配置，再触发原 first global reset 0xfdb9。USB 路径须确认 halt；失败清 pending，不自动重复触发。UART version 命令也移除旧 v11.1，报告实际 Build tag。
+
+依据：https://github.com/ARM-software/arm-trusted-firmware/blob/master/plat/rockchip/rk3588/drivers/soc/soc.c 。本轮只试 PMU 联动，未修改 PMU reset 输出、PMIC 或 DDR 冷态检查，不保证等价于硬件 RESET。先使用硬件 RESET 恢复旧 Loader，再 USB 更新 -09，使用硬件 RESET 启动新版，确认版本及 info 后单独执行 reboot 并记录 CRU before/after 和完整 CODE471 日志。若仍 not cold，使用硬件 RESET 或断电恢复，下一轮核查 PMU/板级复位链。尚未编译或实机验证，不自动将 reboot 串入更新脚本。
