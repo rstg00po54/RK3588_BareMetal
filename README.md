@@ -36,7 +36,7 @@ ctest --test-dir build/preset-ddr-single --output-on-failure
 sudo build/preset-ddr-single/host/rkboot/rkboot boot build/preset-ddr-single/bin/loader.bin
 ```
 
-`ddr` 生成独立 CODE471、IDB、CODE472 和 RLB1；`ddr-single` 另外生成嵌入 OS 的 loader.bin。两者显式开启仅限 LBA65536..66559 的 scratch 写擦及受限更新；`readonly` 不启用这些操作。RAM 启动不是扩展持久化槽授权，旧的两阶段 EP0 USB 救援仍限 64KiB，当前大于 64KiB 的 OS 使用单镜像 RAM 启动，不扩大旧救援协议。持久化启动与更新另行实测，不因编译成功就写盘。
+`ddr` 生成独立 CODE471、IDB、CODE472 和 RLB1；`ddr-single` 另外生成嵌入 OS 的 loader.bin。两者显式开启仅限 LBA65536..66559 的 scratch 写擦及受限更新。不再提供独立 readonly 预设；未显式启用写擦的裸 CMake 配置仍默认只读。RAM 启动不是扩展持久化槽授权，旧的两阶段 EP0 USB 救援仍限 64KiB，当前大于 64KiB 的 OS 使用单镜像 RAM 启动，不扩大旧救援协议。持久化启动与更新另行实测，不因编译成功就写盘。
 
 旧 ROM-return、SRAM 常驻、DDR 参数实验构建退出现行 CMake。历史完整基线见 [归档构建说明](archive/build/README.md)。
 

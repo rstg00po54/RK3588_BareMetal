@@ -7,9 +7,9 @@
   },
   "configurePresets": [
     {
-      "name": "ddr-base",
-      "hidden": true,
-      "generator": "Unix Makefiles",
+      "name": "ddr",
+      "displayName": "DDR 常驻 OS（显式 scratch 写擦）",
+      "binaryDir": "${sourceDir}/build/preset-ddr",
       "cacheVariables": {
         "LOADER_DISPLAY": "OFF",
         "EMMC_SPEED_TEST": "2",
@@ -23,33 +23,18 @@
         "EMMC_WL_CACHE_VERIFY": "OFF",
         "EMMC_WL_DMA_EXT_CSD": "OFF",
         "EMMC_WL_COMPACT_POLICY": "OFF",
-        "LOADER_BUILD_TAG": "",
-        "LOADER_COLD_RW_TEST": "OFF",
-        "LOADER_SELF_UPDATE": "OFF",
-        "LOADER_SINGLE_IMAGE": "OFF",
-        "EMMC_WRITE_TEST_LBA": "",
-        "EMMC_WL_SECTORS": "0",
-        "EMMC_ERASE_TEST_LBA": "",
-        "EMMC_WL_FAST_VERIFY": "OFF",
-        "EMMC_WL_TUNED_VERIFY": "OFF",
-        "RKBOOT_HOST": "ON"
-      }
-    },
-    {
-      "name": "ddr",
-      "displayName": "DDR 常驻 OS（显式 scratch 写擦）",
-      "inherits": "ddr-base",
-      "binaryDir": "${sourceDir}/build/preset-ddr",
-      "cacheVariables": {
+        "LOADER_BUILD_TAG": "ddr-20261203-01",
         "LOADER_COLD_RW_TEST": "ON",
         "LOADER_SELF_UPDATE": "ON",
+        "LOADER_SINGLE_IMAGE": "OFF",
         "EMMC_WRITE_TEST_LBA": "65536",
         "EMMC_WL_SECTORS": "1024",
         "EMMC_ERASE_TEST_LBA": "65536",
         "EMMC_WL_FAST_VERIFY": "ON",
         "EMMC_WL_TUNED_VERIFY": "ON",
-        "LOADER_BUILD_TAG": "ddr-20261203-01"
-      }
+        "RKBOOT_HOST": "ON"
+      },
+      "generator": "Unix Makefiles"
     },
     {
       "name": "ddr-single",
@@ -60,26 +45,9 @@
         "LOADER_SINGLE_IMAGE": "ON",
         "LOADER_BUILD_TAG": "ddr-single-20261203-01"
       }
-    },
-    {
-      "name": "readonly",
-      "displayName": "DDR 常驻 OS 只读模式",
-      "inherits": "ddr-base",
-      "binaryDir": "${sourceDir}/build/preset-readonly",
-      "cacheVariables": {
-        "LOADER_BUILD_TAG": "ddr-readonly"
-      }
     }
   ],
   "buildPresets": [
-    {
-      "name": "readonly",
-      "configurePreset": "readonly",
-      "targets": [
-        "emmc-payload",
-        "rkboot"
-      ]
-    },
     {
       "name": "ddr",
       "configurePreset": "ddr",
