@@ -1,0 +1,234 @@
+static int arm4(void) {
+    phase4 = 1;
+    return xfer4(0, setup4, 8, 2);
+}
+
+static int status4(unsigned ep) {
+    phase4 = 4;
+    return xfer4(ep, setup4, 0, three4 ? 4 : 3);
+}
+
+static int reject4(void) {
+    return cmd4(0, 4, 0, 0, 0) && arm4();
+}
+
+static int reply4(const unsigned char *p, unsigned n, unsigned len, unsigned other) {
+    if (n > len)
+        n = len;
+    for (unsigned i = 0; i < n; ++i)
+        data4[i] = p[i];
+    if (other && n > 1)
+        data4[1] = 7;
+    phase4 = 2;
+    status_ep4 = 0;
+    three4 = 1;
+    return xfer4(1, data4, n, 5);
+}
+
+static int handle4(void) {
+    struct usb_setup_packet setup;
+    usb_setup_decode(setup4, &setup);
+    unsigned bm = setup.bm, req = setup.request, v = setup.value,
+             idx = setup.index, len = setup.length;
+    ++setups4;
+    if (bm == 0xc0 && req == 0x51 && !v && !idx && len && config4) {
+        static const unsigned char pong[] = {'D','D','R','U','S','B','V','B'};
+        return reply4(pong, sizeof(pong), len, 0);
+    }
+    if (setups4 <= 16)
+        debug_val("setup ", ((uint64_t)bm << 56) | ((uint64_t)req << 48) |
+            ((uint64_t)v << 32) | ((uint64_t)idx << 16) | len);
+    if (bm == 0x80 && req == 6 && (v >> 8) == 3 && len) {
+        struct usb_descriptor_view descriptor;
+        if (usb_string_descriptor_lookup(v & 255, idx, &descriptor))
+            return reply4(descriptor.data, descriptor.size, len, 0);
+    }
+    if (bm == 0x80 && req == 6 && (v & 255) == 0 && idx == 0 && len) {
+        struct usb_descriptor_view descriptor;
+        if (usb_descriptor_lookup(v >> 8, S.speed, &descriptor)) {
+            if ((v >> 8) == 0x0f)
+                debug_val("bos reply length ", len < descriptor.size ? len : descriptor.size);
+            return reply4(descriptor.data, descriptor.size, len, descriptor.other_speed);
+        }
+    }
+    if (bm == 0 && req == 5 && v <= 127 && !idx && !len && !config4) {
+        wr(0xc700, (rd(0xc700) & ~(127U << 3)) | (v << 3));
+        phase4 = 3;
+        status_ep4 = 1;
+        three4 = 0;
+        return 1;
+    }
+    if (bm == 0 && req == 9 && v <= 1 && !idx && !len) {
+        /* V5 不回收活动 Bulk TRB；解除配置须冷启动。 */
+        if (S.bulk_phase && v != config4) return 0;
+        config4 = v;
+        if (!S.bulk_phase) config_reported = 0;
+        phase4 = 3;
+        status_ep4 = 1;
+        three4 = 0;
+        return 1;
+    }
+    if (bm == 0x80 && req == 8 && !v && !idx && len == 1) {
+        unsigned char b = (unsigned char)config4;
+        return reply4(&b, 1, len, 0);
+    }
+    if ((bm == 0x80 || bm == 0x81 || bm == 0x82) && req == 0 && !v && len == 2 &&
+        (idx == 0 || (bm == 0x82 && (idx == 0x80 || (config4 && (idx == 1 || idx == 0x81)))))) {
+        unsigned char b[2] = {0, 0};
+        return reply4(b, 2, len, 0);
+    }
+    if (bm == 0x81 && req == 10 && !v && !idx && len == 1 && config4) {
+        unsigned char b = 0;
+        return reply4(&b, 1, len, 0);
+    }
+    if (bm == 1 && req == 11 && !v && !idx && !len && config4) {
+        phase4 = 3;
+        status_ep4 = 1;
+        three4 = 0;
+        return 1;
+    }
+    ++stalls4;
+    if (stalls4 <= 8) debug_val("stall req ", ((uint64_t)bm << 8) | req);
+    return reject4();
+}
+
+/* Connect Done establishes the negotiated speed. DWC3 gadget drivers
+ * modify both control endpoint configurations at this point, without
+ * resetting resource allocation or overwriting the live SETUP TRB. */
+static int ep0_connect_config(unsigned speed) {
+    if (speed>1) return 0;
+    for (unsigned ep=0;ep<2;++ep) {
+        if (!cmd4(ep,1,(2u<<30)|(64u<<3),
+                  (ep<<25)|(1u<<8)|(1u<<10),0)) return 0;
+    }
+    ++ep0_modify_count;
+    debug_val("EP0 connect modify ",ep0_modify_count);
+    debug_val("EP0 setup start result ",ep0_start_cmd[0]);
+    debug_val("EP0 setup HWO ",trb4[3]&1u);
+    return 1;
+}
+/* 已配置但仅等待下一条 CBW 时，主机复位不能等同于 DMA 故障。
+ * 保持 RUN 和 EP0 SETUP 不动，在控制器内结束旧 Bulk OUT，
+ * 解除配置并等待新的 SET_ADDRESS / SET_CONFIGURATION。
+ * 其他阶段仍失败关闭，尤其不能重放未确认的写盘/自更新。 */
+static int usb_idle_recover(void) {
+    if (phase4 != 1) return 0;
+    if (!S.bulk_phase) return 1;
+    if (LOADER_USB_LEGACY || S.bulk_phase != 1 ||
+        hot_jump || app_pending || reboot_pending ||
+        !bulk_out_resource || !(trb4[3]&1u) || !(OUT_TRB[3]&1u) ||
+        (IN_TRB[3]&1u) || !bulk_guards() || !read_guards() || !hot_guards())
+        return 0;
+    val("USB idle reset: end Bulk OUT resource ",bulk_out_resource);
+    /* ENDTRANSFER 无 IOC：等待命令完成及旧 DWC3 DMA 收尾。
+     * 参考 Linux DWC3 gadget 的无 IOC 停止路径，至少等待 1 ms。
+     * 在确认结束前不得覆盖 TRB 或 DMA 缓冲。 */
+    if (!dwc3_ep_end_transfer(&ep_io, LOADER_USB_LEGACY, 2, bulk_out_resource))
+        return 0;
+    delay(1);
+    wr(0xc720,3);
+    if ((rd(0xc720)&15u)!=3u) return 0;
+    barrier();
+    OUT_TRB[3]=0;
+    IN_TRB[3]=0;
+    barrier();
+    if (!bulk_guards() || !read_guards() || !hot_guards()) return 0;
+    bulk_out_resource=0;
+    S.bulk_phase=0;
+    S.tag=S.residue=S.in_len=S.csw_status=S.opcode=0;
+    /* 清掉旧主机的暂存授权，不触碰已安装 APP 或 eMMC 内容。 */
+    hot_state=hot_size=hot_done=0;
+    hot_crc=0;
+#if defined(RK3588_EMMC_WRITE_TEST) && RK3588_EMMC_WRITE_TEST
+    write_staged=write_offset=0;
+#endif
+#if EMMC_WL_SECTORS
+    wl_count=wl_perf_pending=0;
+#endif
+#if EMMC_ADMA_FAST
+    perf_active=0;
+#endif
+    ++usb_recoveries;
+    msg("USB idle recovery PASS; EP0 ready for re-enumeration\n");
+    return 1;
+}
+static int poll_ep(void) {
+    unsigned count = rd(CNT) & 0xfffcu;
+    if (count > 256) {
+        val("event overflow ", count);
+        return 0;
+    }
+    for (unsigned i = 0; i < count / 4; ++i) {
+        barrier();
+        uint32_t e = ring4[cursor4];
+        if (usb_events<16) usb_trace[usb_events]=e;
+        if (usb_events!=~0u) ++usb_events;
+        if ((e&1u) && usb_device_events!=~0u) ++usb_device_events;
+        cursor4 = (cursor4 + 1) & 63;
+        wr(CNT, 4);
+        int ok = 1;
+        if (e & 1) {
+            if (e & 0xfe) return 0;
+            unsigned type = (e >> 8) & 15;
+            if (type == 7) {
+                if (usb_sof_events!=~0u) ++usb_sof_events;
+            } else if (type == 1) {
+#if EMMC_WL_TUNED_VERIFY
+                emmc_write_policy_invalidate();
+#endif
+                ++resets4;
+                config_reported = config4 = 0;
+                wr(0xc700, rd(0xc700) & ~(127u << 3));
+                debug_msg("usb bus reset\n");
+                ok=usb_idle_recover();
+            } else if (type == 2) {
+                ++connects4;
+                unsigned speed = rd(DSTS) & 7;
+                S.speed = speed;
+                debug_val("usb connect speed ", speed);
+                ok=LOADER_USB_LEGACY ? speed<=1 : ep0_connect_config(speed);
+            } else if (type == 0) {
+#if EMMC_WL_TUNED_VERIFY
+                emmc_write_policy_invalidate();
+#endif
+                config_reported = config4 = 0;
+                msg("usb disconnect\n");
+                ok=usb_idle_recover();
+            } else if (type == 9 || type == 11) {
+                ok = 0;
+            }
+        } else {
+            unsigned ep = (e >> 1) & 31, type = (e >> 6) & 15, st = (e >> 12) & 15;
+            if (ep > 1) {
+                /* 已停止的旧 Bulk 端点可能还有排队事件；不可再解释成 CBW。 */
+                if (ep <= 3 && !S.bulk_phase && usb_recoveries) continue;
+                if (ep > 3 || !bulk_event(ep, type, st, e)) return 0;
+                continue;
+            }
+            if (type == 1) {
+                if ((st & 1) || (trb4[3] & 1)) ok = 0;
+                else if (phase4 == 1 && ep == 0)
+                    ok = !(trb4[2] & 0xffffff) && handle4();
+                else if (phase4 == 2 && ep == 1)
+                    phase4 = 3;
+                else if (phase4 == 4 && ep == status_ep4) {
+                    if (config4 && !config_reported) {
+                        config_reported = 1;
+                        debug_msg("ddr usb ep0 configured pass\n");
+                        if (!bulk_start()) return 0;
+                    }
+                    ok = arm4();
+                } else ok = 0;
+            } else if (type == 3 && (st & 3) == 2 && phase4 == 3 && ep == status_ep4)
+                ok = status4(ep);
+        }
+        if (!ok) {
+            val("ep0 fail event ", e);
+            val("phase ", phase4);
+            val("trb size ", trb4[2]);
+            val("trb ctrl ", trb4[3]);
+            return 0;
+        }
+    }
+    return 1;
+}
