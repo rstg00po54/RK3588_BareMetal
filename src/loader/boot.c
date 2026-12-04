@@ -51,6 +51,30 @@ static void val(const char *s, uint64_t v) {
         put("0123456789abcdef"[(v >> i) & 15]);
     msg("\n");
 }
+/* Keep historical log output without scattering build conditions in boot_main. */
+#if defined(DDR_RETURN_ROM) && !defined(DDR_VERBOSE)
+#define boot_trace(s) msg(s)
+static void boot_log_start(void) {
+    msg("ddr1848 gcc direct v6\n");
+    msg("timer(): 24 mhz\n");
+}
+static void boot_log_trained(void) {
+    msg("vendor1848_prefix(): pass\nvendor1848_vref_gates(): pass\n"
+        "vendor1848_50bc(): pass\nvendor1848_walk(): pass\n"
+        "vendor1848_late_channel(): pass\n");
+    val("trained channels ", result.trained);
+    msg("main_map_lp4_native(): pass\n");
+}
+#else
+#define boot_trace(s) ((void)0)
+static void boot_log_start(void) {
+    msg("DDR1848 GCC DIRECT V6\n");
+}
+static void boot_log_trained(void) {
+    msg("BB34 MAP PASS\n");
+}
+#endif
+
 static _Noreturn void halt(void) {
     for (;;)
         __asm__ volatile("wfe");
@@ -357,29 +381,7 @@ static void exec_test(void) {
 #endif
 #endif
 }
-void boot_main(void) {
-    static const struct {
-        uint64_t a;
-        uint32_t v;
-    } init[] = {{0xfd5f4000ull, 0x0ff00880},
-                {0xfd5f800cull, 0x0ff00aa0},
-                {UART + 0xc, 0x83},
-                {UART, 1},
-                {UART + 4, 0},
-                {UART + 0xc, 3},
-                {UART + 0x98, 1},
-                {UART + 4, 0},
-                {UART + 8, 7}};
-    for (unsigned j = 0; j < sizeof init / sizeof init[0]; j++)
-        if (!probe_store32(init[j].a, init[j].v))
-            halt();
-    msg("\n=================RK3588 SYSTEM BOOT======================\n");
-#if defined(DDR_RETURN_ROM) && !defined(DDR_VERBOSE)
-    msg("ddr1848 gcc direct v6\n");
-    msg("timer(): 24 mhz\n");
-#else
-    msg("DDR1848 GCC DIRECT V6\n");
-#endif
+static void boot_check_sram(void) {
 #ifdef DDR_LARGE_SRAM
     extern const uint32_t __sram_image_probe[];
     static const uint32_t expected[] = {0x534c3238u, 0x13579bdfu, 0x2468ace0u, 0x8badf00du};
@@ -390,40 +392,10 @@ void boot_main(void) {
     msg("SRAM LARGE IMAGE PROBE PASS\n");
     val("SRAM WORKSPACE ", WS);
 #endif
-    timer();
-#if defined(DDR_RETURN_ROM) && !defined(DDR_VERBOSE)
-    msg("cold(): pll / dsu\n");
-#endif
-    cold();
-    native = (dfs_native){&io, delay, 0, 24000000, POLLS, 0};
-#if defined(DDR_RETURN_ROM) && !defined(DDR_VERBOSE)
-    msg("vendor1848_main(): start\n");
-#endif
-    int rc = vendor1848_main(&native, WS, sizeof workspace, &dram, approve, 0, &result);
-    if (rc)
-        stop("DDR1848 INIT FAIL", rc);
-    approved = 0;
-#if defined(DDR_RETURN_ROM) && !defined(DDR_VERBOSE)
-    msg("vendor1848_prefix(): pass\nvendor1848_vref_gates(): pass\n"
-        "vendor1848_50bc(): pass\nvendor1848_walk(): pass\n"
-        "vendor1848_late_channel(): pass\n");
-    val("trained channels ", result.trained);
-    msg("main_map_lp4_native(): pass\n");
-#else
-    msg("BB34 MAP PASS\n");
-#endif
-    val("CAPACITY FROM GEOMETRY ", result.map.capacity);
-#if defined(DDR_RETURN_ROM) && !defined(DDR_VERBOSE)
-    msg("main_final_registers(): start\n");
-#endif
-    rc = main_final_registers(&native, H);
-    if (rc)
-        stop("CE24 FAIL", rc);
-    msg("CE24 PASS\n"); /* V2 showed restore revokes DRAM access. Test first; restore before halt, never hand off this temporary state. */
-#if defined(DDR_RETURN_ROM) && !defined(DDR_VERBOSE)
-    msg("exec_test(): verify rom handoff\n");
-#endif
-    exec_test();
+}
+
+/* Build-selected handoff; keep the tested priority and fail-stop paths. */
+static void boot_handoff(void) {
 #ifdef DDR_SINGLE_IMAGE
     /* This separate MaskROM-only artifact must not silently boot the
      * installed eMMC image or fall back to EP0 upload. */
@@ -453,4 +425,44 @@ void boot_main(void) {
     msg("DSU RESTORED\n");
     stop("DDR1848 DIAGNOSTIC COMPLETE; NO HANDOFF", 0);
 #endif
+}
+
+void boot_main(void) {
+    static const struct {
+        uint64_t a;
+        uint32_t v;
+    } init[] = {{0xfd5f4000ull, 0x0ff00880},
+                {0xfd5f800cull, 0x0ff00aa0},
+                {UART + 0xc, 0x83},
+                {UART, 1},
+                {UART + 4, 0},
+                {UART + 0xc, 3},
+                {UART + 0x98, 1},
+                {UART + 4, 0},
+                {UART + 8, 7}};
+    for (unsigned j = 0; j < sizeof init / sizeof init[0]; j++)
+        if (!probe_store32(init[j].a, init[j].v))
+            halt();
+    msg("\n=================RK3588 SYSTEM BOOT======================\n");
+    boot_log_start();
+    boot_check_sram();
+    timer();
+    boot_trace("cold(): pll / dsu\n");
+    cold();
+    native = (dfs_native){&io, delay, 0, 24000000, POLLS, 0};
+    boot_trace("vendor1848_main(): start\n");
+    int rc = vendor1848_main(&native, WS, sizeof workspace, &dram, approve, 0, &result);
+    if (rc)
+        stop("DDR1848 INIT FAIL", rc);
+    approved = 0;
+    boot_log_trained();
+    val("CAPACITY FROM GEOMETRY ", result.map.capacity);
+    boot_trace("main_final_registers(): start\n");
+    rc = main_final_registers(&native, H);
+    if (rc)
+        stop("CE24 FAIL", rc);
+    msg("CE24 PASS\n"); /* V2 showed restore revokes DRAM access. Test first; restore before halt, never hand off this temporary state. */
+    boot_trace("exec_test(): verify rom handoff\n");
+    exec_test();
+    boot_handoff();
 }
