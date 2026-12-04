@@ -85,6 +85,7 @@ static unsigned usb_probe_frames, usb_probe_count, usb_probe_sof, usb_probe_save
 static uint64_t usb_probe_deadline;
 static uint32_t ep0_start_cmd[2];
 static unsigned ep0_modify_count;
+static unsigned bulk_out_resource, usb_recoveries;
 static uint32_t usb_trace[16];
 static uint32_t hot_crc;
 
@@ -368,6 +369,8 @@ static void usb_diag(void) {
     val("EP0 OUT resource ",(ep0_start_cmd[0]>>16)&127u);
     val("EP0 IN resource ",(ep0_start_cmd[1]>>16)&127u);
     val("EP0 connect modify count ",ep0_modify_count);
+    val("USB idle recoveries ",usb_recoveries);
+    val("Bulk OUT resource ",bulk_out_resource);
     val("GTXFIFOSIZ0 ",rd(0xc300));
     val("GTXFIFOSIZ1 ",rd(0xc304));
     val("GRXFIFOSIZ0 ",rd(0xc380));
@@ -399,6 +402,7 @@ static int cmd4(unsigned ep, unsigned cmd, uint32_t p0, uint32_t p1, uint32_t p2
     if (!dwc3_ep_command(&ep_io, LOADER_USB_LEGACY, ep, cmd, p0, p1, p2, &result))
         return 0;
     if (ep<2 && cmd==6) ep0_start_cmd[ep]=result;
+    if (ep==2 && cmd==6) bulk_out_resource=(result>>16)&127u;
     return 1;
 }
 
@@ -1073,6 +1077,7 @@ static int bulk_event(unsigned ep, unsigned type, unsigned st, uint32_t e) {
         val("rockusb trb ctrl ", trb[3]);
         return 0;
     }
+    if (ep == 2) bulk_out_resource=0;
 #if defined(RK3588_EMMC_WRITE_TEST) && RK3588_EMMC_WRITE_TEST
     if (ep == 2 && S.bulk_phase == 6) {
         if (remain || !hot_cpu_ok() || write_offset != write_staged || write_offset >= 4) return 0;
@@ -1312,6 +1317,51 @@ static int ep0_connect_config(unsigned speed) {
     debug_val("EP0 setup HWO ",trb4[3]&1u);
     return 1;
 }
+/* 已配置但仅等待下一条 CBW 时，主机复位不能等同于 DMA 故障。
+ * 保持 RUN 和 EP0 SETUP 不动，在控制器内结束旧 Bulk OUT，
+ * 解除配置并等待新的 SET_ADDRESS / SET_CONFIGURATION。
+ * 其他阶段仍失败关闭，尤其不能重放未确认的写盘/自更新。 */
+static int usb_idle_recover(void) {
+    if (phase4 != 1) return 0;
+    if (!S.bulk_phase) return 1;
+    if (LOADER_USB_LEGACY || S.bulk_phase != 1 ||
+        hot_jump || app_pending || reboot_pending ||
+        !bulk_out_resource || !(trb4[3]&1u) || !(OUT_TRB[3]&1u) ||
+        (IN_TRB[3]&1u) || !bulk_guards() || !read_guards() || !hot_guards())
+        return 0;
+    val("USB idle reset: end Bulk OUT resource ",bulk_out_resource);
+    /* ENDTRANSFER 无 IOC：等待命令完成及旧 DWC3 DMA 收尾。
+     * 参考 Linux DWC3 gadget 的无 IOC 停止路径，至少等待 1 ms。
+     * 在确认结束前不得覆盖 TRB 或 DMA 缓冲。 */
+    if (!dwc3_ep_end_transfer(&ep_io, LOADER_USB_LEGACY, 2, bulk_out_resource))
+        return 0;
+    delay(1);
+    wr(0xc720,3);
+    if ((rd(0xc720)&15u)!=3u) return 0;
+    barrier();
+    OUT_TRB[3]=0;
+    IN_TRB[3]=0;
+    barrier();
+    if (!bulk_guards() || !read_guards() || !hot_guards()) return 0;
+    bulk_out_resource=0;
+    S.bulk_phase=0;
+    S.tag=S.residue=S.in_len=S.csw_status=S.opcode=0;
+    /* 清掉旧主机的暂存授权，不触碰已安装 APP 或 eMMC 内容。 */
+    hot_state=hot_size=hot_done=0;
+    hot_crc=0;
+#if defined(RK3588_EMMC_WRITE_TEST) && RK3588_EMMC_WRITE_TEST
+    write_staged=write_offset=0;
+#endif
+#if EMMC_WL_SECTORS
+    wl_count=wl_perf_pending=0;
+#endif
+#if EMMC_ADMA_FAST
+    perf_active=0;
+#endif
+    ++usb_recoveries;
+    msg("USB idle recovery PASS; EP0 ready for re-enumeration\n");
+    return 1;
+}
 static int poll_ep(void) {
     unsigned count = rd(CNT) & 0xfffcu;
     if (count > 256) {
@@ -1340,7 +1390,7 @@ static int poll_ep(void) {
                 config_reported = config4 = 0;
                 wr(0xc700, rd(0xc700) & ~(127u << 3));
                 debug_msg("usb bus reset\n");
-                if (phase4 != 1 || S.bulk_phase) ok = 0;
+                ok=usb_idle_recover();
             } else if (type == 2) {
                 ++connects4;
                 unsigned speed = rd(DSTS) & 7;
@@ -1353,13 +1403,15 @@ static int poll_ep(void) {
 #endif
                 config_reported = config4 = 0;
                 msg("usb disconnect\n");
-                if (phase4 != 1 || S.bulk_phase) ok = 0;
+                ok=usb_idle_recover();
             } else if (type == 9 || type == 11) {
                 ok = 0;
             }
         } else {
             unsigned ep = (e >> 1) & 31, type = (e >> 6) & 15, st = (e >> 12) & 15;
             if (ep > 1) {
+                /* 已停止的旧 Bulk 端点可能还有排队事件；不可再解释成 CBW。 */
+                if (ep <= 3 && !S.bulk_phase && usb_recoveries) continue;
                 if (ep > 3 || !bulk_event(ep, type, st, e)) return 0;
                 continue;
             }
@@ -1522,6 +1574,7 @@ usb_start:
     usb_probe_deadline=0;
     ep0_start_cmd[0]=ep0_start_cmd[1]=0;
     ep0_modify_count=0;
+    bulk_out_resource=usb_recoveries=0;
     S.config = S.reported = S.bulk_phase = 0;
     if (rd(0xc120) != 0x5533300au) {
         msg("usb id guard fail; UART only\n");

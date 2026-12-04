@@ -13,6 +13,9 @@ struct dwc3_ep_io {
 int dwc3_ep_command(const struct dwc3_ep_io *io, unsigned legacy,
                     unsigned ep, unsigned cmd, uint32_t p0, uint32_t p1,
                     uint32_t p2, uint32_t *result);
+/* ENDTRANSFER ForceRM，无 IOC；调用方负责至少 1 ms DMA 收尾等待。 */
+int dwc3_ep_end_transfer(const struct dwc3_ep_io *io, unsigned legacy,
+                         unsigned ep, unsigned resource);
 /* 填写单个16字节 TRB，最后写 HWO；调用方必须在 STARTTRANSFER 前执行 DSB。 */
 void dwc3_trb_prepare(volatile uint32_t *trb, uint64_t addr,
                       unsigned len, unsigned type);

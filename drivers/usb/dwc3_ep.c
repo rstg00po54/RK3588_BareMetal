@@ -22,6 +22,16 @@ int dwc3_ep_command(const struct dwc3_ep_io *io, unsigned legacy,
     return 1;
 }
 
+/* 强制结束指定 transfer resource，不请求命令完成事件。
+ * 调用方必须额外等待 DMA 收尾，之后才可释放或覆盖 TRB。 */
+int dwc3_ep_end_transfer(const struct dwc3_ep_io *io, unsigned legacy,
+                         unsigned ep, unsigned resource) {
+    if (ep<2 || ep>31 || !resource || resource>127) return 0;
+    uint32_t result;
+    return dwc3_ep_command(io, legacy, ep,
+                           8u|(1u<<11)|(resource<<16), 0, 0, 0, &result);
+}
+
 void dwc3_trb_prepare(volatile uint32_t *trb, uint64_t addr,
                       unsigned len, unsigned type) {
     trb[0] = (uint32_t)addr;
