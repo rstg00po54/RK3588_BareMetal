@@ -1,27 +1,6 @@
-/* 保留 V2 的事件环，独立的固定 DDR TRB、SETUP、DATA 和状态区域。 */
-#define ring4 ((volatile uint32_t *)RING)
-#define trb4 ((volatile uint32_t *)USB_DMA_ADDR(0x200u))
-#define setup4 ((volatile unsigned char *)USB_DMA_ADDR(0x240u))
-#define data4 ((volatile unsigned char *)USB_DMA_ADDR(0x280u))
-struct epstate {
-    unsigned cursor, phase, config, reported, status_ep, three;
-    unsigned setups, resets, connects, stalls;
-    unsigned speed, bulk_phase, rounds;
-    uint32_t tag, residue;
-    unsigned in_len, csw_status, opcode;
-};
-#define S (*(volatile struct epstate *)USB_DMA_ADDR(0x300u))
-#define cursor4 S.cursor
-#define phase4 S.phase
-#define config4 S.config
-#define config_reported S.reported
-#define status_ep4 S.status_ep
-#define three4 S.three
-#define setups4 S.setups
-#define resets4 S.resets
-#define connects4 S.connects
-#define stalls4 S.stalls
-static void usb_diag(void) {
+#include "internal.h"
+
+void usb_diag(void) {
     snapshot();
     val("GCTL ", rd(0xc110));
     val("GUCTL1 ", rd(0xc11c));
@@ -66,7 +45,7 @@ static void usb_diag(void) {
         val("initial event ", usb_trace[i]);
 }
 static const struct dwc3_ep_io ep_io = {.read = rd, .write = wr, .wait = wait, .error = val};
-static int cmd4(unsigned ep, unsigned cmd, uint32_t p0, uint32_t p1, uint32_t p2) {
+int cmd4(unsigned ep, unsigned cmd, uint32_t p0, uint32_t p1, uint32_t p2) {
     uint32_t result;
     if (!dwc3_ep_command(&ep_io, LOADER_USB_LEGACY, ep, cmd, p0, p1, p2, &result))
         return 0;
@@ -77,20 +56,14 @@ static int cmd4(unsigned ep, unsigned cmd, uint32_t p0, uint32_t p1, uint32_t p2
     return 1;
 }
 
-static int xfer4(unsigned ep, volatile unsigned char *buf, unsigned len, unsigned type) {
+int xfer4(unsigned ep, volatile unsigned char *buf, unsigned len, unsigned type) {
     uint64_t a = (uintptr_t)buf, t = (uintptr_t)trb4;
     dwc3_trb_prepare(trb4, a, len, type);
     __asm__ volatile("dsb sy" ::: "memory");
     return cmd4(ep, 6, (uint32_t)(t >> 32), (uint32_t)t, 0);
 }
 
-/* EP1 OUT/IN 对应物理端点 2/3；各有独立 TRB 和缓冲区。 */
-#define BULK_LEN 512u
-#define BULK_OUT ((volatile uint32_t *)USB_DMA_ADDR(0x800u))
-#define BULK_IN ((volatile uint32_t *)USB_DMA_ADDR(0xc00u))
-#define OUT_TRB ((volatile uint32_t *)USB_DMA_ADDR(0x400u))
-#define IN_TRB ((volatile uint32_t *)USB_DMA_ADDR(0x440u))
-static int bulk_guards(void) {
+int bulk_guards(void) {
     for (unsigned j = 0; j < 16; ++j) {
         if (((volatile uint32_t *)USB_DMA_ADDR(0x7c0u))[j] != MARK ||
             ((volatile uint32_t *)USB_DMA_ADDR(0xa00u))[j] != MARK ||
@@ -100,7 +73,7 @@ static int bulk_guards(void) {
     }
     return 1;
 }
-static int read_guards(void) {
+int read_guards(void) {
     for (unsigned j = 0; j < 16; ++j) {
         if (READ_PRE[j] != MARK || READ_POST[j] != MARK)
             return 0;
@@ -112,7 +85,7 @@ static int read_guards(void) {
     }
     return 1;
 }
-static int bulk_xfer(unsigned ep, unsigned len) {
+int bulk_xfer(unsigned ep, unsigned len) {
     /* A rejected data-IN CBW can terminate its data stage with a
      * zero-length IN packet, then return a failed CSW. Never accept
      * a zero-length OUT or use ZLP for ordinary successful reads. */
@@ -146,7 +119,7 @@ static int bulk_xfer(unsigned ep, unsigned len) {
 }
 #if EMMC_WL_SECTORS
 /* 仅 phase 7 的完整 WRITE_LBA payload 使用共享缓冲，包含单扇区。 */
-static int wl_out(unsigned len) {
+int wl_out(unsigned len) {
     if (S.bulk_phase != 7 || !len || len > READ_MAX_SECTORS * 512u || len != wl_count * 512u ||
         !read_guards())
         return 0;
@@ -156,7 +129,7 @@ static int wl_out(unsigned len) {
     return cmd4(2, 6, (uint32_t)(t >> 32), (uint32_t)t, 0);
 }
 #endif
-static void storage_summary(void) {
+void storage_summary(void) {
     if (!storage_ready || !emmc_probe_card()) {
         msg("eMMC: unavailable; hotload only\n");
         return;
@@ -202,7 +175,7 @@ static void storage_summary(void) {
     msg("eMMC: read-only (rl)\n");
 #endif
 }
-static int bulk_start(void) {
+int bulk_start(void) {
     unsigned mps = S.speed == 0 ? 512 : 64;
     uint32_t fifo = rd(0xc304);
     debug_val("tx fifo1 ", fifo);
@@ -230,9 +203,6 @@ static int bulk_start(void) {
 /* USB BOT 的 CBW=31 字节、CSW=13 字节，均为小端字段。
  * OUT TRB 按最大包长提交，短包完成后从残余长度计算真实长度。
  * V5 不声明任何存储能力，也不伪造芯片/Flash 信息。 */
-static volatile unsigned char *rock_in(void) {
+volatile unsigned char *rock_in(void) {
     return (volatile unsigned char *)BULK_IN;
 }
-/* RockUSB 私有字段继续采用同一小端编解码接口。 */
-#define get_le usb_bot_get_le32
-#define put_le usb_bot_put_le32

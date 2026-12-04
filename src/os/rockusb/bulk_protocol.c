@@ -1,3 +1,7 @@
+#include "internal.h"
+
+static uint8_t sector_data[512];
+
 static int rock_cbw(unsigned actual) {
     volatile const unsigned char *p = (volatile const unsigned char *)BULK_OUT;
     struct usb_bot_cbw cbw;
@@ -237,7 +241,7 @@ static int rock_cbw(unsigned actual) {
     msg("rockusb rejected OUT; halt for safety\n");
     return 0;
 }
-static int bulk_event(unsigned ep, unsigned type, unsigned st, uint32_t e) {
+int bulk_event(unsigned ep, unsigned type, unsigned st, uint32_t e) {
     if (!S.bulk_phase || !config4)
         return 0;
     if (type != 1)

@@ -1,150 +1,77 @@
-/* 自研 DDR 后的 CODE472：DWC3 DDR DMA 事件环验证。
- * 组合已实测 eMMC 低速识别与 USB 驱动。
- * V10：保留 V9 热加载，测试 8-bit SDR eMMC。
- */
-#include <stdint.h>
-#include "rk3588_usb2_hw.h"
-#include "usb_bot.h"
-#include "usb_descriptors.h"
-#include "dwc3_ep.h"
-#define USB 0xfc000000UL
-#ifndef LOADER_USB_LEGACY
-#define LOADER_USB_LEGACY 0
-#endif
-#include "loader_platform.h"
-#include "rockusb/runtime.h"
-#include "rockusb/log.h"
-#include "rockusb/reboot.h"
-#include "rockusb/performance.h"
-#include "app_manager.h"
-#include "shell/shell.h"
-#if LOADER_DDR_RESIDENT
-#include "fs/fat32_service.h"
-#endif
-#define raw_text shell_raw_text
-/* 旧单编译单元的内部调用名，仅保留在本文件及其 .inc 中。 */
-#define put rockusb_log_put
-#define msg rockusb_log_msg
-#define val rockusb_log_val
-#define number rockusb_log_number
-#define dec rockusb_log_dec
-#include "loader_crc32.h"
-#define UART LOADER_UART_BASE
-#include "loader_usb_memory.h"
-#define RING USB_DMA_BASE
-#define DCTL 0xc704
-#define DSTS 0xc70c
-#define CNT 0xc40c
-#define RUN (1u << 31)
-#define RESET (1u << 30)
-#define HALT (1u << 22)
-#define MARK 0xa5a5a5a5u
+#include "rockusb/internal.h"
 
-/* CODE472 独立入口，使用已在 DDR V6 验证的栈顶。 */
-/* 组合版沿用已验证的 eMMC probe 重定位入口，主体在 0x03001000。 */
-#include "loader_emmc.h"
-#include "loader_read_buffer.h"
-#include "emmc_write_window.h"
-#include "emmc_erase_window.h"
-#include "loader_log.h"
-#include "emmc_write_perf.h"
-#ifndef EMMC_MULTI_READ
-#define EMMC_MULTI_READ 0
-#endif
-static unsigned storage_ready;
+unsigned storage_ready;
 #if EMMC_WL_SECTORS
-static uint32_t wl_lba;
-static unsigned wl_count;
-static uint64_t wl_begin, wl_payload_done, wl_storage_done;
-static unsigned wl_perf_bytes, wl_perf_pending;
-static struct rockusb_write_stats write_perf;
+uint32_t wl_lba;
+unsigned wl_count;
+uint64_t wl_begin, wl_payload_done, wl_storage_done;
+unsigned wl_perf_bytes, wl_perf_pending;
+struct rockusb_write_stats write_perf;
 #endif
 #if defined(RK3588_EMMC_WRITE_TEST) && RK3588_EMMC_WRITE_TEST
-static unsigned write_staged, write_offset;
+unsigned write_staged, write_offset;
 #endif
-/* 独立 64 KiB DDR 读缓冲；与低地址事件环、0x03001000 主体和栈不重叠。 */
-#define READ_MAX_SECTORS LOADER_READ_MAX_SECTORS
-#define READ_BUF_ADDR LOADER_READ_BUF_ADDR
-#define READ_BUF ((uint8_t *)READ_BUF_ADDR)
-#define READ_PRE ((volatile uint32_t *)(READ_BUF_ADDR - 64))
-#define READ_POST ((volatile uint32_t *)(READ_BUF_ADDR + READ_MAX_SECTORS * 512u))
-static uint8_t sector_data[512];
-
-/* 仅允许可信物理 USB 调试连接。沿用 SRAM 上传的顺序写入、
- * CRC32 校验、显式执行语义，不开放任意地址写入或 Flash 写入。 */
-#define HOT_BASE LM_STAGE_BASE
-#define HOT_MAX LM_LOADER_IMAGE_MAX
 #if LOADER_DDR_RESIDENT
 uint32_t loader_boot_cookie, loader_boot_limit;
-static unsigned boot_image_limit(void) {
+unsigned boot_image_limit(void) {
     return loader_boot_cookie == LM_BOOT_COOKIE && loader_boot_limit == LM_DDR_IMAGE_MAX
                ? loader_boot_limit
                : LM_LOADER_LEGACY_MAX;
 }
 #elif LOADER_SELF_UPDATE
-static unsigned boot_image_limit(void) {
+unsigned boot_image_limit(void) {
     return LM_LOADER_LEGACY_MAX;
 }
 #endif
-#define HOT_CHUNK 512u
-#define HOT_PRE ((volatile uint32_t *)(HOT_BASE - 64))
-#define HOT_POST ((volatile uint32_t *)(HOT_BASE + HOT_MAX))
-static unsigned hot_state, hot_size, hot_done, hot_jump;
-static unsigned reboot_pending, app_pending;
-static unsigned usb_service, usb_mmio_ok;
-static unsigned usb_retry, usb_phy_width = 16, usb_freeclk = 0, usb_grf_phystatus;
-static unsigned usb_events, usb_device_events;
-static unsigned usb_sof_events, usb_probe_pending;
-static unsigned usb_probe_frames, usb_probe_count, usb_probe_sof, usb_probe_saved_mask;
-static uint64_t usb_probe_deadline;
-static uint32_t ep0_start_cmd[2];
-static unsigned ep0_modify_count;
-static unsigned bulk_out_resource, usb_recoveries;
-static uint32_t usb_trace[16];
-static uint32_t hot_crc;
+unsigned hot_state, hot_size, hot_done, hot_jump;
+unsigned reboot_pending, app_pending;
+unsigned usb_service, usb_mmio_ok;
+unsigned usb_retry, usb_phy_width = 16, usb_freeclk = 0, usb_grf_phystatus;
+unsigned usb_events, usb_device_events;
+unsigned usb_sof_events, usb_probe_pending;
+unsigned usb_probe_frames, usb_probe_count, usb_probe_sof, usb_probe_saved_mask;
+uint64_t usb_probe_deadline;
+uint32_t ep0_start_cmd[2];
+unsigned ep0_modify_count;
+unsigned bulk_out_resource, usb_recoveries;
+uint32_t usb_trace[16];
+uint32_t hot_crc;
 
-static int hot_guards(void) {
+
+int hot_guards(void) {
     for (unsigned i = 0; i < 16; ++i)
         if (HOT_PRE[i] != MARK || HOT_POST[i] != MARK)
             return 0;
     return 1;
 }
-static int hot_cpu_ok(void) {
+int hot_cpu_ok(void) {
     return app_cpu_ok();
 }
-static uint32_t hot_checksum(void) {
+uint32_t hot_checksum(void) {
     return loader_crc32((const volatile uint8_t *)HOT_BASE, hot_size);
 }
 
-#include "rockusb/hardware.inc"
-#include "rockusb/endpoints.inc"
-#include "rockusb/performance.inc"
-static int rock_csw(void) {
+int rock_csw(void) {
     volatile unsigned char *p = rock_in();
     usb_bot_encode_csw(p, S.tag, S.residue, (uint8_t)S.csw_status);
     S.bulk_phase = 3;
     S.in_len = USB_BOT_CSW_BYTES;
     return bulk_xfer(3, USB_BOT_CSW_BYTES);
 }
-static int rock_data(unsigned len) {
+int rock_data(unsigned len) {
     S.residue = 0;
     S.csw_status = 0;
     S.bulk_phase = 2;
     S.in_len = len;
     return bulk_xfer(3, len);
 }
-static int app_install(unsigned id) {
+int app_install(unsigned id) {
     if (id >= DDR_APP_COUNT || hot_state != 2 || hot_done != hot_size || !hot_cpu_ok() ||
         !hot_guards() || hot_checksum() != hot_crc)
         return 0;
     return app_install_image(id, (const volatile uint8_t *)HOT_BASE, hot_size, hot_crc);
 }
-#include "rockusb/shell_commands.inc"
 
-#include "rockusb/hotload_commands.inc"
-#include "rockusb/write_test.inc"
-#include "rockusb/bulk_protocol.inc"
-#include "rockusb/control_events.inc"
 void usb_main(void) {
     volatile uint32_t *ring = (volatile uint32_t *)RING;
     uint64_t hz, pc;

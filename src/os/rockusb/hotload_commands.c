@@ -1,8 +1,10 @@
+#include "internal.h"
+
 /* 私有 CBW 命令 d0..d8，非原厂 rkdeveloptool 扩展。
  * d0: size/crc32 (CDB+1/+5 LE); d1: offset LE + 512B OUT;
  * d2: verify; d3: run after CSW; d4: 20B status IN.
  * 状态 0 idle, 1 receiving, 2 verified, 3 invalid. */
-static int hot_command(const volatile unsigned char *p, unsigned op) {
+int hot_command(const volatile unsigned char *p, unsigned op) {
     if (p[14] != 16 || !hot_cpu_ok() || !hot_guards())
         return 0;
     if (op == 0xd4 && p[12] == 0x80 && S.residue == 20) {

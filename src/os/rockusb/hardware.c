@@ -1,21 +1,13 @@
-static uint32_t rd(unsigned off) {
+#include "internal.h"
+
+uint32_t rd(unsigned off) {
     return loader_mmio_read32(USB + off);
 }
-static void wr(unsigned off, uint32_t v) {
+void wr(unsigned off, uint32_t v) {
     loader_mmio_write32(USB + off, v);
     barrier();
 }
-#define debug_val(...)                                                                             \
-    do {                                                                                           \
-        if (loader_log_verbose)                                                                    \
-            val(__VA_ARGS__);                                                                      \
-    } while (0)
-#define debug_msg(s)                                                                               \
-    do {                                                                                           \
-        if (loader_log_verbose)                                                                    \
-            msg(s);                                                                                \
-    } while (0)
-static int wait(unsigned off, uint32_t mask, uint32_t want, unsigned ms) {
+int wait(unsigned off, uint32_t mask, uint32_t want, unsigned ms) {
     uint64_t t = ticks();
     for (unsigned i = 0; i < 20000000u; ++i) {
         if ((rd(off) & mask) == want)
@@ -28,8 +20,7 @@ static int wait(unsigned off, uint32_t mask, uint32_t want, unsigned ms) {
     return 0;
 }
 /* Shared GRF read helpers, used by snapshot and hardware module. */
-#define USB2_GRF 0xfd5d0000ul
-static uint32_t soc_read(uintptr_t a) {
+uint32_t soc_read(uintptr_t a) {
     return *(volatile uint32_t *)a;
 }
 static void soc_mask(uintptr_t a, uint32_t mask, uint32_t value) {
@@ -47,13 +38,13 @@ static const uint32_t usb_reglist[] = {
     0xfc00c380, 0xfc00c400, 0xfc00c404, 0xfc00c408, 0xfc00c40c, 0xfc00c700, 0xfc00c704, 0xfc00c708,
     0xfc00c70c, 0xfc00c720, 0xfc00c80c, 0xfc00c81c};
 #define USB_REG_N (sizeof(usb_reglist) / sizeof(usb_reglist[0]))
-static uint32_t usb_reg_entry[USB_REG_N], usb_reg_armed[USB_REG_N];
-static unsigned usb_entry_valid, usb_armed_valid;
-static void usb_reg_capture(uint32_t *dst) {
+uint32_t usb_reg_entry[USB_REG_N], usb_reg_armed[USB_REG_N];
+unsigned usb_entry_valid, usb_armed_valid;
+void usb_reg_capture(uint32_t *dst) {
     for (unsigned i = 0; i < USB_REG_N; ++i)
         dst[i] = soc_read(usb_reglist[i]);
 }
-static void usb_reg_compare(void) {
+void usb_reg_compare(void) {
     msg(LOADER_USB_LEGACY ? "USB snapshot legacy takeover\n"
                           : "USB snapshot current initialization\n");
     if (!usb_entry_valid || !usb_armed_valid) {
@@ -82,7 +73,7 @@ static void usb_reg_compare(void) {
  * Run with DWC3 stopped, before programming the DMA event ring.
  * Not a production secure-memory policy; master identity inferred
  * from the paired board snapshots, not yet verified by hardware test. */
-static int usb_mst23_policy(void) {
+int usb_mst23_policy(void) {
     static const uintptr_t addr[] = {0xfe03009cu, 0xfe03809cu};
     uint32_t saved[2];
     if ((rd(DCTL) & RUN) || !(rd(DSTS) & HALT)) {
@@ -124,7 +115,7 @@ static int usb_mst23_policy(void) {
 /* Read-only firewall snapshot, documented ranges from TF-A RK3588
  * drivers/secure/secure.h. Do not modify master permissions or regions.
  * Compare the exact same loader in MaskROM and autonomous eMMC boot. */
-static void usb_dma_firewall(void) {
+void usb_dma_firewall(void) {
     static const struct {
         uint32_t base;
         unsigned regions, masters, controls;
@@ -144,7 +135,7 @@ static void usb_dma_firewall(void) {
     val("USB DMA bus error low ", rd(0xc130));
     val("USB DMA bus error high ", rd(0xc134));
 }
-static void snapshot(void) {
+void snapshot(void) {
     val("dctl ", rd(DCTL));
     val("dsts ", rd(DSTS));
     val("gevntadrlo ", rd(0xc400));
@@ -152,7 +143,7 @@ static void snapshot(void) {
     val("gevntsiz ", rd(0xc408));
     val("gevntcount ", rd(CNT));
 }
-static int halt_device(void) {
+int halt_device(void) {
     wr(DCTL, rd(DCTL) & ~(RUN | RESET | (1u << 19)));
     uint64_t t = ticks();
     for (unsigned i = 0; i < 20000000u; ++i) {
@@ -166,16 +157,16 @@ static int halt_device(void) {
     }
     return 0;
 }
-static int reset_device(void) {
+int reset_device(void) {
     wr(DCTL, RESET);
     return wait(DCTL, RESET, 0, 500) && wait(DSTS, HALT, HALT, 500);
 }
 
 /* 保留寄存器读取动作，仅控制正常值的输出。失败值继续使用 val。 */
-static void usb_hw_debug_value(const char *s, uint64_t v) {
+void usb_hw_debug_value(const char *s, uint64_t v) {
     debug_val(s, v);
 }
-static const struct rk3588_usb2_io usb_hw_io = {.read = rd,
+const struct rk3588_usb2_io usb_hw_io = {.read = rd,
                                                 .write = wr,
                                                 .soc_read = soc_read,
                                                 .soc_mask = soc_mask,

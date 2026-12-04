@@ -1,7 +1,9 @@
+#include "internal.h"
+
 #if defined(RK3588_EMMC_WRITE_TEST) && RK3588_EMMC_WRITE_TEST
 /* 私有测试协议 d9=512B 分段上传，da=显式 CRC32 写入，db=窗口/CID。
  * 不支持 rkdeveloptool wl，也不允许改动窗口以外的 LBA。 */
-static int write_test_command(const volatile unsigned char *p, unsigned op) {
+int write_test_command(const volatile unsigned char *p, unsigned op) {
     const struct rk3588_mmc_card *card = emmc_probe_card();
     if (!storage_ready || !card || !hot_cpu_ok() || !read_guards() || p[14] != 16 ||
         EMMC_WRITE_TEST_LBA >= card->sectors || 4u > card->sectors - EMMC_WRITE_TEST_LBA)

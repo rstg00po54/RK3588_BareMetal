@@ -1,6 +1,8 @@
+#include "internal.h"
+
 /* Primary-core service command dispatch; UART transport and FAT32 are independent. */
 #include "loader_mmu_layout.h"
-static int reboot_prepare(void) {
+int reboot_prepare(void) {
     if (!hot_cpu_ok() || reboot_pending || hot_jump || app_pending || hot_state == 1)
         return -1;
 #if LOADER_DISPLAY
@@ -31,7 +33,7 @@ static void shell_apps(void) {
         }
     }
 }
-static int shell_usb_busy(void) {
+int shell_usb_busy(void) {
     return usb_service && ((config_reported && S.bulk_phase != 1) || (rd(CNT) & 0xfffcu));
 }
 /* Read-only diagnostics: do not change system registers or cache state. */
@@ -198,7 +200,7 @@ static int shell_fs_available(void) {
 }
 #endif
 
-static void shell_command(const char *s) {
+void shell_command(const char *s) {
     if (!*s)
         return;
 #if LOADER_DDR_RESIDENT

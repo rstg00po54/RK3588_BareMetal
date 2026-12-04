@@ -1,4 +1,6 @@
-static int arm4(void) {
+#include "internal.h"
+
+int arm4(void) {
     phase4 = 1;
     return xfer4(0, setup4, 8, 2);
 }
@@ -159,7 +161,7 @@ static int usb_idle_recover(void) {
     msg("USB idle recovery PASS; EP0 ready for re-enumeration\n");
     return 1;
 }
-static int poll_ep(void) {
+int poll_ep(void) {
     unsigned count = rd(CNT) & 0xfffcu;
     if (count > 256) {
         val("event overflow ", count);
