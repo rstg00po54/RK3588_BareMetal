@@ -12,6 +12,16 @@
 #define LOADER_USB_LEGACY 0
 #endif
 #include "loader_platform.h"
+#include "rockusb/runtime.h"
+#include "rockusb/log.h"
+#include "rockusb/reboot.h"
+#include "rockusb/performance.h"
+/* 旧单编译单元的内部调用名，仅保留在本文件及其 .inc 中。 */
+#define put rockusb_log_put
+#define msg rockusb_log_msg
+#define val rockusb_log_val
+#define number rockusb_log_number
+#define dec rockusb_log_dec
 #include "loader_crc32.h"
 #define UART LOADER_UART_BASE
 #include "loader_usb_memory.h"
@@ -41,12 +51,7 @@ static uint32_t wl_lba;
 static unsigned wl_count;
 static uint64_t wl_begin, wl_payload_done, wl_storage_done;
 static unsigned wl_perf_bytes, wl_perf_pending;
-static struct {
-    uint64_t requests, bytes, usb_out, prepare, program, ready, verify, storage, csw, total, first, last;
-    uint64_t fill, readback, compare, policy_cached, policy, descriptor;
-    uint64_t fresh_policy, cached_policy, ext_prepare, ext_dma, ext_compare;
-    uint64_t policy_status, policy_cmd23, timing_reset, max_policy;
-} write_perf;
+static struct rockusb_write_stats write_perf;
 #endif
 #if defined(RK3588_EMMC_WRITE_TEST) && RK3588_EMMC_WRITE_TEST
 static unsigned write_staged, write_offset;
@@ -126,7 +131,6 @@ static int rock_data(unsigned len) {
 #include "rockusb/write_test.inc"
 #include "rockusb/bulk_protocol.inc"
 #include "rockusb/control_events.inc"
-#include "rockusb/reboot.inc"
 void usb_main(void) {
     volatile uint32_t *ring = (volatile uint32_t *)RING;
     uint64_t hz, pc;
@@ -134,7 +138,7 @@ void usb_main(void) {
     extern const unsigned char _start[];
     pc=(uintptr_t)_start;
     raw_text("\r\n=================RK3588 CODE472 LOADER======================\r\n");
-    log_line_start = 1;
+    rockusb_log_reset();
 #ifdef LOADER_BUILD_TAG
     msg("Build tag: " LOADER_BUILD_TAG "\n");
 #endif
@@ -377,7 +381,7 @@ usb_start:
             msg("reboot: USB halt not confirmed; refusing reset\n");
             goto fail;
         }
-        system_reboot();
+        rockusb_system_reboot();
         goto fail;
     }
     if (hot_jump == 2 && hot_state == 2 && hot_cpu_ok() && hot_guards() &&
@@ -433,5 +437,5 @@ shell_only:
         goto usb_start;
     }
     reboot_pending=0;
-    system_reboot();
+    rockusb_system_reboot();
 }

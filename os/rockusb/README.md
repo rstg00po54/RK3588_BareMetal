@@ -4,15 +4,19 @@
 
 | 文件 | 职责 |
 |---|---|
-| hardware.inc | MMIO、串口日志、计时、USB 硬件诊断与接管 |
+| hardware.inc | USB MMIO、硬件诊断与接管 |
 | endpoints.inc | EP0/Bulk 状态、TRB、DMA 守卫、存储状态摘要 |
-| performance.inc | 读写性能统计 |
+| performance.inc | 统计状态、清零与报告调用 |
 | hotload_commands.inc | 热加载、应用与自更新私有命令 |
 | write_test.inc | 受限写入测试命令 |
 | bulk_protocol.inc | CBW 分发及 Bulk 事件处理 |
 | control_events.inc | EP0 请求、连接、复位恢复及事件轮询 |
-| reboot.inc | 系统复位路径 |
+| reboot.c / reboot.h | 独立系统复位模块 |
 
 后续逐模块建立显式接口及独立 `.c` 编译单元；不把 `.inc` 当成最终架构。当前不修改 `ddr_shell.h`、持久启动容量策略、eMMC 写擦范围或 USB 协议。构建 depfile 自动跟踪 include 文件变化。
 
 迁移前后可用相同预设、相同编译器、相同 LOADER_BUILD_TAG 比较 code471.bin、code472.bin、loader.bin，再做 MaskROM RAM 启动回归。仅源码拼接一致不等于固件已实测。
+
+## 独立编译阶段
+
+`log.c` 独立管理 UART 日志状态，`reboot.c` 只依赖运行时访问与日志接口，`performance.c` 接收只读的统计结构体并负责输出。`runtime.h` 复用已有 `loader_platform.h`，保持计数器、屏障和延时算法；热路径计数与 DMA 状态暂留原翻译单元。日志旧短名仅作为 RockUSB 内部兼容别名，不作为外部 API。独立编译改变链接布局，需重新进行 RAM 启动、USB 读与应用回归。复位路径未主动触发。

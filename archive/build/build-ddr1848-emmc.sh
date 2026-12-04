@@ -16,7 +16,7 @@ trap 'rm -rf "$obj"' EXIT
 flags='-Os -std=c11 -ffreestanding -fno-builtin -fno-pie -fno-pic -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -mgeneral-regs-only -mstrict-align -Wall -Wextra -Werror'
 "$CC" -c "$D/entry.S" -o "$obj/entry.o"
 for f in "$D/main.c" "$E/rk3588_emmc.c" "$E/rk3588_sdhci.c" "$E/rk3588_mmc_card.c" drivers/ddr/physical/memops.c; do
-    "$CC" $flags -I"$E" -c "$f" -o "$obj/$(basename "${f%.c}").o"
+    "$CC" $flags -I"$E" -Iinclude -c "$f" -o "$obj/$(basename "${f%.c}").o"
 done
 "$CC" -nostdlib -static -no-pie -Wl,--build-id=none,--no-undefined,-T,"$D/probe.ld",-Map,"$O/code472.map" "$obj"/*.o -o "$O/code472.elf"
 "$OBJCOPY" -O binary "$O/code472.elf" "$O/code472.bin"

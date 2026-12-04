@@ -176,6 +176,7 @@ compile_object(loader_entry loader "${P}/entry.S" FLAGS -Demmc_probe_main=usb_ma
 compile_object(mmu_probe loader "${P}/mmu_probe.S")
 set(loader_objects "${loader_entry}" "${mmu_probe}")
 foreach(src "${P}/rockusb.c"
+    "${P}/rockusb/log.c" "${P}/rockusb/reboot.c" "${P}/rockusb/performance.c"
     "${ROOT}/drivers/usb/rk3588_usb2_hw.c" "${ROOT}/drivers/usb/usb_bot.c" "${ROOT}/drivers/usb/usb_descriptors.c" "${ROOT}/drivers/usb/dwc3_ep.c" "${P}/main.c" "${P}/mmu_layout.c"
     "${E}/rk3588_emmc.c" "${E}/rk3588_sdhci.c" "${E}/rk3588_mmc_card.c" "${MEMOPS}")
     set(usb_source_args "")

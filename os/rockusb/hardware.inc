@@ -1,54 +1,9 @@
-static inline void barrier(void) {
-    loader_dsb();
-}
 static uint32_t rd(unsigned off) {
     return loader_mmio_read32(USB + off);
 }
 static void wr(unsigned off, uint32_t v) {
     loader_mmio_write32(USB + off, v);
     barrier();
-}
-static uint64_t ticks(void) {
-    return loader_counter_ticks();
-}
-static void put(char c) {
-    loader_uart_putc(c, 100000u, 0u);
-}
-/* val() 分两次调用 msg，中间直接打印十六进制；每行只加一次前缀。 */
-static unsigned log_line_start = 1;
-static void msg(const char *s) {
-    while (*s) {
-        if (*s == '\n') {
-            put('\r');
-            put('\n');
-            ++s;
-            log_line_start = 1;
-            continue;
-        }
-        if (log_line_start) {
-            const char *prefix = (s[0] == 'h' && s[1] == 'o' &&
-                                  s[2] == 't' && s[3] == ' ') ?
-                                  "[hotload] " : "[loader] ";
-            while (*prefix) put(*prefix++);
-            log_line_start = 0;
-        }
-        put(*s++);
-    }
-}
-static void val(const char *s, uint64_t v) {
-    msg(s);
-    for (int i = 60; i >= 0; i -= 4)
-        put("0123456789abcdef"[(v >> i) & 15]);
-    msg("\n");
-}
-static void number(uint64_t n) {
-    char digits[20];
-    unsigned i = 0;
-    do { digits[i++] = '0' + n % 10u; n /= 10u; } while (n);
-    while (i) put(digits[--i]);
-}
-static void dec(const char *s, uint64_t n, const char *suffix) {
-    msg(s); number(n); msg(suffix); msg("\n");
 }
 #define debug_val(...) do { if (loader_log_verbose) val(__VA_ARGS__); } while (0)
 #define debug_msg(s) do { if (loader_log_verbose) msg(s); } while (0)
@@ -61,11 +16,6 @@ static int wait(unsigned off, uint32_t mask, uint32_t want, unsigned ms) {
     val("timeout reg ", off);
     val("timeout val ", rd(off));
     return 0;
-}
-static void delay(unsigned ms) {
-    uint64_t t = ticks();
-    for (unsigned i = 0; i < 20000000u; ++i)
-        if (ticks() - t >= (uint64_t)ms * 24000) break;
 }
 /* Shared GRF read helpers, used by snapshot and hardware module. */
 #define USB2_GRF 0xfd5d0000ul
