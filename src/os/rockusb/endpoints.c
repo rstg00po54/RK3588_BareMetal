@@ -45,6 +45,9 @@ void usb_diag(void) {
         val("initial event ", usb_trace[i]);
 }
 static const struct dwc3_ep_io ep_io = {.read = rd, .write = wr, .wait = wait, .error = val};
+int end_transfer4(unsigned ep, unsigned resource) {
+    return dwc3_ep_end_transfer(&ep_io, LOADER_USB_LEGACY, ep, resource);
+}
 int cmd4(unsigned ep, unsigned cmd, uint32_t p0, uint32_t p1, uint32_t p2) {
     uint32_t result;
     if (!dwc3_ep_command(&ep_io, LOADER_USB_LEGACY, ep, cmd, p0, p1, p2, &result))

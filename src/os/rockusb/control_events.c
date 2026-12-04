@@ -130,7 +130,7 @@ static int usb_idle_recover(void) {
     /* ENDTRANSFER 无 IOC：等待命令完成及旧 DWC3 DMA 收尾。
      * 参考 Linux DWC3 gadget 的无 IOC 停止路径，至少等待 1 ms。
      * 在确认结束前不得覆盖 TRB 或 DMA 缓冲。 */
-    if (!dwc3_ep_end_transfer(&ep_io, LOADER_USB_LEGACY, 2, bulk_out_resource))
+    if (!end_transfer4(2, bulk_out_resource))
         return 0;
     delay(1);
     wr(0xc720, 3);

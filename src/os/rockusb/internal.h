@@ -155,6 +155,7 @@ void usb_hw_debug_value(const char *s, uint64_t v);
 
 /* Endpoint and transfer helpers; DMA layout is declared above. */
 void usb_diag(void);
+int end_transfer4(unsigned ep, unsigned resource);
 int cmd4(unsigned ep, unsigned cmd, uint32_t p0, uint32_t p1, uint32_t p2);
 int xfer4(unsigned ep, volatile unsigned char *buf, unsigned len, unsigned type);
 int bulk_guards(void);
