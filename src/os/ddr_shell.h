@@ -78,8 +78,8 @@ extern int loader_mmu_probe(uint64_t tables, uint64_t scratch, uint64_t result[1
 static void shell_mmu_test(unsigned cache) {
     uint64_t sctlr, daif, mmfr, spsel;
     if (!hot_cpu_ok() || shell_usb_busy() || !storage_ready || hot_state || hot_jump ||
-        app_pending || app_display_touched() || reboot_pending || usb_probe_pending || usb_probe_deadline ||
-        usb_retry) {
+        app_pending || app_display_touched() || reboot_pending || usb_probe_pending ||
+        usb_probe_deadline || usb_retry) {
         raw_text("MMU test refused: busy or incompatible state\r\n");
         return;
     }
