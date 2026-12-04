@@ -81,6 +81,12 @@ jobs:
           rm bin/loader.bin bin/code472.bin bin/loader-payload.bin
           cmake --build . --target single-loader -j2
           sha256sum -c /tmp/firmware-before.sha
+      - name: 拒绝未授权的固件更新配置
+        run: |
+          if cmake -S . -B build/invalid-update -DLOADER_SELF_UPDATE=ON -DLOADER_COLD_RW_TEST=OFF; then
+            echo "Unexpectedly accepted self-update without scratch permission"
+            exit 1
+          fi
       - name: 原厂指令对照测试
         run: python3 src/drivers/ddr/tests/test_vendor1848_tempmap.py
       - name: eMMC 主机模型测试
