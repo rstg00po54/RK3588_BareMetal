@@ -69,7 +69,7 @@ static unsigned boot_image_limit(void) {
     return loader_boot_cookie==LM_BOOT_COOKIE && loader_boot_limit==LM_DDR_IMAGE_MAX ?
         loader_boot_limit : LM_LOADER_LEGACY_MAX;
 }
-#else
+#elif LOADER_SELF_UPDATE
 static unsigned boot_image_limit(void) { return LM_LOADER_LEGACY_MAX; }
 #endif
 #define HOT_CHUNK 512u
