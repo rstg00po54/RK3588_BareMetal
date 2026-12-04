@@ -1,19 +1,22 @@
 name: 自研 C 与头文件格式整理
 on:
   push:
-    branches: [main]
+    branches: [main, refactor-stage-layout]
     paths:
       - '.github/workflows/format-source.yml'
       - '.clang-format'
+      - 'src/**/*.c'
+      - 'src/**/*.h'
+      - 'src/**/*.inc'
   workflow_dispatch:
 permissions:
   contents: write
 concurrency:
-  group: format-source-main
+  group: format-source-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   format:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/refactor-stage-layout'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -24,10 +27,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git ls-files -z -- '*.c' '*.h' ':(exclude)reference/**' | xargs -0 -r clang-format-18 --style=file -i
+          git ls-files -z -- 'src/*.c' 'src/*.h' 'src/*.inc' | xargs -0 -r clang-format-18 --style=file -i
           git diff --check
           git diff --stat
-          git ls-files -z -- '*.c' '*.h' ':(exclude)reference/**' | xargs -0 -r clang-format-18 --style=file --dry-run --Werror
+          git ls-files -z -- 'src/*.c' 'src/*.h' 'src/*.inc' | xargs -0 -r clang-format-18 --style=file --dry-run --Werror
       - name: 提交格式改动
         shell: bash
         run: |
@@ -38,7 +41,7 @@ jobs:
           fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -u -- '*.c' '*.h' ':(exclude)reference/**'
+          git add -u -- 'src/*.c' 'src/*.h' 'src/*.inc'
           git diff --cached --check
           git commit -m '统一自研 C 和头文件代码格式'
-          git push origin HEAD:refs/heads/main
+          git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"
