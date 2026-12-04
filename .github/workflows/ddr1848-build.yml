@@ -12,6 +12,7 @@ on:
       - 'apps/ddr/**'
       - 'include/**'
       - 'CMakeLists.txt'
+      - 'CMakePresets.json'
       - 'cmake/**'
       - 'tools/direct-boot.py'
       - 'tools/gen-ddr-fixed-params.py'
@@ -33,6 +34,7 @@ on:
       - 'apps/ddr/**'
       - 'include/**'
       - 'CMakeLists.txt'
+      - 'CMakePresets.json'
       - 'cmake/**'
       - 'tools/direct-boot.py'
       - 'tools/gen-ddr-fixed-params.py'
@@ -59,6 +61,12 @@ jobs:
           cmake -S . -B build/rom-return -DDDR_NO_RETURN=OFF
           cmake --build build/rom-return -j2
           wc -c build/bin/code471.bin build/rom-return/bin/code471.bin
+      - name: DDR 常驻 OS 预设与主机回归
+        run: |
+          sudo apt-get install -y libusb-1.0-0-dev libreadline-dev pkg-config
+          cmake --preset ddr
+          cmake --build build/preset-ddr -j2
+          ctest --test-dir build/preset-ddr --output-on-failure
       - name: 自研 DDR 常规构建
         run: make ddr1848
       - name: 自研 DDR 与原厂 USBPlug 集成构建

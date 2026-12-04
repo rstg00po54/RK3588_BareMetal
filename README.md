@@ -72,8 +72,8 @@ sudo rkdeveloptool db build/rom-return/bin/rk3588-loader.bin
 ## 工程目录
 
 - `drivers/ddr/`：DDR 核心、训练、物理访问与原厂对照测试。
-- `loader/`：一级启动程序（原 CODE471），负责 SRAM 入口、DDR 训练、加载 OS。
-- `os/`：裸机运行环境（原 CODE472），包含常驻入口、eMMC 包装、Shell 与应用管理；尚不是完整的通用操作系统。
+- `loader/`：一级启动程序（原 CODE471），负责 SRAM 入口、DDR 训练、加载 OS；`usb_download.c` 处理启动下载。
+- `os/`：裸机运行环境（原 CODE472），包含常驻入口、eMMC 包装、Shell 与应用管理；`rockusb.c` 处理运行期 RockUSB 服务。尚不是完整的通用操作系统。
 
 目录重构不改变 `code471.bin`、`code472.bin`、`loader.bin` 等兼容产物。完成配置后可用 `cmake --build <构建目录> --target loader-firmware` 或 `os-firmware` 单独构建对应阶段。
 - `drivers/usb/`：CODE471 自接管 USB 与 CODE472 RockUSB。
@@ -100,3 +100,5 @@ MIPI 原生 C 版经板卡使用者确认实机正常，现统一生成 `mipi.bi
 ## MaskROM 单镜像（实验）
 
 新增 LOADER_SINGLE_IMAGE=ON，生成独立 loader.bin，一次下载后 DDR 初始化并执行内嵌 CODE472。不改变 eMMC IDB、RLB1 独立更新机制。182.5KiB 单镜像下载及直接枚举已实测通过；详见 [单镜像启动](docs/使用手册/MaskROM单镜像启动.md)。
+
+构建入口 `CMakeLists.txt` 按职责加载 `cmake/DDRProfile.cmake`、`FirmwareHelpers.cmake`、`Loader.cmake`、`OS.cmake`、`Images.cmake`、`Applications.cmake`、`PackCompat.cmake`。原构建预设、对象名称及二进制产物保持兼容。
