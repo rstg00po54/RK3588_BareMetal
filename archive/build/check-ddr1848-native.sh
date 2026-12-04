@@ -2,7 +2,7 @@
 # Offline only: no boot container, no binary packaging, no USB or physical MMIO.
 set -eu
 cd "$(dirname "$0")/../.."
-D=drivers/ddr
+D=src/drivers/ddr
 N="$D/vendor"
 V=out/ddr1848-model
 S=$V/unified/src

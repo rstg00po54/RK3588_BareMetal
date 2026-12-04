@@ -10,7 +10,7 @@
 pacman -S --needed git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-libusb
 git clone https://github.com/rstg00po54/RK3588_BareMetal.git
 cd RK3588_BareMetal
-cmake -S host/rkboot -B build/windows -G Ninja
+cmake -S src/host/rkboot -B build/windows -G Ninja
 cmake --build build/windows
 ctest --test-dir build/windows --output-on-failure
 ./build/windows/rkboot.exe selftest

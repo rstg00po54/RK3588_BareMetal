@@ -27,8 +27,8 @@ sh archive/build/build-ddr1848-vendor-usbplug.sh
 
 正式初始化源码分为 `core/`（核心）和 `vendor/`（原厂逻辑的独立 C 重建），不依赖外部 V36 压缩包。
 
-- `physical/`：物理访问、工作区辅助及测试。SRAM 正式入口、启动流程与链接脚本位于仓库根目录的 `loader/`。
-- `sram_probe/`：历史 SRAM 诊断，复用 `loader/entry.S`。
+- `physical/`：物理访问、工作区辅助及测试。SRAM 正式入口、启动流程与链接脚本位于`src/loader/`。
+- `sram_probe/`：历史 SRAM 诊断，复用 `src/loader/entry.S`。
 - `tests/`：独立测试，`tests/fixtures/` 保存原始反汇编与机器码夹具。
 - `audit/`：离线模型与链接审计。
 

@@ -2,18 +2,18 @@ name: MIPI 编译与主机测试
 on:
   push:
     paths:
-      - 'drivers/display/mipi/**'
-      - 'apps/ddr/**'
-      - 'include/**'
+      - 'src/drivers/display/mipi/**'
+      - 'src/apps/ddr/**'
+      - 'src/include/**'
       - 'CMakeLists.txt'
       - 'cmake/**'
       - 'Makefile'
       - '.github/workflows/mipi-build.yml'
   pull_request:
     paths:
-      - 'drivers/display/mipi/**'
-      - 'apps/ddr/**'
-      - 'include/**'
+      - 'src/drivers/display/mipi/**'
+      - 'src/apps/ddr/**'
+      - 'src/include/**'
       - 'CMakeLists.txt'
       - 'cmake/**'
       - 'Makefile'

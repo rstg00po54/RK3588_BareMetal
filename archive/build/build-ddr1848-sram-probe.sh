@@ -2,7 +2,7 @@
 # Offline build only. GNU AArch64 cross toolchain and rkbin boot_merger.
 set -eu
 cd "$(dirname "$0")/../.."
-D=drivers/ddr/sram_probe
+D=src/drivers/ddr/sram_probe
 O=out/ddr1848-sram-probe
 CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
 CC=${AARCH64_CC:-${CROSS_COMPILE}gcc}
@@ -12,7 +12,7 @@ for tool in "$CC" "$LD" "$OBJCOPY"; do
     command -v "$tool" >/dev/null || { echo "Missing GNU cross tool: $tool" >&2; exit 1; }
 done
 mkdir -p "$O"
-"$CC" -c "loader/entry.S" -o "$O/entry.o"
+"$CC" -c "src/loader/entry.S" -o "$O/entry.o"
 "$CC" -Os -std=c11 -ffreestanding -fno-pie -fno-pic -fno-builtin -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -mgeneral-regs-only -mstrict-align -Wall -Wextra -Werror -c "$D/probe.c" -o "$O/probe.o"
 "$LD" --no-undefined --build-id=none -T "$D/probe.ld" -Map="$O/probe.map" "$O/entry.o" "$O/probe.o" -o "$O/probe.elf"
 "$OBJCOPY" -O binary "$O/probe.elf" "$O/probe.bin"

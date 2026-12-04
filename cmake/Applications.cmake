@@ -17,7 +17,7 @@ endforeach()
 # MIPI：原生 C 实机验证版本，复用通用 DAP1 入口。
 compile_object(mipi_entry mipi-c "${A}/entry.S" FLAGS -DAPP_KIND=1)
 compile_object(mipi_main mipi-c "${A}/mipi.c" FLAGS ${FREESTANDING} -fpie
-    -ffixed-x18 -fno-tree-loop-distribute-patterns "-I${M}/include" "-I${ROOT}/include")
+    -ffixed-x18 -fno-tree-loop-distribute-patterns "-I${M}/include" "-I${SRC}/include")
 compile_object(mipi_driver mipi "${M}/runtime/ebf410125.c" FLAGS ${FREESTANDING} -fpie
     -ffixed-x18 -fno-tree-loop-distribute-patterns "-I${M}/include")
 compile_object(mipi_draw mipi "${M}/src/fb_draw.c" FLAGS ${FREESTANDING} -fpie
@@ -36,7 +36,7 @@ add_custom_target(mipi-app DEPENDS "${OUT}/mipi.bin")
 # 纯绘图应用，复用普通应用槽；不携带显示硬件驱动。
 compile_object(graphics_entry graphics "${A}/entry.S" FLAGS -DAPP_KIND=0)
 compile_object(graphics_main graphics "${A}/display_demo.c" FLAGS ${FREESTANDING} -fpie
-    -ffixed-x18 -fno-tree-loop-distribute-patterns "-I${ROOT}/include" "-I${M}/include")
+    -ffixed-x18 -fno-tree-loop-distribute-patterns "-I${SRC}/include" "-I${M}/include")
 set(graphics_elf "${OBJ}/display_demo.elf")
 add_custom_command(OUTPUT "${graphics_elf}"
     COMMAND "${AARCH64_LD}" -T "${A}/link.ld" "${graphics_entry}" "${graphics_main}" "${mipi_draw}" "${mipi_mem}" -o "${graphics_elf}"

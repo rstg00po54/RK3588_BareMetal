@@ -26,17 +26,17 @@ if(LOADER_SINGLE_IMAGE)
     file(GENERATE OUTPUT "${single_blob}" CONTENT
 ".section .single_payload,\"a\",%progbits\n.balign 4\n.incbin \"${OUT}/loader-payload.bin\"\n")
     compile_object(single_payload single "${single_blob}" DEPENDS "${OUT}/loader-payload.bin")
-    compile_object(single_main single "${ROOT}/loader/boot.c" FLAGS ${FREESTANDING} ${ABS_FLAGS}
+    compile_object(single_main single "${SRC}/loader/boot.c" FLAGS ${FREESTANDING} ${ABS_FLAGS}
         -flto -ffunction-sections -fdata-sections -DVENDOR1848_PREFIX -DDDR_RETURN_ROM -DDDR_SINGLE_IMAGE ${ddr_extra} ${ddr_profile}
         "-I${D}/core" "-I${D}/vendor" "-I${D}" "-I${D}/physical")
-    compile_object(single_handoff single "${ROOT}/loader/single_boot.c" FLAGS ${FREESTANDING} ${ABS_FLAGS}
-        -flto -ffunction-sections -fdata-sections ${loader_resident_flag} "-I${ROOT}/include")
+    compile_object(single_handoff single "${SRC}/loader/single_boot.c" FLAGS ${FREESTANDING} ${ABS_FLAGS}
+        -flto -ffunction-sections -fdata-sections ${loader_resident_flag} "-I${SRC}/include")
     set(single_objects ${ddr_objects})
     list(REMOVE_ITEM single_objects "${OBJ}/ddr/boot.o")
     list(APPEND single_objects "${single_main}" "${single_handoff}" "${single_payload}")
     list(SORT single_objects)
     set(single_elf "${OBJ}/loader.elf")
-    set(single_link "${ROOT}/loader/physical-single.ld")
+    set(single_link "${SRC}/loader/physical-single.ld")
     add_custom_command(OUTPUT "${single_elf}"
         COMMAND "${AARCH64_CC}" -Os -flto -nostdlib -static -no-pie -mgeneral-regs-only ${ddr_extra}
             -Wl,--gc-sections,--build-id=none,--no-undefined

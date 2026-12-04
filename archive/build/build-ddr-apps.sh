@@ -3,8 +3,8 @@
 set -eu
 cd "$(dirname "$0")/../.."
 O=out/ddr-apps
-A=apps/ddr
-M=drivers/display/mipi
+A=src/apps/ddr
+M=src/drivers/display/mipi
 CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
 CC=${AARCH64_CC:-${CROSS_COMPILE}gcc}
 LD=${AARCH64_LD:-${CROSS_COMPILE}ld}
@@ -20,9 +20,9 @@ for name in hello emmc; do
     "$OBJCOPY" -O binary "$O/$name.elf" "$O/$name.bin"
 done
 "$CC" -DAPP_KIND=1 -c "$A/entry.S" -o "$O/mipi-entry.o"
-"$CC" $flags -ffixed-x18 -fno-tree-loop-distribute-patterns -I"$M/include" -Iinclude -c "$A/mipi.c" -o "$O/mipi-main.o"
+"$CC" $flags -ffixed-x18 -fno-tree-loop-distribute-patterns -I"$M/include" -Isrc/include -c "$A/mipi.c" -o "$O/mipi-main.o"
 "$CC" $flags -ffixed-x18 -fno-tree-loop-distribute-patterns -I"$M/include" -c "$M/src/fb_draw.c" -o "$O/mipi-draw.o"
-"$CC" $flags -ffixed-x18 -fno-tree-loop-distribute-patterns -c drivers/ddr/physical/memops.c -o "$O/mipi-memops.o"
+"$CC" $flags -ffixed-x18 -fno-tree-loop-distribute-patterns -c src/drivers/ddr/physical/memops.c -o "$O/mipi-memops.o"
 "$LD" -T "$A/link.ld" "$O/mipi-entry.o" "$O/mipi-main.o" "$O/mipi-draw.o" "$O/mipi-memops.o" -o "$O/mipi.elf"
 "$OBJCOPY" -O binary "$O/mipi.elf" "$O/mipi.bin"
 python3 - "$O" <<'PY'

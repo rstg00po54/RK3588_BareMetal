@@ -56,7 +56,7 @@ sudo build/direct/host/rkboot/rkboot app build/direct/bin/hello.bin --run
 sudo build/direct/host/rkboot/rkboot shell
 ```
 
-Flash 查询/读写/擦除和应用管理详见 [rkboot 使用说明](host/rkboot/README.md)。旧 Python 上位机脚本保留作为恢复及专用诊断工具；日常使用 C 版。
+Flash 查询/读写/擦除和应用管理详见 [rkboot 使用说明](src/host/rkboot/README.md)。旧 Python 上位机脚本保留作为恢复及专用诊断工具；日常使用 C 版。
 
 ## 兼容构建
 
@@ -71,18 +71,20 @@ sudo rkdeveloptool db build/rom-return/bin/rk3588-loader.bin
 
 ## 工程目录
 
-- `drivers/ddr/`：DDR 核心、训练、物理访问与原厂对照测试。
-- `loader/`：一级启动程序（原 CODE471），负责 SRAM 入口、DDR 训练、加载 OS；`usb_download.c` 处理启动下载。
-- `os/`：裸机运行环境（原 CODE472），包含常驻入口、eMMC 包装、Shell 与应用管理；`rockusb.c` 处理运行期 RockUSB 服务。尚不是完整的通用操作系统。
+正式源码统一放在 `src/`，根目录只保留构建入口、文档、工具及归档。
+
+- `src/drivers/ddr/`：DDR 核心、训练、物理访问与原厂对照测试。
+- `src/loader/`：一级启动程序（原 CODE471），负责 SRAM 入口、DDR 训练、加载 OS；`usb_download.c` 处理启动下载。
+- `src/os/`：裸机运行环境（原 CODE472），包含常驻入口、eMMC 包装、Shell 与应用管理；`rockusb.c` 处理运行期 RockUSB 服务。尚不是完整的通用操作系统。
 
 目录重构不改变 `code471.bin`、`code472.bin`、`loader.bin` 等兼容产物。完成配置后可用 `cmake --build <构建目录> --target loader-firmware` 或 `os-firmware` 单独构建对应阶段。
-- `drivers/usb/`：CODE471 自接管 USB 与 CODE472 RockUSB。
-- `drivers/storage/emmc/`：eMMC 主控及卡协议。
-- `drivers/display/mipi/`：MIPI-DSI、VOP 显示驱动与诊断。
-- `apps/ddr/`：独立应用及入口。
-- `include/`：应用公共 ABI。
+- `src/drivers/usb/`：公共 USB PHY、DWC3、BOT 与描述符驱动。
+- `src/drivers/storage/emmc/`：eMMC 主控及卡协议。
+- `src/drivers/display/mipi/`：MIPI-DSI、VOP 显示驱动与诊断。
+- `src/apps/ddr/`：独立应用及入口。
+- `src/include/`：应用公共 ABI。
 - `archive/usb/`：早期 USB 探测及协议验证源码。
-- `host/rkboot/`：自研 C 主机工具。
+- `src/host/rkboot/`：自研 C 主机工具。
 - `tools/`：旧 Python 诊断、恢复工具及正式构建辅助。
 - `archive/build/`：旧版构建与兼容脚本。
 - `archive/reverse/`：原厂逻辑逆向、离线对照工具。
@@ -91,7 +93,7 @@ sudo rkdeveloptool db build/rom-return/bin/rk3588-loader.bin
 
 MIPI 原生 C 版经板卡使用者确认实机正常，现统一生成 `mipi.bin`，复用公共 DAP1 入口。第一阶段已将硬件会话、绘图和演示拆分（待回归），仍使用原有冷态保护。旧汇编及其专用诊断构建已删除，可从 `5ba481b` 恢复历史实验。仍仅支持指定面板冷启动后一次运行，重复初始化未验证。详见 [MIPI C 驱动](docs/技术说明/MIPI原生C驱动.md)。早期 SRAM Shell、SAP1 应用及无 USB 功能的旧 CODE472 测试已删除，历史记录可按 Git 提交查阅。后续重点为自主启动下的 eMMC 写擦安全验证、固件更新和合并启动镜像，而非继续压缩 DDR。
 
-详见 [DDR 实机记录](drivers/ddr/README.md)、[维护边界](docs/使用手册/工程目录与维护规范.md)、[MIPI 整合说明](docs/历史记录/显示/DDR与MIPI工程整合.md)。
+详见 [DDR 实机记录](src/drivers/ddr/README.md)、[维护边界](docs/使用手册/工程目录与维护规范.md)、[MIPI 整合说明](docs/历史记录/显示/DDR与MIPI工程整合.md)。
 
 ## eMMC 提速试验
 

@@ -1,6 +1,6 @@
 # MIPI 原生 C 驱动
 
-`apps/ddr/mipi.c` 为 DAP1 演示应用，负责图案与验证。`drivers/display/mipi/runtime/ebf410125.c` 为独立板级显示会话，包含 PMU、GPIO、DCPHY、DSI Host、面板指令、VP2 视频、eSmart0 显存和清理。`src/fb_draw.c` 为不依赖硬件的绘图实现。保留 GPLL/6 99MHz SYS 和 66MHz DCLK 等实测板级配置。
+`src/apps/ddr/mipi.c` 为 DAP1 演示应用，负责图案与验证。`src/drivers/display/mipi/runtime/ebf410125.c` 为独立板级显示会话，包含 PMU、GPIO、DCPHY、DSI Host、面板指令、VP2 视频、eSmart0 显存和清理。`src/fb_draw.c` 为不依赖硬件的绘图实现。保留 GPLL/6 99MHz SYS 和 66MHz DCLK 等实测板级配置。
 
 板卡使用者已确认 C 版实机好用。正式 CMake 仅生成 `mipi.bin`，旧 `mipi-c.bin` 名称不再生成。旧汇编及专用诊断构建已删除；完整历史见提交 `5ba481b`。未移植旧汇编全部可选诊断模式，仍仅适用于 EBF410125 冷启动后一次运行，不写存储，不支持通用显示设备或未经验证的重复初始化。
 

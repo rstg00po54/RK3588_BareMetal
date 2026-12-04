@@ -39,8 +39,8 @@ def import_tree(archive):
                 f.write_bytes(z.read(info))
         src = tree/'unified/src'
         for name in ('vendor1848_prefix.c','vendor1848_prefix.h'):
-            shutil.copyfile(ROOT/'drivers/ddr/vendor'/name, src/name)
-        shutil.copyfile(ROOT/'drivers/ddr/tests/test_vendor1848_prefix.py',tree/'test_vendor1848_prefix.py')
+            shutil.copyfile(ROOT/'src/drivers/ddr/vendor'/name, src/name)
+        shutil.copyfile(ROOT/'src/drivers/ddr/tests/test_vendor1848_prefix.py',tree/'test_vendor1848_prefix.py')
         probe = src/'probe.c'
         s = probe.read_text()
         a = '  io->write(io->ctx,p+4,io->read(io->ctx,p+4)|0x20);'

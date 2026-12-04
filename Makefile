@@ -7,7 +7,7 @@ clean:
 	rm -rf build out
 
 # MIPI 独立模块：保持原有 DDR / USB 构建目标不变。
-MIPI_DIR := drivers/display/mipi
+MIPI_DIR := src/drivers/display/mipi
 .PHONY: mipi-build mipi-test mipi-app mipi-clean
 mipi-build:
 	$(MAKE) -C $(MIPI_DIR) all CROSS_COMPILE=$(CROSS_COMPILE)

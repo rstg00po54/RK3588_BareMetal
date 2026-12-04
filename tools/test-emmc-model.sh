@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-E=drivers/storage/emmc
+E=src/drivers/storage/emmc
 O=$(mktemp -d)
 trap 'rm -rf "$O"' EXIT
 CC=${HOST_CC:-cc}

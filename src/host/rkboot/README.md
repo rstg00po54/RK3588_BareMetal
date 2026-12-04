@@ -1,10 +1,10 @@
 # rkboot 自研主机工具（初版）
 
-当前为 Linux / Windows C11/libusb-1.0 版本，独立编译，不依赖 rkdeveloptool 的源码、程序或 Python。只连接唯一的自研 V9+ Loader，检查 USB 描述符及接口。新增 MaskROM 下载、CODE472 热更新；新增应用上传、MIPI 入口与 USB Shell；Windows 使用 MSYS2 UCRT64 原生编译，USB 连接仍需实机验证；详见 [Windows开发与USB连接](../../docs/使用手册/Windows开发与USB连接.md)。
+当前为 Linux / Windows C11/libusb-1.0 版本，独立编译，不依赖 rkdeveloptool 的源码、程序或 Python。只连接唯一的自研 V9+ Loader，检查 USB 描述符及接口。新增 MaskROM 下载、CODE472 热更新；新增应用上传、MIPI 入口与 USB Shell；Windows 使用 MSYS2 UCRT64 原生编译，USB 连接仍需实机验证；详见 [Windows开发与USB连接](../../../docs/使用手册/Windows开发与USB连接.md)。
 
 ```sh
 sudo apt install libusb-1.0-0-dev libreadline-dev pkg-config
-cmake -S host/rkboot -B build/rkboot
+cmake -S src/host/rkboot -B build/rkboot
 cmake --build build/rkboot -j
 (cd build/rkboot && ctest --output-on-failure)
 sudo build/rkboot/rkboot ls
@@ -56,10 +56,10 @@ GNU Readline 支持历史、方向键、Tab 补全。支持括号粘贴的终端
 
 ### Loader 自更新（实验）
 
-仅设备显式启用 LOADER_SELF_UPDATE 时可用：`rkboot update-loader CODE472.bin old-slot.bin --yes`。输入原始 CODE472，不是 RLB1 或 IDB；必须使用不存在的备份路径，先备份 LBA2048..2176，再上传 CRC32 验证、固定槽正文和头分别写入读回，最后主机独立比较。不会自动重启，不是 A/B 原子更新；断电可能需 MaskROM 恢复。详见 [自更新手册](../../docs/使用手册/固件自更新.md)。
+仅设备显式启用 LOADER_SELF_UPDATE 时可用：`rkboot update-loader CODE472.bin old-slot.bin --yes`。输入原始 CODE472，不是 RLB1 或 IDB；必须使用不存在的备份路径，先备份 LBA2048..2176，再上传 CRC32 验证、固定槽正文和头分别写入读回，最后主机独立比较。不会自动重启，不是 A/B 原子更新；断电可能需 MaskROM 恢复。详见 [自更新手册](../../../docs/使用手册/固件自更新.md)。
 
 ### MaskROM 单镜像（实验）
 
-LOADER_SINGLE_IMAGE=ON 时生成 bin/loader.bin，使用 `rkboot boot loader.bin`。上位机先校验固定偏移 RLB1，再一次性通过 BootROM 发送；不进行中间 EP0 上传。仅下载到 RAM，不是 IDB 或 eMMC payload。保留双文件 boot 救援命令。详见 [单镜像启动](../../docs/使用手册/MaskROM单镜像启动.md)。
+LOADER_SINGLE_IMAGE=ON 时生成 bin/loader.bin，使用 `rkboot boot loader.bin`。上位机先校验固定偏移 RLB1，再一次性通过 BootROM 发送；不进行中间 EP0 上传。仅下载到 RAM，不是 IDB 或 eMMC payload。保留双文件 boot 救援命令。详见 [单镜像启动](../../../docs/使用手册/MaskROM单镜像启动.md)。
 
-日常开发可在仓库根目录使用 `cmake --preset daily` 和 `cmake --build --preset daily -j` 构建主机工具及 CODE472；新工具位于 build/daily/host/rkboot/rkboot。正常 eMMC 启动后使用 update-loader，不调用 boot。详见 [日常开发手册](../../docs/使用手册/日常开发与实测记录.md)。
+日常开发可在仓库根目录使用 `cmake --preset daily` 和 `cmake --build --preset daily -j` 构建主机工具及 CODE472；新工具位于 build/daily/host/rkboot/rkboot。正常 eMMC 启动后使用 update-loader，不调用 boot。详见 [日常开发手册](../../../docs/使用手册/日常开发与实测记录.md)。

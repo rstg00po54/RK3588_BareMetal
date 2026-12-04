@@ -2,21 +2,21 @@ name: DDR1848 构建回归
 on:
   push:
     paths:
-      - 'drivers/ddr/**'
-      - 'loader/**'
+      - 'src/drivers/ddr/**'
+      - 'src/loader/**'
       - 'archive/build/**'
-      - 'os/**'
-      - 'drivers/usb/**'
-      - 'drivers/display/mipi/**'
+      - 'src/os/**'
+      - 'src/drivers/usb/**'
+      - 'src/drivers/display/mipi/**'
       - 'archive/usb/**'
-      - 'apps/ddr/**'
-      - 'include/**'
+      - 'src/apps/ddr/**'
+      - 'src/include/**'
       - 'CMakeLists.txt'
       - 'CMakePresets.json'
       - 'cmake/**'
       - 'tools/direct-boot.py'
       - 'tools/gen-ddr-fixed-params.py'
-      - 'drivers/storage/emmc/**'
+      - 'src/drivers/storage/emmc/**'
       - 'tools/test-emmc-model.sh'
       - 'tools/pack-code471.py'
       - 'Makefile'
@@ -24,21 +24,21 @@ on:
       - '.github/workflows/ddr1848-build.yml'
   pull_request:
     paths:
-      - 'drivers/ddr/**'
-      - 'loader/**'
+      - 'src/drivers/ddr/**'
+      - 'src/loader/**'
       - 'archive/build/**'
-      - 'os/**'
-      - 'drivers/usb/**'
-      - 'drivers/display/mipi/**'
+      - 'src/os/**'
+      - 'src/drivers/usb/**'
+      - 'src/drivers/display/mipi/**'
       - 'archive/usb/**'
-      - 'apps/ddr/**'
-      - 'include/**'
+      - 'src/apps/ddr/**'
+      - 'src/include/**'
       - 'CMakeLists.txt'
       - 'CMakePresets.json'
       - 'cmake/**'
       - 'tools/direct-boot.py'
       - 'tools/gen-ddr-fixed-params.py'
-      - 'drivers/storage/emmc/**'
+      - 'src/drivers/storage/emmc/**'
       - 'tools/test-emmc-model.sh'
       - 'tools/pack-code471.py'
       - 'Makefile'
@@ -76,7 +76,7 @@ jobs:
           wc -c out/ddr1848-physical/physical.bin out/ddr1848-return/physical.bin
           sha256sum out/ddr1848-physical/physical.bin out/ddr1848-return/physical.bin
       - name: 原厂指令对照测试
-        run: python3 drivers/ddr/tests/test_vendor1848_tempmap.py
+        run: python3 src/drivers/ddr/tests/test_vendor1848_tempmap.py
       - name: eMMC 主机模型测试与探测镜像
         run: make emmc-model ddr1848-emmc
       - name: SRAM 探测与 DDR 交接构建

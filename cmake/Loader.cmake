@@ -13,7 +13,7 @@ set(blob "${OBJ}/stage2-blob.S")
 file(GENERATE OUTPUT "${blob}" CONTENT
 ".section .rodata.stage2,\"a\",%progbits\n.balign 4\n.global stage2_blob_start,stage2_blob_end\nstage2_blob_start:\n.incbin \"${OUT}/stage2.bin\"\nstage2_blob_end:\n")
 compile_object(blob_obj ddr "${blob}" DEPENDS "${OUT}/stage2.bin")
-compile_object(ddr_entry ddr "${ROOT}/loader/entry.S"
+compile_object(ddr_entry ddr "${SRC}/loader/entry.S"
     FLAGS -DDDR_RETURN_ROM -DDDR1848_COMPACT_VECTORS ${ddr_profile})
 compile_object(ddr_mem ddr "${MEMOPS}"
     FLAGS -Os -std=c11 -ffreestanding -fno-builtin ${ABS_FLAGS} -mgeneral-regs-only -mstrict-align)
@@ -34,20 +34,20 @@ foreach(src IN LISTS core vendor)
         DEPENDS ${params_deps})
     list(APPEND ddr_objects "${obj}")
 endforeach()
-foreach(src "${ROOT}/loader/boot.c" "${D}/physical/access.c")
+foreach(src "${SRC}/loader/boot.c" "${D}/physical/access.c")
     compile_object(obj ddr "${src}" FLAGS ${FREESTANDING} ${ABS_FLAGS}
         -flto -ffunction-sections -fdata-sections -DVENDOR1848_PREFIX -DDDR_RETURN_ROM ${ddr_extra} ${ddr_profile}
         "-I${D}/core" "-I${D}/vendor" "-I${D}" "-I${D}/physical")
     list(APPEND ddr_objects "${obj}")
 endforeach()
 if(DDR_NO_RETURN)
-    compile_object(direct_usb ddr "${ROOT}/loader/usb_download.c" NAME usb_direct471
+    compile_object(direct_usb ddr "${SRC}/loader/usb_download.c" NAME usb_direct471
         FLAGS ${FREESTANDING} ${ABS_FLAGS} -flto -ffunction-sections -fdata-sections ${ddr_extra} ${ddr_profile})
     list(APPEND ddr_objects "${direct_usb}")
 endif()
 option(LOADER_DDR_RESIDENT "Run CODE472 in DDR, derive image capacity from region bounds" OFF)
-file(READ "${ROOT}/include/loader_memory_map.h" loader_layout)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ROOT}/include/loader_memory_map.h")
+file(READ "${SRC}/include/loader_memory_map.h" loader_layout)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SRC}/include/loader_memory_map.h")
 foreach(key LM_DDR_IMAGE_BASE LM_DDR_IMAGE_END LM_DDR_BSS_END LM_DDR_STACK_TOP LM_STAGE_BASE LM_APP_BASE LM_GUARD_BYTES LM_LOADER_SLOT_LBA LM_LOADER_SLOT_END LM_LOADER_LEGACY_MAX)
     string(REGEX MATCH "#define[ \t]+${key}[ \t]+(0x[0-9a-fA-F]+|[0-9]+)" found "${loader_layout}")
     if(NOT found)
@@ -70,13 +70,13 @@ endif()
 message(STATUS "CODE472 image limit from layout: ${loader_image_limit} bytes")
 set(loader_resident_flag "-DLOADER_DDR_RESIDENT=$<BOOL:${LOADER_DDR_RESIDENT}>")
 if(DDR_EMMC_BOOT)
-    foreach(src "${ROOT}/loader/flash_boot.c" "${ROOT}/os/main.c"
+    foreach(src "${SRC}/loader/flash_boot.c" "${SRC}/os/main.c"
         "${E}/rk3588_emmc.c" "${E}/rk3588_sdhci.c" "${E}/rk3588_mmc_card.c")
         compile_object(obj ddr-emmc "${src}" FLAGS ${FREESTANDING} ${ABS_FLAGS}
             -flto -ffunction-sections -fdata-sections -DDDR_EMMC_BOOT ${loader_resident_flag}
             -DLOADER_VERBOSE_LOG=0 -DEMMC_SPEED_TEST=0 -DEMMC_MULTI_READ=0
             -DEMMC_ADMA2=0 -DEMMC_ADMA_FAST=0 -DEMMC_HS200=0
-            "-I${E}" "-I${ROOT}/include" "-I${ROOT}/os")
+            "-I${E}" "-I${SRC}/include" "-I${SRC}/os")
         list(APPEND ddr_objects "${obj}")
     endforeach()
 endif()

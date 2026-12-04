@@ -2,17 +2,17 @@ name: rkboot Windows and Linux
 on:
   push:
     paths:
-      - 'host/rkboot/**'
-      - 'include/**'
-      - 'drivers/usb/**'
-      - 'os/mmu_layout.c'
+      - 'src/host/rkboot/**'
+      - 'src/include/**'
+      - 'src/drivers/usb/**'
+      - 'src/os/mmu_layout.c'
       - '.github/workflows/rkboot-host.yml'
   pull_request:
     paths:
-      - 'host/rkboot/**'
-      - 'include/**'
-      - 'drivers/usb/**'
-      - 'os/mmu_layout.c'
+      - 'src/host/rkboot/**'
+      - 'src/include/**'
+      - 'src/drivers/usb/**'
+      - 'src/os/mmu_layout.c'
       - '.github/workflows/rkboot-host.yml'
   workflow_dispatch:
 
@@ -36,7 +36,7 @@ jobs:
             mingw-w64-ucrt-x86_64-libusb
       - name: Build and test
         run: |
-          cmake -S host/rkboot -B build/windows -G Ninja
+          cmake -S src/host/rkboot -B build/windows -G Ninja
           cmake --build build/windows
           ctest --test-dir build/windows --output-on-failure
       - name: Package native program and runtime DLLs
@@ -56,5 +56,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y libusb-1.0-0-dev libreadline-dev pkg-config
-      - run: cmake -S host/rkboot -B build/linux && cmake --build build/linux -j
+      - run: cmake -S src/host/rkboot -B build/linux && cmake --build build/linux -j
       - run: ctest --test-dir build/linux --output-on-failure
