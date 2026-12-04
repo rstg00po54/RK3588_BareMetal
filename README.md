@@ -23,51 +23,22 @@
 
 详见 [自主启动、IRAM 和 USB 防火墙](docs/技术说明/eMMC自主启动与USB权限.md) 与 [冷启动 eMMC 写擦验证手册](docs/技术说明/eMMC冷启动读写验证.md)。
 
-## 日常开发（不进入 MaskROM）
+## 正式构建与 RAM 救援
 
-已安装支持 UPD1 的自主启动 Loader 后，正常上电即可开发 CODE472。CMake 3.20+ 提供预设，独立目录不覆盖已验证救援文件。
-
-```sh
-cmake --preset daily
-cmake --build --preset daily -j
-D=$(mktemp -d "$HOME/rk3588-update.XXXXXX")
-sudo build/daily/host/rkboot/rkboot update-loader build/daily/bin/code472.bin "$D/old-slot.bin" --yes
-```
-
-仅在更新及读回成功后断电正常上电，执行 ls/info，检查 UART Build tag。更新为单槽，必须保留备份及救援镜像，失败不自动重启或重试。daily 只编译 CODE472/RLB1 和主机工具；CODE471/IDB 不会更新。完整构建用 daily-all。MaskROM 单镜像用 single 预设，只读对照用 readonly 预设。详见 [日常开发手册](docs/使用手册/日常开发与实测记录.md)。
-
-## RAM 救援路径
-
-依赖：CMake 3.20+、GNU AArch64 交叉工具链、Python 3（固件构建辅助）、libusb、GNU Readline。
+正式架构固定为 DDR1848、大容量 SRAM CODE471 和 DDR 常驻 CODE472。保留两个独立镜像及 MaskROM 单镜像，默认 CMake 构建只读，不启用写擦。
 
 ```sh
 sudo apt install libusb-1.0-0-dev libreadline-dev pkg-config
-cmake -S . -B build/direct -DRKBOOT_HOST=ON
-cmake --build build/direct -j
-# 首次进入 MaskROM，只连接一台目标设备
-sudo build/direct/host/rkboot/rkboot boot build/direct/bin/code471.bin build/direct/bin/code472.bin
+cmake --preset ddr-single
+cmake --build build/preset-ddr-single -j
+ctest --test-dir build/preset-ddr-single --output-on-failure
+# 首次进入 MaskROM，只连接一台目标板
+sudo build/preset-ddr-single/host/rkboot/rkboot boot build/preset-ddr-single/bin/loader.bin
 ```
 
-默认固件只读，写擦必须显式启用相应窗口。本模式不产生 rkdeveloptool db 打包镜像。已运行 Loader 时优先热更新，不必重新训练 DDR。
+`ddr` 生成独立 CODE471、IDB、CODE472 和 RLB1；`ddr-single` 另外生成嵌入 OS 的 loader.bin。两者显式开启仅限 LBA65536..66559 的 scratch 写擦及受限更新；`readonly` 不启用这些操作。RAM 启动不是扩展持久化槽授权，旧的两阶段 EP0 USB 救援仍限 64KiB，当前大于 64KiB 的 OS 使用单镜像 RAM 启动，不扩大旧救援协议。持久化启动与更新另行实测，不因编译成功就写盘。
 
-```sh
-sudo build/direct/host/rkboot/rkboot hotload build/direct/bin/code472.bin --run
-sudo build/direct/host/rkboot/rkboot app build/direct/bin/hello.bin --run
-sudo build/direct/host/rkboot/rkboot shell
-```
-
-Flash 查询/读写/擦除和应用管理详见 [rkboot 使用说明](src/host/rkboot/README.md)。旧 Python 上位机脚本保留作为恢复及专用诊断工具；日常使用 C 版。
-
-## 兼容构建
-
-```sh
-cmake -S . -B build/rom-return -DDDR_NO_RETURN=OFF
-cmake --build build/rom-return -j
-# 仅在 MaskROM 下使用
-sudo rkdeveloptool db build/rom-return/bin/rk3588-loader.bin
-```
-
-原版、V1–V5 及单板 Native 试验配置仍可单独选择；实验配置应使用 `-DDDR_NO_RETURN=OFF` 和独立构建目录。无返回版默认使用已实测 V4 基线，不继续追求 DDR 镜像压缩。旧 Makefile 仅用于历史实验、模型测试和 MIPI 独立诊断。
+旧 ROM-return、SRAM 常驻、DDR 参数实验构建退出现行 CMake。历史完整基线见 [归档构建说明](archive/build/README.md)。
 
 ## 工程目录
 
@@ -95,12 +66,6 @@ MIPI 原生 C 版经板卡使用者确认实机正常，现统一生成 `mipi.bi
 
 详见 [DDR 实机记录](src/drivers/ddr/README.md)、[维护边界](docs/使用手册/工程目录与维护规范.md)、[MIPI 整合说明](docs/历史记录/显示/DDR与MIPI工程整合.md)。
 
-## eMMC 提速试验
+## 构建组织
 
-默认仍使用已验证 375 kHz。独立构建 `cmake -S . -B build/emmc24 -DEMMC_SPEED_TEST=1` 验证 24 MHz legacy SDR；`-DEMMC_SPEED_TEST=2` 进一步验证约 50 MHz HS SDR。两档均只读，失败禁用存储服务；详见 [提速验证](docs/历史记录/eMMC/eMMC提速实验.md)。
-
-## MaskROM 单镜像（实验）
-
-新增 LOADER_SINGLE_IMAGE=ON，生成独立 loader.bin，一次下载后 DDR 初始化并执行内嵌 CODE472。不改变 eMMC IDB、RLB1 独立更新机制。182.5KiB 单镜像下载及直接枚举已实测通过；详见 [单镜像启动](docs/使用手册/MaskROM单镜像启动.md)。
-
-根 `CMakeLists.txt` 配置工具链和公共选项，`src/CMakeLists.txt` 按依赖加载各源码目录内的 `CMakeLists.txt`。镜像组合位于 `src/loader/Images.cmake`，通用构建辅助仍在 `cmake/`。原构建预设、对象名称及二进制产物保持兼容。
+根 CMakeLists.txt 配置工具链，src/CMakeLists.txt 按依赖加载各源码目录的构建规则。镜像组合在 src/loader/Images.cmake；通用构建辅助在 cmake/。历史实验详见 docs/历史记录 与归档基线。

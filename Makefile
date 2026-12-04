@@ -19,29 +19,19 @@ mipi-app:
 mipi-clean:
 	$(MAKE) -C $(MIPI_DIR) clean
 
-# 自研 DDR1848 的统一构建入口（RAM-only）。
-.PHONY: ddr1848 ddr1848-handoff ddr1848-usbplug ddr1848-sram-probe
+# 正式构建统一使用 DDR 常驻 OS；旧实验请检出归档基线。
+.PHONY: ddr1848 resident-loader resident-hot apps emmc-model
 ddr1848:
-	CROSS_COMPILE=$(CROSS_COMPILE) sh archive/build/build-ddr1848-physical.sh
-ddr1848-handoff:
-	CROSS_COMPILE=$(CROSS_COMPILE) sh archive/build/build-ddr1848-handoff.sh
-ddr1848-usbplug:
-	CROSS_COMPILE=$(CROSS_COMPILE) sh archive/build/build-ddr1848-vendor-usbplug.sh
-ddr1848-sram-probe:
-	CROSS_COMPILE=$(CROSS_COMPILE) sh archive/build/build-ddr1848-sram-probe.sh
-
-# 自研 CODE472：低速 eMMC 只读识别，独立于正式 USBPlug。
-.PHONY: ddr1848-emmc emmc-model
-ddr1848-emmc:
-	CROSS_COMPILE=$(CROSS_COMPILE) sh archive/build/build-ddr1848-emmc.sh
+	cmake --preset ddr
+	cmake --build build/preset-ddr --target loader-firmware -j
+resident-loader:
+	cmake --preset ddr-single
+	cmake --build build/preset-ddr-single -j
+resident-hot:
+	cmake --preset ddr
+	cmake --build build/preset-ddr --target os-firmware -j
+apps:
+	cmake -S . -B build -DCROSS_COMPILE=$(CROSS_COMPILE)
+	cmake --build build -j
 emmc-model:
 	sh tools/test-emmc-model.sh
-
-# DDR 常驻 Loader 及独立应用。
-.PHONY: resident-loader resident-hot apps
-resident-loader:
-	CROSS_COMPILE=$(CROSS_COMPILE) sh archive/build/build-ddr1848-self-usbplug-emmc.sh
-resident-hot:
-	HOT_ONLY=1 CROSS_COMPILE=$(CROSS_COMPILE) sh archive/build/build-ddr1848-self-usbplug-emmc.sh
-apps:
-	CROSS_COMPILE=$(CROSS_COMPILE) sh archive/build/build-ddr-apps.sh

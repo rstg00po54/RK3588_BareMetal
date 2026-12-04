@@ -73,15 +73,11 @@ void flash_boot_try(void) {
     log("[flashboot] CODE472 CRC32 PASS; direct jump\r\n");
     if (direct_usb_quiesce())
         goto fail;
-#if LOADER_DDR_RESIDENT
     /* Only actual persistent eMMC handoff advertises expanded boot support. */
     __asm__ volatile("dsb sy; ic iallu; dsb sy; isb; mov x0,%0; mov x1,%1; br %2" ::"r"(
                          (uint64_t)LM_BOOT_COOKIE),
                      "r"((uint64_t)LOAD_MAX), "r"((uint64_t)LOAD_BASE)
                      : "x0", "x1", "memory");
-#else
-    __asm__ volatile("dsb sy; ic iallu; dsb sy; isb; br %0" ::"r"((uint64_t)LOAD_BASE) : "memory");
-#endif
     __builtin_unreachable();
 fail:
     log("[flashboot] read/verify/handoff failed\r\n");

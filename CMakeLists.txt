@@ -43,7 +43,7 @@ add_custom_target(loader-firmware DEPENDS "${OUT}/code471.bin")
 add_custom_target(os-firmware DEPENDS "${OUT}/code472.bin")
 
 add_custom_target(firmware ALL DEPENDS
-    ${packed_loader} ${emmc_payload} ${single_image} "${OUT}/code471.bin" "${OUT}/code472.bin"
+    ${emmc_payload} ${single_image} "${OUT}/code471.bin" "${OUT}/code472.bin"
     "${OUT}/hello.bin" "${OUT}/emmc.bin" "${OUT}/mipi.bin" "${OUT}/display_demo.bin")
 message(STATUS "GNU cross compiler: ${AARCH64_CC}")
 message(STATUS "All firmware output: ${OUT}")

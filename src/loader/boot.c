@@ -12,16 +12,9 @@ static unsigned char workspace[SRAM_WORK_SIZE] __attribute__((aligned(16)));
 static struct vendor1848_main_result result;
 static uint64_t last_a;
 static uint32_t last_v;
-#ifndef DDR_COMPACT
-static uint32_t reads, writes;
-static unsigned stage, channel, sub;
-#endif
 static unsigned approved, pending, reporting;
 static uint32_t dsu_saved[4];
 static dfs_native native;
-#ifdef DDR_ENTRY_ABI
-uint64_t boot_entry_state[9];
-#endif
 static void put(char c) {
     uint32_t v;
     for (unsigned i = 0; i < 100000; i++) {
@@ -38,12 +31,13 @@ static void msg(const char *s) {
         if (*s == '\n')
             put('\r');
         char c = *s++;
-#if defined(DDR_RETURN_ROM) && !defined(DDR_VERBOSE)
         if (c >= 'A' && c <= 'Z')
             c = (char)(c + ('a' - 'A'));
-#endif
         put(c);
     }
+}
+void boot_message(const char *s) {
+    msg(s);
 }
 static void val(const char *s, uint64_t v) {
     msg(s);
@@ -51,9 +45,8 @@ static void val(const char *s, uint64_t v) {
         put("0123456789abcdef"[(v >> i) & 15]);
     msg("\n");
 }
-/* Keep historical log output without scattering build conditions in boot_main. */
-#if defined(DDR_RETURN_ROM) && !defined(DDR_VERBOSE)
-#define boot_trace(s) msg(s)
+/* Keep the validated UART log sequence. */
+#define boot_trace msg
 static void boot_log_start(void) {
     msg("ddr1848 gcc direct v6\n");
     msg("timer(): 24 mhz\n");
@@ -65,15 +58,6 @@ static void boot_log_trained(void) {
     val("trained channels ", result.trained);
     msg("main_map_lp4_native(): pass\n");
 }
-#else
-#define boot_trace(s) ((void)0)
-static void boot_log_start(void) {
-    msg("DDR1848 GCC DIRECT V6\n");
-}
-static void boot_log_trained(void) {
-    msg("BB34 MAP PASS\n");
-}
-#endif
 
 static _Noreturn void halt(void) {
     for (;;)
@@ -94,10 +78,6 @@ static _Noreturn void stop(const char *why, int rc) {
     msg("\n");
     val("rc ", (uint32_t)rc);
     val("stage ", result.stage);
-#ifndef DDR_COMPACT
-    val("last ch ", channel);
-    val("last sub ", sub);
-#endif
     val("prefix ", result.prefix.stage);
     val("first ", result.prefix.cold.first.stage);
     val("second ", result.prefix.cold.second.stage);
@@ -108,10 +88,6 @@ static _Noreturn void stop(const char *why, int rc) {
     val("helper ", native.last_failed);
     val("address ", last_a);
     val("value ", last_v);
-#ifndef DDR_COMPACT
-    val("reads ", reads);
-    val("writes ", writes);
-#endif
     if (restore())
         msg("DSU RESTORE FAIL\n");
     msg("POWER CYCLE REQUIRED\n");
@@ -141,27 +117,6 @@ static void raw_write(uint64_t a, uint32_t v) {
     if (!probe_store32(a, v))
         stop("WRITE ABORT", -1);
 }
-#ifndef DDR_COMPACT
-static void progress(void) {
-    unsigned s = result.stage, c = result.ch, p = 0;
-    if (s == V1848_MAIN_PREFIX)
-        p = result.prefix.stage;
-    else if (s == V1848_MAIN_TEMPMAP)
-        p = result.tempmap.stage;
-    else if (s == V1848_MAIN_LATE && c < 4)
-        p = result.late[c].stage;
-    if (s != stage || c != channel || p != sub) {
-        stage = s;
-        channel = c;
-        sub = p;
-#if !defined(DDR_RETURN_ROM) || defined(DDR_VERBOSE)
-        val("STAGE ", s);
-        val("CH ", c);
-        val("SUB ", p);
-#endif
-    }
-}
-#endif
 static int in_ws(uint64_t a) {
     return !(a & 3) && a >= WS && a - WS <= sizeof workspace - 4;
 }
@@ -169,15 +124,9 @@ static uint32_t rd(void *x, uint64_t a) {
     (void)x;
     if (in_ws(a))
         return *(volatile uint32_t *)(uintptr_t)a;
-#ifndef DDR_COMPACT
-    progress();
-#endif
     last_a = a;
     if (!vendor1848_mmio_allowed(a, 0))
         stop("DENIED READ", -1);
-#ifndef DDR_COMPACT
-    reads++;
-#endif
     return raw_read(a);
 }
 static void wr(void *x, uint64_t a, uint32_t v) {
@@ -186,16 +135,10 @@ static void wr(void *x, uint64_t a, uint32_t v) {
         *(volatile uint32_t *)(uintptr_t)a = v;
         return;
     }
-#ifndef DDR_COMPACT
-    progress();
-#endif
     last_a = a;
     last_v = v;
     if (!vendor1848_mmio_allowed(a, 1))
         stop("DENIED WRITE", -1);
-#ifndef DDR_COMPACT
-    writes++;
-#endif
     raw_write(a, v);
 }
 static uint64_t rq(void *x, uint64_t a) {
@@ -203,14 +146,10 @@ static uint64_t rq(void *x, uint64_t a) {
         last_a = a;
         stop("DENIED SRAM64", -1);
     }
-#ifdef DDR_COMPACT
     (void)x;
     /* 前面已验证完整 8 字节范围和 4 字节对齐。保留两次 32 位访问。 */
     uint64_t lo = *(volatile uint32_t *)(uintptr_t)a;
     uint64_t hi = *(volatile uint32_t *)(uintptr_t)(a + 4);
-#else
-    uint64_t lo = rd(x, a), hi = rd(x, a + 4);
-#endif
     return lo | (hi << 32);
 }
 static uint64_t counter(void) {
@@ -284,9 +223,6 @@ static int approve(void *x, uint64_t h, uint64_t r, const struct vendor1848_50bc
     }
     for (unsigned i = 0; i < 4; i++) {
         uint32_t got = raw_read(0xfd58a208ull + 4 * i);
-#if !defined(DDR_RETURN_ROM) || defined(DDR_VERBOSE)
-        val("TEMP MAP ", got);
-#endif
         if (got != p[i / 2][i % 2]) {
             val("actual map ", got);
             val("EXPECTED ", p[i / 2][i % 2]);
@@ -322,11 +258,8 @@ static void cold(void) {
             stop("DSU READBACK FAIL", -1);
     msg("DSU PASS\n");
 }
-/* Fixed, independently linked stage2; return to SRAM before restoring
- * cold firewall state. No external payload or permanent handoff. */
-extern const uint32_t stage2_blob_start[], stage2_blob_end[];
+/* Validate the measured DDR and firewall state before handing off. */
 static void exec_test(void) {
-#ifdef DDR_RETURN_ROM
     /* Match the measured stock DDR CODE472 state, not the cold reset state. */
     for (unsigned j = 0; j < 16; j++)
         if (raw_read(0xfe010000ull + 4 * j) != (j ? 0u : 0xffff0000u))
@@ -344,45 +277,8 @@ static void exec_test(void) {
     if (raw_read(0x02000000ull) != 0x1848c047u)
         stop("ROM DDR TEST FAIL", -1);
     msg("REFERENCE POLICY PASS\n");
-#elif defined(DDR_ENTRY_ABI)
-    static const char *const names[] = {"ENTRY X0 ",   "ENTRY X1 ",   "ENTRY X2 ",
-                                        "ENTRY X3 ",   "ENTRY LR ",   "ENTRY SP ",
-                                        "ENTRY VBAR ", "ENTRY DAIF ", "ENTRY SPSEL "};
-    for (unsigned j = 0; j < 9; j++)
-        val(names[j], boot_entry_state[j]);
-    msg("BOOTROM ENTRY SNAPSHOT PASS\n");
-#else
-    const uint64_t a = 0x02000000ull, b = 0x04001000ull;
-    unsigned n = (unsigned)(((uintptr_t)stage2_blob_end - (uintptr_t)stage2_blob_start) / 4);
-    if (!n || n > 128)
-        stop("DDR STAGE2 SIZE", -1);
-    for (unsigned j = 0; j < n; j++)
-        raw_write(a + 4 * j, stage2_blob_start[j]);
-    for (unsigned j = 0; j < n; j++)
-        if (raw_read(a + 4 * j) != stage2_blob_start[j])
-            stop("DDR CODE MISMATCH", -1);
-    raw_write(a + 0x1000, 0xffffffffu);
-    raw_write(b - 4, 0);
-    __asm__ volatile("dsb sy; ic iallu; dsb sy; isb" ::: "memory");
-    msg("DDR C ENTER\n");
-#ifdef DDR_STAGE2_USB
-    uint32_t x = ((uint32_t(*)(uint64_t, int (*)(uint64_t, uint32_t *),
-                               void (*)(const char *, uint64_t)))(uintptr_t)a)(b, probe32, val);
-#else
-    uint32_t x = ((uint32_t(*)(uint64_t))(uintptr_t)a)(b);
-#endif
-    val("DDR C RESULT ", x);
-    if (x != 0xdd061848u || raw_read(a + 0x1000) != 0xdd061848u)
-        stop("DDR C MISMATCH", -1);
-#ifdef DDR_STAGE2_USB
-    msg("USB PROBE COMPLETE\n");
-#else
-    msg("DDR C DATA BSS STACK PASS\n");
-#endif
-#endif
 }
 static void boot_check_sram(void) {
-#ifdef DDR_LARGE_SRAM
     extern const uint32_t __sram_image_probe[];
     static const uint32_t expected[] = {0x534c3238u, 0x13579bdfu, 0x2468ace0u, 0x8badf00du};
     val("SRAM IMAGE PROBE ADDRESS ", (uintptr_t)__sram_image_probe);
@@ -391,41 +287,10 @@ static void boot_check_sram(void) {
             stop("SRAM LARGE IMAGE PROBE FAIL", -1);
     msg("SRAM LARGE IMAGE PROBE PASS\n");
     val("SRAM WORKSPACE ", WS);
-#endif
 }
 
-/* Build-selected handoff; keep the tested priority and fail-stop paths. */
-static void boot_handoff(void) {
-#ifdef DDR_SINGLE_IMAGE
-    /* This separate MaskROM-only artifact must not silently boot the
-     * installed eMMC image or fall back to EP0 upload. */
-    extern void single_boot_try(void);
-    single_boot_try();
-    stop("embedded loader handoff failed", -1);
-#endif
-#ifdef DDR_NO_RETURN
-    extern void direct_usb_main(void);
-#ifdef DDR_EMMC_BOOT
-    extern void flash_boot_try(void);
-    flash_boot_try();
-    msg("flash boot unavailable; USB rescue\n");
-#endif
-    msg("ddr ready; usb takeover\n");
-    direct_usb_main();
-    stop("usb takeover failed", -1);
-#elif defined(DDR_RETURN_ROM)
-    /* Keep precisely the stock reference policy for this RAM-only handoff.
-  * Error exits still restore cold state. No permanent security policy claim. */
-    msg("RETURN TO BOOTROM\n");
-    pending = 0;
-    return;
-#else
-    if (restore())
-        stop("DSU RESTORE FAIL", -1);
-    msg("DSU RESTORED\n");
-    stop("DDR1848 DIAGNOSTIC COMPLETE; NO HANDOFF", 0);
-#endif
-}
+/* The selected image supplies its handoff; failure never returns to ROM. */
+extern const char *boot_handoff(void);
 
 void boot_main(void) {
     static const struct {
@@ -464,5 +329,5 @@ void boot_main(void) {
     msg("CE24 PASS\n"); /* V2 showed restore revokes DRAM access. Test first; restore before halt, never hand off this temporary state. */
     boot_trace("exec_test(): verify rom handoff\n");
     exec_test();
-    boot_handoff();
+    stop(boot_handoff(), -1);
 }

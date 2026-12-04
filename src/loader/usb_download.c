@@ -365,7 +365,6 @@ static int poll_ep(void) {
     }
     return 1;
 }
-#ifdef DDR_EMMC_BOOT
 /* 仅在当前 MaskROM USB 路径验证；停止原 USB DMA 后才进入 CODE472。 */
 int direct_usb_quiesce(void) {
     if (rd(0xc120) != 0x5533300au)
@@ -380,7 +379,6 @@ int direct_usb_quiesce(void) {
     barrier();
     return 0;
 }
-#endif
 void direct_usb_main(void) {
     volatile uint32_t *ring = (volatile uint32_t *)RING;
     msg("\nself usb handoff v1\n");
