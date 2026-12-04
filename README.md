@@ -68,6 +68,8 @@ MIPI 原生 C 版经板卡使用者确认实机正常，现统一生成 `mipi.bi
 
 ## 构建组织
 
+[固件组成说明：每个生成文件对应哪些源码、启动流程及查询命令](docs/使用手册/固件组成说明.md)。
+
 正式固件使用 `cmake/aarch64-toolchain.cmake` 选择 GNU AArch64 工具链；各目录通过 `add_subdirectory` 声明自己的 CMake target。编译、头文件依赖、链接由 CMake 管理，不再手工生成和排序 .o 文件。公共编译配置与二进制检查在 `cmake/Firmware.cmake`，镜像打包在 `src/loader/Images.cmake`，存储权限及 OS 配置分别位于对应模块的 Config.cmake。OS 固定 HS200、ADMA2、多扇区读取；`LOADER_COLD_RW_TEST` 只启用固定 LBA65536..66559 写擦及快速校验，`LOADER_SELF_UPDATE` 仍单独控制固定槽更新。启动期 eMMC PIO 配置独立，不使用 OS 的高速或写擦宏。旧 EMMC_* 速度、测试窗口与优化实验选项不再生效，需复现实验时使用历史 worktree。
 
 rkboot 通过独立的原生 CMake 子构建生成，仍位于 `build/<配置>/host/rkboot/rkboot`；可以直接配置 `cmake -S src/host/rkboot -B build/host-only` 单独构建主机工具。根 CTest 继续提供六项主机测试。
