@@ -36,7 +36,8 @@ static int board_refresh_exit(dfs_native *s, uint64_t base) {
     W(b + 0xb8c, R(b + 0xb8c) | 0x10000u);
     return wait(s, b + 0xb90, 0x10000u, 0);
 }
-static int board_switch_rate(dfs_native *s, uint64_t header, unsigned index, uint64_t type_ptr, unsigned bank, uint32_t rate) {
+static int board_switch_rate(dfs_native *s, uint64_t header, unsigned index, uint64_t type_ptr,
+                             unsigned bank, uint32_t rate) {
     if (!header || !type_ptr || index > 3 || bank > 1)
         return -1;
     uint64_t h = header, ch = index, ctl = Q(h + 32 * ch), phycru = Q(h + 32 * ch + 16),
@@ -45,11 +46,12 @@ static int board_switch_rate(dfs_native *s, uint64_t header, unsigned index, uin
     if (!ctl || !phycru || !cru || !grf || (type != 7 && type != 8))
         return -1;
     pll_io io = {s, ar, aw, ad};
-    return dfi_pll_switch(&io, ctl, phycru, cru, grf, (uint32_t)ch, type, (uint32_t)bank,
-                          s->ref_hz, (uint32_t)rate,
-                          R(s->header + 4 * byte(s, s->header + 0xa) + 0xc), s->polls, 1);
+    return dfi_pll_switch(&io, ctl, phycru, cru, grf, (uint32_t)ch, type, (uint32_t)bank, s->ref_hz,
+                          (uint32_t)rate, R(s->header + 4 * byte(s, s->header + 0xa) + 0xc),
+                          s->polls, 1);
 }
-static int board_pll_rate(dfs_native *s, uint64_t header, unsigned index, unsigned bank, uint32_t rate) {
+static int board_pll_rate(dfs_native *s, uint64_t header, unsigned index, unsigned bank,
+                          uint32_t rate) {
     if (index > 3 || bank > 1)
         return -1;
     pll_io io = {s, ar, aw, ad};
@@ -65,8 +67,8 @@ static int board_electrical(dfs_native *s, uint64_t header, unsigned index, uint
     load(s, geometry, r, 214);
     struct native_channel_io c = {s, Q(header + 32 * index), Q(header + 32 * index + 8)};
     struct electrical_io io = {&c, er, ew};
-    int rc = electrical_lp4(&io, r, (unsigned)index, (unsigned)bank, (unsigned)mode,
-                            (unsigned)saved);
+    int rc =
+        electrical_lp4(&io, r, (unsigned)index, (unsigned)bank, (unsigned)mode, (unsigned)saved);
     if (rc)
         return rc;
     store(s, geometry, r, 214);
@@ -76,8 +78,8 @@ static int board_controller(dfs_native *s, uint64_t h, unsigned ch, uint64_t r, 
     const uint64_t args[6] = {h, ch, r, mode};
     return cold_controller(s, args);
 }
-static int board_phy(dfs_native *s, uint64_t h, unsigned ch, uint64_t r,
-                     unsigned reset, unsigned flag) {
+static int board_phy(dfs_native *s, uint64_t h, unsigned ch, uint64_t r, unsigned reset,
+                     unsigned flag) {
     if (!h || !r || ch > 3 || reset > 1 || flag > 1)
         return -1;
     uint64_t phy = Q(h + 32 * ch + 8);
@@ -98,7 +100,7 @@ static int board_commit(dfs_native *s, uint64_t b) {
     return wait(s, b + 0x10c84, 1, 1);
 }
 static __attribute__((noinline, noclone)) void board_rmw(dfs_native *s, uint64_t addr,
-                                                          uint32_t mask, uint32_t bits) {
+                                                         uint32_t mask, uint32_t bits) {
     uint32_t old = R(addr);
     W(addr, (old & mask) | bits);
 }
@@ -106,11 +108,18 @@ static __attribute__((noinline, noclone)) void board_rmw(dfs_native *s, uint64_t
 #define WR(a, v) W(a, v)
 #define DEL(v) ad(s, v)
 #define RMW(a, m, v) board_rmw(s, (a), (m), (v))
-#define CHECK(id, expr) do { int rc_ = (expr); if (rc_) { s->last_failed = (id); return -3; } } while (0)
-static const uint32_t board_maps[2][10] = {{0x3f3f3f19, 0x70707, 0x3f3f, 0x1f000000, 0x0, 0x1f070707,
-                                      0x7070707, 0x7070707, 0x7070707, 0x707},
-                                     {0x3f3f3f07, 0x70707, 0x3f3f, 0x1f000000, 0x0, 0x1f080808,
-                                      0x8080808, 0x8080808, 0x8080808, 0x808}};
+#define CHECK(id, expr)                                                                            \
+    do {                                                                                           \
+        int rc_ = (expr);                                                                          \
+        if (rc_) {                                                                                 \
+            s->last_failed = (id);                                                                 \
+            return -3;                                                                             \
+        }                                                                                          \
+    } while (0)
+static const uint32_t board_maps[2][10] = {{0x3f3f3f19, 0x70707, 0x3f3f, 0x1f000000, 0x0,
+                                            0x1f070707, 0x7070707, 0x7070707, 0x7070707, 0x707},
+                                           {0x3f3f3f07, 0x70707, 0x3f3f, 0x1f000000, 0x0,
+                                            0x1f080808, 0x8080808, 0x8080808, 0x8080808, 0x808}};
 #define WAIT(a, m, v)                                                                              \
     do {                                                                                           \
         unsigned k = 0;                                                                            \
@@ -124,8 +133,8 @@ static int board_channel_init(dfs_native *s, struct channel_config *q, unsigned 
         q->freq != (q->mode ? 1848u : 528u))
         return -2;
     for (unsigned ch = 0; ch < 4; ch++)
-        if (q->active[ch] != ch || q->row0[ch] < 13 || q->row0[ch] > 18 ||
-            q->row1[ch] > 18 || q->ranks[ch] < 1 || q->ranks[ch] > 2)
+        if (q->active[ch] != ch || q->row0[ch] < 13 || q->row0[ch] > 18 || q->row1[ch] > 18 ||
+            q->ranks[ch] < 1 || q->ranks[ch] > 2)
             return -2;
     CHECK(0xbad8, board_bus_clock(s, q->h, q->r, 1));
     for (unsigned ch = 0; ch < 4; ch++) {

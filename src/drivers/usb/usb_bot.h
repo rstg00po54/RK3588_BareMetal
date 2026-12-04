@@ -16,8 +16,6 @@ struct usb_bot_cbw {
 uint32_t usb_bot_get_le32(const volatile uint8_t *p);
 void usb_bot_put_le32(volatile uint8_t *p, uint32_t value);
 /* 成功返回1；失败返回0且不修改 out。DMA 完成屏障由调用者负责。 */
-int usb_bot_decode_cbw(const volatile uint8_t *p, unsigned actual,
-                       struct usb_bot_cbw *out);
-void usb_bot_encode_csw(volatile uint8_t *p, uint32_t tag,
-                        uint32_t residue, uint8_t status);
+int usb_bot_decode_cbw(const volatile uint8_t *p, unsigned actual, struct usb_bot_cbw *out);
+void usb_bot_encode_csw(volatile uint8_t *p, uint32_t tag, uint32_t residue, uint8_t status);
 #endif

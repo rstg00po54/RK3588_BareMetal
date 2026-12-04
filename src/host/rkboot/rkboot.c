@@ -30,39 +30,49 @@ typedef int64_t file_offset_t;
 #define file_seek _fseeki64
 #define file_tell _ftelli64
 static wchar_t *utf8_path(const char *s) {
-    int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,s,-1,NULL,0);
-    if (!n) return NULL;
-    wchar_t *p=malloc((size_t)n*sizeof *p);
-    if (!p) return NULL;
-    if (!MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,s,-1,p,n)) {
-        free(p); return NULL;
+    int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, NULL, 0);
+    if (!n)
+        return NULL;
+    wchar_t *p = malloc((size_t)n * sizeof *p);
+    if (!p)
+        return NULL;
+    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, p, n)) {
+        free(p);
+        return NULL;
     }
     return p;
 }
-static FILE *file_open(const char *path,const char *mode) {
-    wchar_t *p=utf8_path(path);
-    if (!p) { errno=EINVAL; return NULL; }
-    FILE *f=NULL;
-    if (!strcmp(mode,"wbx")) {
+static FILE *file_open(const char *path, const char *mode) {
+    wchar_t *p = utf8_path(path);
+    if (!p) {
+        errno = EINVAL;
+        return NULL;
+    }
+    FILE *f = NULL;
+    if (!strcmp(mode, "wbx")) {
         /* 必须原子独占创建：绝不覆盖既有备份。 */
-        int fd=_wopen(p,_O_WRONLY|_O_CREAT|_O_EXCL|_O_BINARY,_S_IREAD|_S_IWRITE);
-        if (fd>=0) {
-            f=_fdopen(fd,"wb");
-            if (!f) _close(fd);
+        int fd = _wopen(p, _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY, _S_IREAD | _S_IWRITE);
+        if (fd >= 0) {
+            f = _fdopen(fd, "wb");
+            if (!f)
+                _close(fd);
         }
-    } else f=_wfopen(p,L"rb");
+    } else
+        f = _wfopen(p, L"rb");
     free(p);
     return f;
 }
-static void wait_200ms(void) { Sleep(200); }
+static void wait_200ms(void) {
+    Sleep(200);
+}
 #else
 typedef off_t file_offset_t;
 #define file_seek fseeko
 #define file_tell ftello
 #define file_open fopen
 static void wait_200ms(void) {
-    const struct timespec interval={0,200000000};
-    nanosleep(&interval,NULL);
+    const struct timespec interval = {0, 200000000};
+    nanosleep(&interval, NULL);
 }
 #endif
 
@@ -78,21 +88,22 @@ struct link {
 };
 
 static uint32_t le32(const unsigned char *p) {
-    return (uint32_t)p[0] | (uint32_t)p[1] << 8 |
-           (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 static void put32(unsigned char *p, uint32_t v) {
-    for (unsigned n = 0; n < 4; ++n) p[n] = (unsigned char)(v >> (8*n));
+    for (unsigned n = 0; n < 4; ++n)
+        p[n] = (unsigned char)(v >> (8 * n));
 }
 static int own_loader(const struct libusb_device_descriptor *d) {
-    return d->idVendor == 0x2207 && d->idProduct == 0x350b &&
-           (d->bcdUSB & 1) && d->bcdDevice >= 0x0900;
+    return d->idVendor == 0x2207 && d->idProduct == 0x350b && (d->bcdUSB & 1) &&
+           d->bcdDevice >= 0x0900;
 }
 static int open_loader(libusb_context *ctx, struct link *l) {
     libusb_device **list = NULL, *found = NULL;
     ssize_t n = libusb_get_device_list(ctx, &list);
     unsigned matches = 0;
-    if (n < 0) return -1;
+    if (n < 0)
+        return -1;
     for (ssize_t i = 0; i < n; ++i) {
         struct libusb_device_descriptor d;
         if (!libusb_get_device_descriptor(list[i], &d) && own_loader(&d)) {
@@ -109,9 +120,12 @@ static int open_loader(libusb_context *ctx, struct link *l) {
                 unsigned eps = 0;
                 for (unsigned j = 0; j < f->bNumEndpoints; ++j) {
                     const struct libusb_endpoint_descriptor *e = &f->endpoint[j];
-                    if ((e->bmAttributes & 3u) != LIBUSB_TRANSFER_TYPE_BULK) continue;
-                    if (e->bEndpointAddress == 1) eps |= 1;
-                    if (e->bEndpointAddress == 0x81) eps |= 2;
+                    if ((e->bmAttributes & 3u) != LIBUSB_TRANSFER_TYPE_BULK)
+                        continue;
+                    if (e->bEndpointAddress == 1)
+                        eps |= 1;
+                    if (e->bEndpointAddress == 0x81)
+                        eps |= 2;
                 }
                 if (f->bInterfaceNumber == 0 && f->bAlternateSetting == 0 &&
                     f->bInterfaceClass == 0xff && f->bInterfaceSubClass == 6 &&
@@ -138,10 +152,12 @@ static int open_loader(libusb_context *ctx, struct link *l) {
 static int list_devices(libusb_context *ctx) {
     libusb_device **list = NULL;
     ssize_t n = libusb_get_device_list(ctx, &list);
-    if (n < 0) return -1;
+    if (n < 0)
+        return -1;
     for (ssize_t i = 0; i < n; ++i) {
         struct libusb_device_descriptor d;
-        if (libusb_get_device_descriptor(list[i], &d)) continue;
+        if (libusb_get_device_descriptor(list[i], &d))
+            continue;
         if ((d.idVendor == 0x2207 && d.idProduct == 0x350b) ||
             (d.idVendor == 0x1209 && d.idProduct == 0x0447))
             printf("%03u:%03u %04x:%04x %s\n", libusb_get_bus_number(list[i]),
@@ -151,555 +167,675 @@ static int list_devices(libusb_context *ctx) {
     libusb_free_device_list(list, 1);
     return 0;
 }
-static int bulk(struct link *l, unsigned char ep, unsigned char *p,
-                unsigned len, unsigned timeout) {
+static int bulk(struct link *l, unsigned char ep, unsigned char *p, unsigned len,
+                unsigned timeout) {
     int done = 0;
     int rc = libusb_bulk_transfer(l->dev, ep, p, (int)len, &done, timeout);
     if (rc || done != (int)len) {
-        fprintf(stderr, "USB 传输失败：ep=%02x %d/%u (%s)\n",
-                ep, done, len, libusb_error_name(rc));
+        fprintf(stderr, "USB 传输失败：ep=%02x %d/%u (%s)\n", ep, done, len, libusb_error_name(rc));
         return -1;
     }
     return 0;
 }
-static void cbw_make(unsigned char p[31], uint32_t tag, unsigned op,
-                     unsigned in, unsigned len, uint32_t lba, unsigned count,
-                     unsigned cdb_len) {
+static void cbw_make(unsigned char p[31], uint32_t tag, unsigned op, unsigned in, unsigned len,
+                     uint32_t lba, unsigned count, unsigned cdb_len) {
     memset(p, 0, 31);
     put32(p, 0x43425355u);
-    put32(p+4, tag);
-    put32(p+8, len);
+    put32(p + 4, tag);
+    put32(p + 8, len);
     p[12] = in ? 0x80 : 0;
     p[14] = (unsigned char)cdb_len;
     p[15] = (unsigned char)op;
     if (cdb_len == 10) {
-        for (unsigned n = 0; n < 4; ++n) p[17+n] = (unsigned char)(lba >> (24-8*n));
+        for (unsigned n = 0; n < 4; ++n)
+            p[17 + n] = (unsigned char)(lba >> (24 - 8 * n));
         p[22] = (unsigned char)(count >> 8);
         p[23] = (unsigned char)count;
     }
 }
-static int command_args(struct link *l, unsigned op, unsigned in, unsigned char *data,
-                        unsigned len, uint32_t lba, unsigned count, unsigned cdb_len,
-                        const unsigned char *args, unsigned args_len) {
+static int command_args(struct link *l, unsigned op, unsigned in, unsigned char *data, unsigned len,
+                        uint32_t lba, unsigned count, unsigned cdb_len, const unsigned char *args,
+                        unsigned args_len) {
     unsigned char p[31], csw[13];
     uint32_t tag = ++l->tag;
     cbw_make(p, tag, op, in, len, lba, count, cdb_len);
     if (args_len) {
-        if (!args || cdb_len != 16 || args_len > 15) return -1;
-        memcpy(p+16, args, args_len);
+        if (!args || cdb_len != 16 || args_len > 15)
+            return -1;
+        memcpy(p + 16, args, args_len);
     }
-    unsigned wait=l->timeout_override;
-    if (bulk(l, 1, p, sizeof p, wait?wait:5000) ||
-        (len && bulk(l, in ? 0x81 : 1, data, len, wait?wait:10000)) ||
-        bulk(l, 0x81, csw, sizeof csw, wait?wait:(op == 0x25 ? 180000 : 10000)))
+    unsigned wait = l->timeout_override;
+    if (bulk(l, 1, p, sizeof p, wait ? wait : 5000) ||
+        (len && bulk(l, in ? 0x81 : 1, data, len, wait ? wait : 10000)) ||
+        bulk(l, 0x81, csw, sizeof csw, wait ? wait : (op == 0x25 ? 180000 : 10000)))
         return -1;
-    if (le32(csw) != 0x53425355u || le32(csw+4) != tag ||
-        le32(csw+8) || csw[12]) {
-        fprintf(stderr, "命令 %02x 失败，CSW status=%u residue=%" PRIu32 "\n",
-                op, csw[12], le32(csw+8));
+    if (le32(csw) != 0x53425355u || le32(csw + 4) != tag || le32(csw + 8) || csw[12]) {
+        fprintf(stderr, "命令 %02x 失败，CSW status=%u residue=%" PRIu32 "\n", op, csw[12],
+                le32(csw + 8));
         return -1;
     }
     return 0;
 }
-static int command(struct link *l, unsigned op, unsigned in, unsigned char *data,
-                   unsigned len, uint32_t lba, unsigned count, unsigned cdb_len) {
-    return command_args(l,op,in,data,len,lba,count,cdb_len,NULL,0);
+static int command(struct link *l, unsigned op, unsigned in, unsigned char *data, unsigned len,
+                   uint32_t lba, unsigned count, unsigned cdb_len) {
+    return command_args(l, op, in, data, len, lba, count, cdb_len, NULL, 0);
 }
 static uint32_t crc32(const unsigned char *p, unsigned n) {
-    uint32_t c=0xffffffffu;
+    uint32_t c = 0xffffffffu;
     while (n--) {
         c ^= *p++;
-        for (unsigned i=0;i<8;++i) c=(c>>1)^((c&1u)?0xedb88320u:0);
+        for (unsigned i = 0; i < 8; ++i)
+            c = (c >> 1) ^ ((c & 1u) ? 0xedb88320u : 0);
     }
     return ~c;
 }
 static uint16_t crc16(const unsigned char *p, unsigned n) {
-    uint16_t c=0xffffu;
+    uint16_t c = 0xffffu;
     while (n--) {
         c ^= (uint16_t)*p++ << 8;
-        for (unsigned i=0;i<8;++i) c=(uint16_t)((c<<1)^((c&0x8000u)?0x1021u:0));
+        for (unsigned i = 0; i < 8; ++i)
+            c = (uint16_t)((c << 1) ^ ((c & 0x8000u) ? 0x1021u : 0));
     }
     return c;
 }
-static int raw_image_limit(const char *path,unsigned char *buf,unsigned *len,int code472,unsigned limit) {
-    FILE *f=file_open(path,"rb");
-    if (!f) { perror(path); return -1; }
-    size_t n=fread(buf,1,limit,f);
-    int invalid=ferror(f) || fgetc(f)!=EOF || ferror(f);
-    fclose(f);
-    if (invalid || n<4 || n%4 || (code472 && le32(buf)!=0xd5034fdfu)) {
-        fprintf(stderr,"镜像格式不符：%s（要求原始镜像、4字节对齐、最多%u KiB）\n",path,limit/1024u);
+static int raw_image_limit(const char *path, unsigned char *buf, unsigned *len, int code472,
+                           unsigned limit) {
+    FILE *f = file_open(path, "rb");
+    if (!f) {
+        perror(path);
         return -1;
     }
-    *len=(unsigned)n;
+    size_t n = fread(buf, 1, limit, f);
+    int invalid = ferror(f) || fgetc(f) != EOF || ferror(f);
+    fclose(f);
+    if (invalid || n < 4 || n % 4 || (code472 && le32(buf) != 0xd5034fdfu)) {
+        fprintf(stderr, "镜像格式不符：%s（要求原始镜像、4字节对齐、最多%u KiB）\n", path,
+                limit / 1024u);
+        return -1;
+    }
+    *len = (unsigned)n;
     if (code472) {
-        unsigned padded=(*len+511u)&~511u;
-        memset(buf+*len,0,padded-*len);
-        *len=padded;
+        unsigned padded = (*len + 511u) & ~511u;
+        memset(buf + *len, 0, padded - *len);
+        *len = padded;
     }
     return 0;
 }
-static int raw_image(const char *path,unsigned char *buf,unsigned *len,int code472) {
-    return raw_image_limit(path,buf,len,code472,65536u);
+static int raw_image(const char *path, unsigned char *buf, unsigned *len, int code472) {
+    return raw_image_limit(path, buf, len, code472, 65536u);
 }
 /* Legacy devices leave these snapshot words zero. New devices report
  * independent upload and persistent boot bounds, never infer one from the other. */
-static int image_limits(const uint32_t snap[32],unsigned *upload,unsigned *boot) {
-    *upload=*boot=LM_LOADER_LEGACY_MAX;
-    if (snap[26]!=0x32445055u) return 0;
-    if (snap[27]<LM_LOADER_LEGACY_MAX || snap[27]>LM_DDR_IMAGE_MAX ||
-        snap[28]<LM_LOADER_LEGACY_MAX || snap[28]>snap[27] ||
-        ((snap[27]|snap[28])&511u)) return -1;
-    *upload=snap[27]; *boot=snap[28];
+static int image_limits(const uint32_t snap[32], unsigned *upload, unsigned *boot) {
+    *upload = *boot = LM_LOADER_LEGACY_MAX;
+    if (snap[26] != 0x32445055u)
+        return 0;
+    if (snap[27] < LM_LOADER_LEGACY_MAX || snap[27] > LM_DDR_IMAGE_MAX ||
+        snap[28] < LM_LOADER_LEGACY_MAX || snap[28] > snap[27] || ((snap[27] | snap[28]) & 511u))
+        return -1;
+    *upload = snap[27];
+    *boot = snap[28];
     return 0;
 }
-static int snapshot(struct link *l,uint32_t s[32]);
-static unsigned char *read_code472(const char *path,unsigned limit,unsigned *len) {
-    FILE *f=file_open(path,"rb");
-    unsigned char *p=NULL;
-    if (!f) { perror(path); return NULL; }
-    if (file_seek(f,0,SEEK_END)) goto fail;
-    file_offset_t n=file_tell(f);
-    if (n<4 || (uint64_t)n>limit || n%4 || file_seek(f,0,SEEK_SET)) goto fail;
-    *len=((unsigned)n+511u)&~511u;
-    if (*len>limit) goto fail;
-    p=calloc(1,*len);
-    if (!p || fread(p,1,(size_t)n,f)!=(size_t)n ||
-        fgetc(f)!=EOF || ferror(f) || le32(p)!=0xd5034fdfu) goto fail;
+static int snapshot(struct link *l, uint32_t s[32]);
+static unsigned char *read_code472(const char *path, unsigned limit, unsigned *len) {
+    FILE *f = file_open(path, "rb");
+    unsigned char *p = NULL;
+    if (!f) {
+        perror(path);
+        return NULL;
+    }
+    if (file_seek(f, 0, SEEK_END))
+        goto fail;
+    file_offset_t n = file_tell(f);
+    if (n < 4 || (uint64_t)n > limit || n % 4 || file_seek(f, 0, SEEK_SET))
+        goto fail;
+    *len = ((unsigned)n + 511u) & ~511u;
+    if (*len > limit)
+        goto fail;
+    p = calloc(1, *len);
+    if (!p || fread(p, 1, (size_t)n, f) != (size_t)n || fgetc(f) != EOF || ferror(f) ||
+        le32(p) != 0xd5034fdfu)
+        goto fail;
     fclose(f);
     return p;
 fail:
-    fprintf(stderr,"CODE472 文件无效或超过当前设备容量 %u bytes: %s\n",limit,path);
-    free(p); fclose(f); return NULL;
+    fprintf(stderr, "CODE472 文件无效或超过当前设备容量 %u bytes: %s\n", limit, path);
+    free(p);
+    fclose(f);
+    return NULL;
 }
-static int upload_verified(struct link *l,unsigned char *image,unsigned len) {
+static int upload_verified(struct link *l, unsigned char *image, unsigned len) {
     unsigned char status[20], args[8];
-    if (command(l,0xd4,1,status,sizeof status,0,0,16) || le32(status+16)!=0x05000000u)
+    if (command(l, 0xd4, 1, status, sizeof status, 0, 0, 16) || le32(status + 16) != 0x05000000u)
         return -1;
-    uint32_t crc=crc32(image,len);
-    put32(args,len); put32(args+4,crc);
-    if (command_args(l,0xd0,0,NULL,0,0,0,16,args,8)) return -1;
-    for (unsigned off=0;off<len;off+=512) {
-        put32(args,off);
-        if (command_args(l,0xd1,0,image+off,512,0,0,16,args,4)) return -1;
+    uint32_t crc = crc32(image, len);
+    put32(args, len);
+    put32(args + 4, crc);
+    if (command_args(l, 0xd0, 0, NULL, 0, 0, 0, 16, args, 8))
+        return -1;
+    for (unsigned off = 0; off < len; off += 512) {
+        put32(args, off);
+        if (command_args(l, 0xd1, 0, image + off, 512, 0, 0, 16, args, 4))
+            return -1;
     }
-    l->timeout_override=10000u+len/1024u*10u;
-    int rc=command(l,0xd2,0,NULL,0,0,0,16);
-    l->timeout_override=0;
-    if (rc || command(l,0xd4,1,status,sizeof status,0,0,16) ||
-        le32(status)!=2 || le32(status+4)!=len || le32(status+8)!=len ||
-        le32(status+12)!=crc || le32(status+16)!=0x05000000u) return -1;
-    printf("上传 CRC32 PASS: %u bytes, %08" PRIx32 "\n",len,crc);
+    l->timeout_override = 10000u + len / 1024u * 10u;
+    int rc = command(l, 0xd2, 0, NULL, 0, 0, 0, 16);
+    l->timeout_override = 0;
+    if (rc || command(l, 0xd4, 1, status, sizeof status, 0, 0, 16) || le32(status) != 2 ||
+        le32(status + 4) != len || le32(status + 8) != len || le32(status + 12) != crc ||
+        le32(status + 16) != 0x05000000u)
+        return -1;
+    printf("上传 CRC32 PASS: %u bytes, %08" PRIx32 "\n", len, crc);
     fflush(stdout);
     return 0;
 }
-static int hotload(struct link *l,const char *path,int run) {
-    unsigned len,upload,boot;
+static int hotload(struct link *l, const char *path, int run) {
+    unsigned len, upload, boot;
     uint32_t snap[32];
-    if (snapshot(l,snap) || image_limits(snap,&upload,&boot)) return -1;
-    unsigned char *image=read_code472(path,upload,&len);
-    if (!image) return -1;
-    int rc=upload_verified(l,image,len);
+    if (snapshot(l, snap) || image_limits(snap, &upload, &boot))
+        return -1;
+    unsigned char *image = read_code472(path, upload, &len);
+    if (!image)
+        return -1;
+    int rc = upload_verified(l, image, len);
     free(image);
-    if (rc) return -1;
+    if (rc)
+        return -1;
     if (run) {
-        if (command(l,0xd3,0,NULL,0,0,0,16)) return -1;
+        if (command(l, 0xd3, 0, NULL, 0, 0, 0, 16))
+            return -1;
         puts("RUN 已确认；等待 USB 重新枚举，再运行 info 检查。");
     }
     return 0;
 }
-static const char *const app_names[]={"app","mipi","emmc"};
-static int snapshot(struct link *l,uint32_t s[32]) {
+static const char *const app_names[] = {"app", "mipi", "emmc"};
+static int snapshot(struct link *l, uint32_t s[32]) {
     unsigned char raw[128];
-    if (command(l,0xd7,1,raw,sizeof raw,0,0,16)) return -1;
-    for (unsigned i=0;i<32;++i) s[i]=le32(raw+4*i);
-    return s[0]==0x31534852u && s[9]==0x1101u ? 0 : -1;
+    if (command(l, 0xd7, 1, raw, sizeof raw, 0, 0, 16))
+        return -1;
+    for (unsigned i = 0; i < 32; ++i)
+        s[i] = le32(raw + 4 * i);
+    return s[0] == 0x31534852u && s[9] == 0x1101u ? 0 : -1;
 }
-static int run_app(struct link *l,unsigned kind) {
+static int run_app(struct link *l, unsigned kind) {
     uint32_t s[32];
     unsigned char args[4];
-    if (kind>2 || snapshot(l,s)) return -1;
-    if (!s[10+4*kind] || (kind==1 && s[5])) {
-        fprintf(stderr,"%s 未安装，或 MIPI 已运行过需冷启动。\n",app_names[kind]);
+    if (kind > 2 || snapshot(l, s))
+        return -1;
+    if (!s[10 + 4 * kind] || (kind == 1 && s[5])) {
+        fprintf(stderr, "%s 未安装，或 MIPI 已运行过需冷启动。\n", app_names[kind]);
         return -1;
     }
-    unsigned index=10+4*kind;
-    uint32_t before=s[index+2], size=s[index], crc=s[index+1];
-    put32(args,kind);
-    if (command_args(l,0xd6,0,NULL,0,0,0,16,args,4)) return -1;
-    printf("%s: RUN 已确认，等待应用返回...\n",app_names[kind]);
+    unsigned index = 10 + 4 * kind;
+    uint32_t before = s[index + 2], size = s[index], crc = s[index + 1];
+    put32(args, kind);
+    if (command_args(l, 0xd6, 0, NULL, 0, 0, 0, 16, args, 4))
+        return -1;
+    printf("%s: RUN 已确认，等待应用返回...\n", app_names[kind]);
     fflush(stdout);
     /* V11.1 在应用退出后才重新提交 USB OUT TRB。
      * 只发一次只读状态查询；超时不重试，不执行后续队列。 */
-    l->timeout_override=60000;
-    int rc=snapshot(l,s);
-    l->timeout_override=0;
-    if (rc || s[index]!=size || s[index+1]!=crc || s[index+2]!=before+1u) {
-        fputs("应用完成状态未确认；检查 UART，不重发 RUN。\n",stderr);
+    l->timeout_override = 60000;
+    int rc = snapshot(l, s);
+    l->timeout_override = 0;
+    if (rc || s[index] != size || s[index + 1] != crc || s[index + 2] != before + 1u) {
+        fputs("应用完成状态未确认；检查 UART，不重发 RUN。\n", stderr);
         return -1;
     }
-    printf("%s: runs=%" PRIu32 " result=%08" PRIx32 "\n",app_names[kind],s[index+2],s[index+3]);
-    return s[index+3]? -1:0;
+    printf("%s: runs=%" PRIu32 " result=%08" PRIx32 "\n", app_names[kind], s[index + 2],
+           s[index + 3]);
+    return s[index + 3] ? -1 : 0;
 }
-static int app_upload(struct link *l,const char *path,int run) {
-    unsigned char image[65536],args[4];
+static int app_upload(struct link *l, const char *path, int run) {
+    unsigned char image[65536], args[4];
     unsigned len;
     uint32_t s[32];
-    if (raw_image(path,image,&len,0) || len<20 ||
-        le32(image)!=0x31504144u || le32(image+4)!=1 ||
-        le32(image+8)!=16 || le32(image+12)>2) {
-        fputs("需要 DAP1 ABI1 原始应用镜像。\n",stderr);
+    if (raw_image(path, image, &len, 0) || len < 20 || le32(image) != 0x31504144u ||
+        le32(image + 4) != 1 || le32(image + 8) != 16 || le32(image + 12) > 2) {
+        fputs("需要 DAP1 ABI1 原始应用镜像。\n", stderr);
         return -1;
     }
-    unsigned kind=le32(image+12);
-    if (snapshot(l,s)) return -1;
-    if (run && kind==1 && s[5]) {
+    unsigned kind = le32(image + 12);
+    if (snapshot(l, s))
+        return -1;
+    if (run && kind == 1 && s[5]) {
         fputs("MIPI 本次上电已尝试初始化；重复运行被保护机制拒绝。未上传或执行应用。\n"
-              "如需重复测试，请断电重新进入 MaskROM，再使用 rkboot boot。\n",stderr);
+              "如需重复测试，请断电重新进入 MaskROM，再使用 rkboot boot。\n",
+              stderr);
         return -1;
     }
-    unsigned padded=(len+511u)&~511u;
-    memset(image+len,0,padded-len);
-    if (upload_verified(l,image,padded)) return -1;
-    put32(args,kind);
-    if (command_args(l,0xd5,0,NULL,0,0,0,16,args,4) || snapshot(l,s) ||
-        s[10+4*kind]!=padded || s[11+4*kind]!=crc32(image,padded)) return -1;
-    printf("%s 已安装：%u bytes\n",app_names[kind],padded);
-    return run?run_app(l,kind):0;
+    unsigned padded = (len + 511u) & ~511u;
+    memset(image + len, 0, padded - len);
+    if (upload_verified(l, image, padded))
+        return -1;
+    put32(args, kind);
+    if (command_args(l, 0xd5, 0, NULL, 0, 0, 0, 16, args, 4) || snapshot(l, s) ||
+        s[10 + 4 * kind] != padded || s[11 + 4 * kind] != crc32(image, padded))
+        return -1;
+    printf("%s 已安装：%u bytes\n", app_names[kind], padded);
+    return run ? run_app(l, kind) : 0;
 }
 static int reboot_board(struct link *l) {
     uint32_t s[32];
-    if (snapshot(l,s)) return -1;
-    if (s[24]!=0x31545352u) { fputs("Loader 不支持 reboot；先更新 Loader。\n",stderr); return -1; }
-    l->timeout_override=30000;
-    int rc=command(l,0xde,0,NULL,0,0,0,16);
-    l->timeout_override=0;
-    if (rc) return -1;
+    if (snapshot(l, s))
+        return -1;
+    if (s[24] != 0x31545352u) {
+        fputs("Loader 不支持 reboot；先更新 Loader。\n", stderr);
+        return -1;
+    }
+    l->timeout_override = 30000;
+    int rc = command(l, 0xde, 0, NULL, 0, 0, 0, 16);
+    l->timeout_override = 0;
+    if (rc)
+        return -1;
     puts("reboot 已确认；等待 USB 断开并重新枚举，使用 ls/info 和 UART 确认启动。");
     return 0;
 }
-static int shell_command(struct link *l,const char *cmd) {
-    if (!strcmp(cmd,"reboot")) return reboot_board(l);
+static int shell_command(struct link *l, const char *cmd) {
+    if (!strcmp(cmd, "reboot"))
+        return reboot_board(l);
     uint32_t s[32];
-    if (!strcmp(cmd,"display on") || !strcmp(cmd,"display off") || !strcmp(cmd,"display status")) {
-        if (snapshot(l,s)) return -1;
-        if (s[22]!=0x31505344u) { fputs("Loader 未启用常驻显示。\n",stderr); return -1; }
-        unsigned action=!strcmp(cmd,"display on")?1:!strcmp(cmd,"display off")?2:0;
+    if (!strcmp(cmd, "display on") || !strcmp(cmd, "display off") ||
+        !strcmp(cmd, "display status")) {
+        if (snapshot(l, s))
+            return -1;
+        if (s[22] != 0x31505344u) {
+            fputs("Loader 未启用常驻显示。\n", stderr);
+            return -1;
+        }
+        unsigned action = !strcmp(cmd, "display on") ? 1 : !strcmp(cmd, "display off") ? 2 : 0;
         if (action) {
-            if ((action==1 && (s[23] || s[5])) || (action==2 && s[23]!=1)) {
-                fputs("显示状态不允许此操作；不能重复初始化。\n",stderr); return -1;
+            if ((action == 1 && (s[23] || s[5])) || (action == 2 && s[23] != 1)) {
+                fputs("显示状态不允许此操作；不能重复初始化。\n", stderr);
+                return -1;
             }
-            unsigned char args[4]; put32(args,action);
-            l->timeout_override=30000;
-            int rc=command_args(l,0xdd,0,NULL,0,0,0,16,args,4);
-            l->timeout_override=0;
-            if (rc || snapshot(l,s) || s[22]!=0x31505344u || s[23]!=(action==1?1u:2u))
+            unsigned char args[4];
+            put32(args, action);
+            l->timeout_override = 30000;
+            int rc = command_args(l, 0xdd, 0, NULL, 0, 0, 0, 16, args, 4);
+            l->timeout_override = 0;
+            if (rc || snapshot(l, s) || s[22] != 0x31505344u || s[23] != (action == 1 ? 1u : 2u))
                 return -1;
         }
-        const char *states[]={"冷态","持续显示","已关闭（须冷启动）","故障（须冷启动）"};
-        printf("display: %s\n",s[23]<4?states[s[23]]:"未知");
+        const char *states[] = {"冷态", "持续显示", "已关闭（须冷启动）", "故障（须冷启动）"};
+        printf("display: %s\n", s[23] < 4 ? states[s[23]] : "未知");
         return 0;
     }
-    if (!strcmp(cmd,"help")) {
-        puts("help | version | status | apps | usb | emmc | run app | run mipi | run emmc | display on/off/status | reboot | clear | clear-uart | exit");
+    if (!strcmp(cmd, "help")) {
+        puts("help | version | status | apps | usb | emmc | run app | run mipi | run emmc | "
+             "display on/off/status | reboot | clear | clear-uart | exit");
         return 0;
     }
-    if (!strcmp(cmd,"clear") || !strcmp(cmd,"cls")) {
-        fputs("\033[2J\033[H",stdout); fflush(stdout); return 0;
+    if (!strcmp(cmd, "clear") || !strcmp(cmd, "cls")) {
+        fputs("\033[2J\033[H", stdout);
+        fflush(stdout);
+        return 0;
     }
-    if (!strcmp(cmd,"mipi")) return run_app(l,1);
-    if (!strcmp(cmd,"clear-uart")) return command(l,0xd8,0,NULL,0,0,0,16);
-    for (unsigned i=0;i<3;++i) {
+    if (!strcmp(cmd, "mipi"))
+        return run_app(l, 1);
+    if (!strcmp(cmd, "clear-uart"))
+        return command(l, 0xd8, 0, NULL, 0, 0, 0, 16);
+    for (unsigned i = 0; i < 3; ++i) {
         char name[32];
-        snprintf(name,sizeof name,"run %s",app_names[i]);
-        if (!strcmp(cmd,name)) return run_app(l,i);
+        snprintf(name, sizeof name, "run %s", app_names[i]);
+        if (!strcmp(cmd, name))
+            return run_app(l, i);
     }
-    if (strcmp(cmd,"version") && strcmp(cmd,"status") && strcmp(cmd,"apps") &&
-        strcmp(cmd,"usb") && strcmp(cmd,"emmc")) return -1;
-    if (snapshot(l,s)) return -1;
-    if (!strcmp(cmd,"version")) printf("Loader %04" PRIx32 "\n",s[9]);
-    else if (!strcmp(cmd,"apps")) {
-        for (unsigned i=0;i<3;++i)
-            printf("%s: %" PRIu32 " bytes, CRC=%08" PRIx32 ", runs=%" PRIu32 ", result=%08" PRIx32 "\n",
-                   app_names[i],s[10+4*i],s[11+4*i],s[12+4*i],s[13+4*i]);
-        printf("MIPI attempted=%" PRIu32 "\n",s[5]);
-    } else if (!strcmp(cmd,"usb"))
-        printf("configured=%" PRIu32 " DCTL=%08" PRIx32 " DSTS=%08" PRIx32 " events=%" PRIu32 "\n",s[1],s[6],s[7],s[8]);
-    else printf("USB=%" PRIu32 " eMMC=%" PRIu32 " sectors=%" PRIu32 " upload=%" PRIu32 " MIPI=%" PRIu32 "\n",
-                s[1],s[2],s[3],s[4],s[5]);
+    if (strcmp(cmd, "version") && strcmp(cmd, "status") && strcmp(cmd, "apps") &&
+        strcmp(cmd, "usb") && strcmp(cmd, "emmc"))
+        return -1;
+    if (snapshot(l, s))
+        return -1;
+    if (!strcmp(cmd, "version"))
+        printf("Loader %04" PRIx32 "\n", s[9]);
+    else if (!strcmp(cmd, "apps")) {
+        for (unsigned i = 0; i < 3; ++i)
+            printf("%s: %" PRIu32 " bytes, CRC=%08" PRIx32 ", runs=%" PRIu32 ", result=%08" PRIx32
+                   "\n",
+                   app_names[i], s[10 + 4 * i], s[11 + 4 * i], s[12 + 4 * i], s[13 + 4 * i]);
+        printf("MIPI attempted=%" PRIu32 "\n", s[5]);
+    } else if (!strcmp(cmd, "usb"))
+        printf("configured=%" PRIu32 " DCTL=%08" PRIx32 " DSTS=%08" PRIx32 " events=%" PRIu32 "\n",
+               s[1], s[6], s[7], s[8]);
+    else
+        printf("USB=%" PRIu32 " eMMC=%" PRIu32 " sectors=%" PRIu32 " upload=%" PRIu32
+               " MIPI=%" PRIu32 "\n",
+               s[1], s[2], s[3], s[4], s[5]);
     return 0;
 }
 /* Readline 的括号粘贴回调：整段捕获，不把多行提前回显。
  * 单行粘贴仍作为普通可编辑输入，多行在空提示符处进入顺序队列。 */
 #define PASTE_MAX 8192u
 #ifndef _WIN32
-static char paste_batch[PASTE_MAX+1];
-static const char *const shell_words[]={
-    "help","version","status","apps","usb","emmc","run","mipi","display",
-    "clear","cls","clear-uart","reboot","exit","quit",NULL
-};
-static char *completion_word(const char *text,int state) {
+static char paste_batch[PASTE_MAX + 1];
+static const char *const shell_words[] = {
+    "help",    "version", "status", "apps",       "usb",    "emmc", "run",  "mipi",
+    "display", "clear",   "cls",    "clear-uart", "reboot", "exit", "quit", NULL};
+static char *completion_word(const char *text, int state) {
     static unsigned i;
     static const char *const *words;
     if (!state) {
-        i=0;
-        static const char *const display_words[]={"on","off","status",NULL};
-        words=!strncmp(rl_line_buffer,"run ",4)?app_names:
-              !strncmp(rl_line_buffer,"display ",8)?display_words:shell_words;
+        i = 0;
+        static const char *const display_words[] = {"on", "off", "status", NULL};
+        words = !strncmp(rl_line_buffer, "run ", 4)       ? app_names
+                : !strncmp(rl_line_buffer, "display ", 8) ? display_words
+                                                          : shell_words;
     }
-    size_t len=strlen(text);
-    while (words==app_names?i<3:words[i]!=NULL) {
-        const char *word=words[i++];
-        if (!strncmp(text,word,len)) return strdup(word);
+    size_t len = strlen(text);
+    while (words == app_names ? i < 3 : words[i] != NULL) {
+        const char *word = words[i++];
+        if (!strncmp(text, word, len))
+            return strdup(word);
     }
     return NULL;
 }
-static char **completion(const char *text,int start,int end) {
+static char **completion(const char *text, int start, int end) {
     (void)end;
-    rl_attempted_completion_over=1;
-    if (start && strncmp(rl_line_buffer,"run ",4) && strncmp(rl_line_buffer,"display ",8)) return NULL;
-    return rl_completion_matches(text,completion_word);
+    rl_attempted_completion_over = 1;
+    if (start && strncmp(rl_line_buffer, "run ", 4) && strncmp(rl_line_buffer, "display ", 8))
+        return NULL;
+    return rl_completion_matches(text, completion_word);
 }
-static int capture_paste(int count,int key) {
-    (void)count; (void)key;
-    static const char stop[]="\033[201~";
-    char buf[PASTE_MAX+1];
-    unsigned n=0,matched=0;
-    int bad=0;
+static int capture_paste(int count, int key) {
+    (void)count;
+    (void)key;
+    static const char stop[] = "\033[201~";
+    char buf[PASTE_MAX + 1];
+    unsigned n = 0, matched = 0;
+    int bad = 0;
     for (;;) {
-        int ch=rl_read_key();
-        if (ch<0 || ch==0) return rl_ding();
-        if (ch==(unsigned char)stop[matched]) {
-            if (++matched==sizeof stop-1) break;
+        int ch = rl_read_key();
+        if (ch < 0 || ch == 0)
+            return rl_ding();
+        if (ch == (unsigned char)stop[matched]) {
+            if (++matched == sizeof stop - 1)
+                break;
             continue;
         }
         if (matched) {
             /* 嵌入控制序列不是受支持的 Shell 命令，丢弃整段。 */
-            bad=1;
-            matched=0;
-            if (ch==(unsigned char)stop[0]) { matched=1; continue; }
+            bad = 1;
+            matched = 0;
+            if (ch == (unsigned char)stop[0]) {
+                matched = 1;
+                continue;
+            }
         }
-        if (ch=='\r') ch='\n';
-        if ((ch<32 && ch!='\n' && ch!='\t') || ch==127) bad=1;
-        if (n<PASTE_MAX) buf[n++]=(char)ch;
-        else bad=1;
+        if (ch == '\r')
+            ch = '\n';
+        if ((ch < 32 && ch != '\n' && ch != '\t') || ch == 127)
+            bad = 1;
+        if (n < PASTE_MAX)
+            buf[n++] = (char)ch;
+        else
+            bad = 1;
     }
-    if (bad) return rl_ding();
-    buf[n]=0;
-    if (!strchr(buf,'\n')) { rl_insert_text(buf); return 0; }
-    if (rl_end!=0) {
+    if (bad)
+        return rl_ding();
+    buf[n] = 0;
+    if (!strchr(buf, '\n')) {
+        rl_insert_text(buf);
+        return 0;
+    }
+    if (rl_end != 0) {
         rl_ding();
         return 0;
     }
-    memcpy(paste_batch,buf,n+1);
-    rl_done=1;
+    memcpy(paste_batch, buf, n + 1);
+    rl_done = 1;
     return 0;
 }
 #endif
-static int execute_line(struct link *l,char *line,int echo) {
-    while (*line==' ' || *line=='\t') ++line;
-    size_t n=strlen(line);
-    while (n && (line[n-1]==' ' || line[n-1]=='\t' || line[n-1]=='\r' || line[n-1]=='\n'))
-        line[--n]=0;
-    if (!n) return 0;
-    if (echo) { printf("rk3588-usb> %s\n",line); fflush(stdout); }
-    if (!strcmp(line,"exit") || !strcmp(line,"quit")) return 1;
-    if (n>=128) { fputs("命令过长，停止队列。\n",stderr); return -1; }
- #ifndef _WIN32
-    add_history(line);
-#endif
-    if (shell_command(l,line)) {
-        fputs("命令失败；停止后续队列。检查 UART，不自动重试。\n",stderr);
+static int execute_line(struct link *l, char *line, int echo) {
+    while (*line == ' ' || *line == '\t')
+        ++line;
+    size_t n = strlen(line);
+    while (n && (line[n - 1] == ' ' || line[n - 1] == '\t' || line[n - 1] == '\r' ||
+                 line[n - 1] == '\n'))
+        line[--n] = 0;
+    if (!n)
+        return 0;
+    if (echo) {
+        printf("rk3588-usb> %s\n", line);
+        fflush(stdout);
+    }
+    if (!strcmp(line, "exit") || !strcmp(line, "quit"))
+        return 1;
+    if (n >= 128) {
+        fputs("命令过长，停止队列。\n", stderr);
         return -1;
     }
-    return !strcmp(line,"reboot")?1:0;
+#ifndef _WIN32
+    add_history(line);
+#endif
+    if (shell_command(l, line)) {
+        fputs("命令失败；停止后续队列。检查 UART，不自动重试。\n", stderr);
+        return -1;
+    }
+    return !strcmp(line, "reboot") ? 1 : 0;
 }
 static int shell_loop(struct link *l) {
-    int rc=0;
+    int rc = 0;
     puts("RK3588 USB Shell; type help");
 #ifdef _WIN32
     char line[1024];
-    int interactive=_isatty(_fileno(stdin));
+    int interactive = _isatty(_fileno(stdin));
     for (;;) {
-        if (interactive) { fputs("rk3588-usb> ",stdout); fflush(stdout); }
-        if (!fgets(line,sizeof line,stdin)) {
-            if (ferror(stdin)) rc=-1;
+        if (interactive) {
+            fputs("rk3588-usb> ", stdout);
+            fflush(stdout);
+        }
+        if (!fgets(line, sizeof line, stdin)) {
+            if (ferror(stdin))
+                rc = -1;
             break;
         }
-        if (!strchr(line,'\n') && !feof(stdin)) {
-            fputs("命令过长，停止队列。\n",stderr);
-            rc=-1; break;
+        if (!strchr(line, '\n') && !feof(stdin)) {
+            fputs("命令过长，停止队列。\n", stderr);
+            rc = -1;
+            break;
         }
-        if ((rc=execute_line(l,line,!interactive))) break;
+        if ((rc = execute_line(l, line, !interactive)))
+            break;
     }
 #else
     using_history();
     stifle_history(256);
     if (!isatty(STDIN_FILENO)) {
-        char *line=NULL; size_t size=0;
-        while (getline(&line,&size,stdin)>=0 && !(rc=execute_line(l,line,1))) {}
+        char *line = NULL;
+        size_t size = 0;
+        while (getline(&line, &size, stdin) >= 0 && !(rc = execute_line(l, line, 1))) {
+        }
         free(line);
     } else {
         rl_initialize();
-        rl_readline_name="rkboot";
-        rl_attempted_completion_function=completion;
-        rl_variable_bind("enable-bracketed-paste","on");
-        rl_bind_keyseq("\033[200~",capture_paste);
+        rl_readline_name = "rkboot";
+        rl_attempted_completion_function = completion;
+        rl_variable_bind("enable-bracketed-paste", "on");
+        rl_bind_keyseq("\033[200~", capture_paste);
         for (;;) {
-            paste_batch[0]=0;
-            char *line=readline("rk3588-usb> ");
-            if (!line) break;
+            paste_batch[0] = 0;
+            char *line = readline("rk3588-usb> ");
+            if (!line)
+                break;
             if (paste_batch[0]) {
-                char *save=NULL;
-                for (char *p=strtok_r(paste_batch,"\n",&save);p;p=strtok_r(NULL,"\n",&save))
-                    if ((rc=execute_line(l,p,1))) break;
-            } else rc=execute_line(l,line,0);
+                char *save = NULL;
+                for (char *p = strtok_r(paste_batch, "\n", &save); p;
+                     p = strtok_r(NULL, "\n", &save))
+                    if ((rc = execute_line(l, p, 1)))
+                        break;
+            } else
+                rc = execute_line(l, line, 0);
             free(line);
-            if (rc) break;
+            if (rc)
+                break;
         }
     }
     clear_history();
 #endif
-    return rc<0?-1:0;
+    return rc < 0 ? -1 : 0;
 }
 /* 仅允许单个相关设备，避免枚举切换期间操作其他板卡。 */
-static int find_stage(libusb_context *ctx,int stage,unsigned seconds,
+static int find_stage(libusb_context *ctx, int stage, unsigned seconds,
                       libusb_device_handle **handle) {
-    fprintf(stderr,"USB 阶段 %d: 开始扫描设备（目标等待 %u 秒）\n",stage,seconds);
-    for (unsigned attempt=0;attempt<=seconds*5; ++attempt) {
-        libusb_device **list=NULL, *found=NULL;
-        if (!attempt) fputs("USB: libusb_get_device_list...\n",stderr);
-        ssize_t n=libusb_get_device_list(ctx,&list);
-        unsigned targets=0;
-        if (n<0) { fprintf(stderr,"USB 扫描失败: %s\n",libusb_error_name((int)n)); return -1; }
-        if (!attempt) fprintf(stderr,"USB: 扫描完成，共 %zd 台设备\n",n);
-        for (ssize_t i=0;i<n;++i) {
-            struct libusb_device_descriptor d;
-            if (libusb_get_device_descriptor(list[i],&d)) continue;
-            int rock=d.idVendor==0x2207 && d.idProduct==0x350b;
-            int ep0=d.idVendor==0x1209 && d.idProduct==0x0447;
-            if (!rock && !ep0) continue;
-            ++targets;
-            if ((stage==0 && rock && !(d.bcdUSB&1)) ||
-                (stage==1 && ep0) ||
-                ((stage==2 || stage==3) && own_loader(&d) && d.bcdDevice>=0x1101) ||
-                (stage==3 && ep0))
-                found=list[i];
-        }
-        int rc=-1;
-        if (targets==1 && found) {
-            fprintf(stderr,"USB 阶段 %d: 打开 %03u:%03u...\n",stage,
-                    libusb_get_bus_number(found),libusb_get_device_address(found));
-            rc=libusb_open(found,handle);
-            if (rc) fprintf(stderr,"USB 打开失败: %s\n",libusb_error_name(rc));
-        }
-        libusb_free_device_list(list,1);
-        if (targets>1) {
-            fputs("检测到多个相关 USB 设备，拒绝继续。\n",stderr);
+    fprintf(stderr, "USB 阶段 %d: 开始扫描设备（目标等待 %u 秒）\n", stage, seconds);
+    for (unsigned attempt = 0; attempt <= seconds * 5; ++attempt) {
+        libusb_device **list = NULL, *found = NULL;
+        if (!attempt)
+            fputs("USB: libusb_get_device_list...\n", stderr);
+        ssize_t n = libusb_get_device_list(ctx, &list);
+        unsigned targets = 0;
+        if (n < 0) {
+            fprintf(stderr, "USB 扫描失败: %s\n", libusb_error_name((int)n));
             return -1;
         }
-        if (!rc) return 0;
-        if (attempt<seconds*5) wait_200ms();
+        if (!attempt)
+            fprintf(stderr, "USB: 扫描完成，共 %zd 台设备\n", n);
+        for (ssize_t i = 0; i < n; ++i) {
+            struct libusb_device_descriptor d;
+            if (libusb_get_device_descriptor(list[i], &d))
+                continue;
+            int rock = d.idVendor == 0x2207 && d.idProduct == 0x350b;
+            int ep0 = d.idVendor == 0x1209 && d.idProduct == 0x0447;
+            if (!rock && !ep0)
+                continue;
+            ++targets;
+            if ((stage == 0 && rock && !(d.bcdUSB & 1)) || (stage == 1 && ep0) ||
+                ((stage == 2 || stage == 3) && own_loader(&d) && d.bcdDevice >= 0x1101) ||
+                (stage == 3 && ep0))
+                found = list[i];
+        }
+        int rc = -1;
+        if (targets == 1 && found) {
+            fprintf(stderr, "USB 阶段 %d: 打开 %03u:%03u...\n", stage, libusb_get_bus_number(found),
+                    libusb_get_device_address(found));
+            rc = libusb_open(found, handle);
+            if (rc)
+                fprintf(stderr, "USB 打开失败: %s\n", libusb_error_name(rc));
+        }
+        libusb_free_device_list(list, 1);
+        if (targets > 1) {
+            fputs("检测到多个相关 USB 设备，拒绝继续。\n", stderr);
+            return -1;
+        }
+        if (!rc)
+            return 0;
+        if (attempt < seconds * 5)
+            wait_200ms();
     }
-    fprintf(stderr,"等待 USB 阶段 %d 超时；检查串口。\n",stage);
+    fprintf(stderr, "等待 USB 阶段 %d 超时；检查串口。\n", stage);
     return -1;
 }
-static int control_exact(libusb_device_handle *dev,uint8_t type,uint8_t request,
-                         uint16_t value,uint16_t index,unsigned char *data,uint16_t len) {
-    int rc=libusb_control_transfer(dev,type,request,value,index,data,len,5000);
-    if (rc!=(int)len) {
-        fprintf(stderr,"EP0 %02x 失败：%d/%u\n",request,rc,len);
+static int control_exact(libusb_device_handle *dev, uint8_t type, uint8_t request, uint16_t value,
+                         uint16_t index, unsigned char *data, uint16_t len) {
+    int rc = libusb_control_transfer(dev, type, request, value, index, data, len, 5000);
+    if (rc != (int)len) {
+        fprintf(stderr, "EP0 %02x 失败：%d/%u\n", request, rc, len);
         return -1;
     }
     return 0;
 }
-static int direct_boot(libusb_context *ctx,const char *first,const char *second) {
-    static unsigned char a[524288u+2u];
+static int direct_boot(libusb_context *ctx, const char *first, const char *second) {
+    static unsigned char a[524288u + 2u];
     unsigned char b[65536], sig[8];
-    unsigned alen,blen;
-    fprintf(stderr,"boot: 读取镜像 %s\n",first);
-    if (raw_image_limit(first,a,&alen,0,524288u)) return -1;
-    fprintf(stderr,"boot: 已读取 %u bytes，检查镜像\n",alen);
+    unsigned alen, blen;
+    fprintf(stderr, "boot: 读取镜像 %s\n", first);
+    if (raw_image_limit(first, a, &alen, 0, 524288u))
+        return -1;
+    fprintf(stderr, "boot: 已读取 %u bytes，检查镜像\n", alen);
     if (second) {
-        if (raw_image(second,b,&blen,1)) return -1;
+        if (raw_image(second, b, &blen, 1))
+            return -1;
     } else {
         /* Combined image has RLB1 at fixed CODE471+128KiB. */
-        const unsigned off=0x20000u;
-        if (alen<off+1024u || alen>524288u) return -1;
-        const unsigned char *hdr=a+off;
-        unsigned size=le32(hdr+8);
-        if (le32(hdr)!=0x31424c52u || le32(hdr+4)!=1u ||
-            size<512u || size>524288u-off-512u || size%512u || alen!=off+512u+size ||
-            le32(hdr+16)!=0xd5034fdfu || le32(hdr+20)!=crc32(hdr,20) ||
-            le32(hdr+512)!=0xd5034fdfu || le32(hdr+12)!=crc32(hdr+512,size)) {
-            fputs("单镜像 RLB1 格式或 CRC 错误。\n",stderr);
+        const unsigned off = 0x20000u;
+        if (alen < off + 1024u || alen > 524288u)
+            return -1;
+        const unsigned char *hdr = a + off;
+        unsigned size = le32(hdr + 8);
+        if (le32(hdr) != 0x31424c52u || le32(hdr + 4) != 1u || size < 512u ||
+            size > 524288u - off - 512u || size % 512u || alen != off + 512u + size ||
+            le32(hdr + 16) != 0xd5034fdfu || le32(hdr + 20) != crc32(hdr, 20) ||
+            le32(hdr + 512) != 0xd5034fdfu || le32(hdr + 12) != crc32(hdr + 512, size)) {
+            fputs("单镜像 RLB1 格式或 CRC 错误。\n", stderr);
             return -1;
         }
     }
-    uint16_t crc=crc16(a,alen);
-    a[alen]=(unsigned char)(crc>>8); a[alen+1]=(unsigned char)crc;
-    fprintf(stderr,"boot: 镜像检查完成，CRC16=%04x，等待 MaskROM\n",(unsigned)crc);
-    libusb_device_handle *dev=NULL;
-    if (find_stage(ctx,0,3,&dev)) return -1;
-    printf("发送 %s: %u bytes\n",second?"CODE471":"完整 Loader",alen);
+    uint16_t crc = crc16(a, alen);
+    a[alen] = (unsigned char)(crc >> 8);
+    a[alen + 1] = (unsigned char)crc;
+    fprintf(stderr, "boot: 镜像检查完成，CRC16=%04x，等待 MaskROM\n", (unsigned)crc);
+    libusb_device_handle *dev = NULL;
+    if (find_stage(ctx, 0, 3, &dev))
+        return -1;
+    printf("发送 %s: %u bytes\n", second ? "CODE471" : "完整 Loader", alen);
     fflush(stdout);
-    for (unsigned off=0;off<alen+2;) {
-        unsigned n=alen+2-off>4096?4096:alen+2-off;
-        int rc=libusb_control_transfer(dev,0x40,0x0c,0,0x471,a+off,(uint16_t)n,5000);
-        if (rc!=(int)n) {
-            if (rc<0 && off+n==alen+2) {
+    for (unsigned off = 0; off < alen + 2;) {
+        unsigned n = alen + 2 - off > 4096 ? 4096 : alen + 2 - off;
+        int rc = libusb_control_transfer(dev, 0x40, 0x0c, 0, 0x471, a + off, (uint16_t)n, 5000);
+        if (rc != (int)n) {
+            if (rc < 0 && off + n == alen + 2) {
                 puts("末包状态未确认；仅以自研设备枚举确认，不重发。");
             } else {
-                fprintf(stderr,"BootROM 下载失败: offset=%u len=%u rc=%d (%s)\n",
-                        off,n,rc,rc<0?libusb_error_name(rc):"short transfer");
+                fprintf(stderr, "BootROM 下载失败: offset=%u len=%u rc=%d (%s)\n", off, n, rc,
+                        rc < 0 ? libusb_error_name(rc) : "short transfer");
                 libusb_close(dev);
                 return -1;
             }
         }
-        off+=n;
-        if (!(off%16384u) || off==alen+2u)
-            fprintf(stderr,"BootROM 下载进度: %u/%u bytes\n",off,alen+2u);
+        off += n;
+        if (!(off % 16384u) || off == alen + 2u)
+            fprintf(stderr, "BootROM 下载进度: %u/%u bytes\n", off, alen + 2u);
     }
-    fputs("BootROM 下载阶段结束，等待新设备枚举\n",stderr);
-    libusb_close(dev); dev=NULL;
+    fputs("BootROM 下载阶段结束，等待新设备枚举\n", stderr);
+    libusb_close(dev);
+    dev = NULL;
     if (!second) {
-        if (find_stage(ctx,2,60,&dev)) return -1;
+        if (find_stage(ctx, 2, 60, &dev))
+            return -1;
         libusb_close(dev);
         puts("单镜像 Loader 已枚举；请检查 UART singleboot 标记及 info。");
         return 0;
     }
-    if (find_stage(ctx,3,60,&dev)) return -1;
+    if (find_stage(ctx, 3, 60, &dev))
+        return -1;
     struct libusb_device_descriptor stage_desc;
-    if (libusb_get_device_descriptor(libusb_get_device(dev),&stage_desc)) {
-        libusb_close(dev); return -1;
+    if (libusb_get_device_descriptor(libusb_get_device(dev), &stage_desc)) {
+        libusb_close(dev);
+        return -1;
     }
     if (own_loader(&stage_desc)) {
         libusb_close(dev);
         puts("自研 Loader 已直接枚举（未上传 CODE472）；检查 UART 确认 eMMC 启动。");
         return 0;
     }
-    int rc=-1;
-    if (control_exact(dev,0xc0,0x51,0,0,sig,8) || memcmp(sig,"DDRUSBN1",8))
+    int rc = -1;
+    if (control_exact(dev, 0xc0, 0x51, 0, 0, sig, 8) || memcmp(sig, "DDRUSBN1", 8))
         goto end;
     puts("EP0 签名通过，上传 CODE472");
-    if (control_exact(dev,0x40,0x52,(uint16_t)(blen/512),0,NULL,0)) goto end;
-    for (unsigned off=0;off<blen;off+=512) {
-        if (control_exact(dev,0x40,0x53,(uint16_t)(off/512),0,b+off,512)) goto end;
+    if (control_exact(dev, 0x40, 0x52, (uint16_t)(blen / 512), 0, NULL, 0))
+        goto end;
+    for (unsigned off = 0; off < blen; off += 512) {
+        if (control_exact(dev, 0x40, 0x53, (uint16_t)(off / 512), 0, b + off, 512))
+            goto end;
     }
-    uint32_t c=crc32(b,blen);
-    if (control_exact(dev,0x40,0x54,(uint16_t)c,(uint16_t)(c>>16),NULL,0)) goto end;
-    rc=0;
+    uint32_t c = crc32(b, blen);
+    if (control_exact(dev, 0x40, 0x54, (uint16_t)c, (uint16_t)(c >> 16), NULL, 0))
+        goto end;
+    rc = 0;
 end:
-    libusb_close(dev); dev=NULL;
-    if (rc || find_stage(ctx,2,30,&dev)) return -1;
+    libusb_close(dev);
+    dev = NULL;
+    if (rc || find_stage(ctx, 2, 30, &dev))
+        return -1;
     libusb_close(dev);
     puts("自研 Loader 已枚举；请执行 info 检查存储初始化。");
     return 0;
 }
 static int identify(struct link *l) {
     unsigned char id[5], info[11];
-    if (command(l, 0x01, 1, id, sizeof id, 0, 0, 6) ||
-        memcmp(id, "EMMC", 4) ||
+    if (command(l, 0x01, 1, id, sizeof id, 0, 0, 6) || memcmp(id, "EMMC", 4) ||
         command(l, 0x1a, 1, info, sizeof info, 0, 0, 6)) {
         fprintf(stderr, "无法确认 eMMC 类型和容量。\n");
         return -1;
@@ -709,14 +845,16 @@ static int identify(struct link *l) {
     return l->capacity ? 0 : -1;
 }
 static int bounds(uint32_t capacity, uint32_t lba, uint32_t count) {
-    return count && lba < capacity && count <= capacity-lba;
+    return count && lba < capacity && count <= capacity - lba;
 }
 static int number(const char *s, uint32_t *out) {
     char *end;
-    if (!s[0] || s[0] < '0' || s[0] > '9') return -1;
+    if (!s[0] || s[0] < '0' || s[0] > '9')
+        return -1;
     errno = 0;
     unsigned long long v = strtoull(s, &end, 0);
-    if (errno || *end || v > UINT32_MAX) return -1;
+    if (errno || *end || v > UINT32_MAX)
+        return -1;
     *out = (uint32_t)v;
     return 0;
 }
@@ -724,164 +862,206 @@ static void progress(uint32_t done, uint32_t total) {
     if (done == total || !(done % 2048u)) {
         fprintf(stderr, "\r%" PRIu32 "/%" PRIu32 " 扇区 (%.1f%%)", done, total,
                 100.0 * done / total);
-        if (done == total) fputc('\n', stderr);
+        if (done == total)
+            fputc('\n', stderr);
     }
 }
-static int read_range(struct link *l, uint32_t lba, uint32_t count,
-                      const char *file, int zero) {
-    unsigned char buf[MAX_RW*SECTOR];
-    if (!bounds(l->capacity, lba, count)) return -1;
+static int read_range(struct link *l, uint32_t lba, uint32_t count, const char *file, int zero) {
+    unsigned char buf[MAX_RW * SECTOR];
+    if (!bounds(l->capacity, lba, count))
+        return -1;
     FILE *f = zero ? NULL : file_open(file, "wbx");
-    if (!zero && !f) { perror(file); return -1; }
+    if (!zero && !f) {
+        perror(file);
+        return -1;
+    }
     int rc = 0;
     for (uint32_t done = 0; done < count;) {
-        unsigned n = count-done > MAX_RW ? MAX_RW : count-done;
-        if (command(l, 0x14, 1, buf, n*SECTOR, lba+done, n, 10)) { rc=-1; break; }
+        unsigned n = count - done > MAX_RW ? MAX_RW : count - done;
+        if (command(l, 0x14, 1, buf, n * SECTOR, lba + done, n, 10)) {
+            rc = -1;
+            break;
+        }
         if (zero) {
-            for (unsigned j=0; j<n*SECTOR; ++j) {
+            for (unsigned j = 0; j < n * SECTOR; ++j) {
                 if (buf[j]) {
                     fprintf(stderr, "\n非零数据：LBA %" PRIu32 " 字节 %u\n",
-                            lba+done+j/SECTOR, j%SECTOR);
-                    rc=-1;
+                            lba + done + j / SECTOR, j % SECTOR);
+                    rc = -1;
                     break;
                 }
             }
-            if (rc) break;
-        } else if (fwrite(buf, SECTOR, n, f) != n) { rc=-1; break; }
+            if (rc)
+                break;
+        } else if (fwrite(buf, SECTOR, n, f) != n) {
+            rc = -1;
+            break;
+        }
         done += n;
         progress(done, count);
     }
-    if (f && fclose(f)) rc=-1;
-    if (!rc && zero) puts("ZERO PASS");
+    if (f && fclose(f))
+        rc = -1;
+    if (!rc && zero)
+        puts("ZERO PASS");
     return rc;
 }
 /* The new write span may exceed the legacy reserved slot. Never silently
  * expand it: explicit operator confirmation and backup of all affected sectors. */
-static int update_loader(struct link *l,const char *path,const char *backup,int expand) {
-    unsigned char verify[MAX_RW*SECTOR], hdr[512]={0}, args[12];
-    unsigned len,upload,boot;
+static int update_loader(struct link *l, const char *path, const char *backup, int expand) {
+    unsigned char verify[MAX_RW * SECTOR], hdr[512] = {0}, args[12];
+    unsigned len, upload, boot;
     uint32_t snap[32];
-    if (snapshot(l,snap) || image_limits(snap,&upload,&boot)) return -1;
-    if (snap[25]!=0x31445055u || !snap[2] || snap[5]) {
-        fputs("当前 Loader 不支持自更新，或存储/显示状态不允许。\n",stderr);
+    if (snapshot(l, snap) || image_limits(snap, &upload, &boot))
+        return -1;
+    if (snap[25] != 0x31445055u || !snap[2] || snap[5]) {
+        fputs("当前 Loader 不支持自更新，或存储/显示状态不允许。\n", stderr);
         return -1;
     }
-    unsigned char *image=read_code472(path,boot,&len);
-    if (!image) return -1;
-    int rc=-1;
-    const uint32_t slot=LM_LOADER_SLOT_LBA;
-    uint32_t span=1u+len/SECTOR, old_span=1u+LM_LOADER_LEGACY_MAX/SECTOR;
-    if (command(l,0x14,1,verify,SECTOR,slot,1,10)) goto done;
-    uint32_t old_size=le32(verify+8);
-    if (le32(verify)==0x31424c52u && le32(verify+4)==1u &&
-        old_size>=SECTOR && old_size<=LM_DDR_IMAGE_MAX && !(old_size%SECTOR) &&
-        le32(verify+16)==0xd5034fdfu && le32(verify+20)==crc32(verify,20) &&
-        1u+old_size/SECTOR>old_span) old_span=1u+old_size/SECTOR;
-    if (span>old_span && !expand) {
-        fprintf(stderr,"新镜像扩大启动槽至 LBA %u..%u；必须先确认该范围已预留，再使用 --expand-slot。未写入。\n",slot,slot+span-1u);
+    unsigned char *image = read_code472(path, boot, &len);
+    if (!image)
+        return -1;
+    int rc = -1;
+    const uint32_t slot = LM_LOADER_SLOT_LBA;
+    uint32_t span = 1u + len / SECTOR, old_span = 1u + LM_LOADER_LEGACY_MAX / SECTOR;
+    if (command(l, 0x14, 1, verify, SECTOR, slot, 1, 10))
+        goto done;
+    uint32_t old_size = le32(verify + 8);
+    if (le32(verify) == 0x31424c52u && le32(verify + 4) == 1u && old_size >= SECTOR &&
+        old_size <= LM_DDR_IMAGE_MAX && !(old_size % SECTOR) && le32(verify + 16) == 0xd5034fdfu &&
+        le32(verify + 20) == crc32(verify, 20) && 1u + old_size / SECTOR > old_span)
+        old_span = 1u + old_size / SECTOR;
+    if (span > old_span && !expand) {
+        fprintf(stderr,
+                "新镜像扩大启动槽至 LBA %u..%u；必须先确认该范围已预留，再使用 "
+                "--expand-slot。未写入。\n",
+                slot, slot + span - 1u);
         goto done;
     }
-    if (span<old_span) span=old_span;
-    if (span>LM_LOADER_SLOT_END-slot || !bounds(l->capacity,slot,span) ||
-        read_range(l,slot,span,backup,0)) goto done;
-    printf("原启动槽备份: %s (LBA %u..%u)\n",backup,slot,slot+span-1u);
-    if (upload_verified(l,image,len)) goto done;
-    uint32_t crc=crc32(image,len);
-    put32(args,0x31445055u); put32(args+4,len); put32(args+8,crc);
-    l->timeout_override=60000u+(len/SECTOR)*20u;
-    int status=command_args(l,0xdf,0,NULL,0,0,0,16,args,12);
-    l->timeout_override=0;
+    if (span < old_span)
+        span = old_span;
+    if (span > LM_LOADER_SLOT_END - slot || !bounds(l->capacity, slot, span) ||
+        read_range(l, slot, span, backup, 0))
+        goto done;
+    printf("原启动槽备份: %s (LBA %u..%u)\n", backup, slot, slot + span - 1u);
+    if (upload_verified(l, image, len))
+        goto done;
+    uint32_t crc = crc32(image, len);
+    put32(args, 0x31445055u);
+    put32(args + 4, len);
+    put32(args + 8, crc);
+    l->timeout_override = 60000u + (len / SECTOR) * 20u;
+    int status = command_args(l, 0xdf, 0, NULL, 0, 0, 0, 16, args, 12);
+    l->timeout_override = 0;
     if (status) {
-        fputs("更新未确认；不要重启或重试，保留备份并检查 UART。\n",stderr);
+        fputs("更新未确认；不要重启或重试，保留备份并检查 UART。\n", stderr);
         goto done;
     }
-    put32(hdr,0x31424c52u); put32(hdr+4,1u);
-    put32(hdr+8,len); put32(hdr+12,crc); put32(hdr+16,0xd5034fdfu);
-    put32(hdr+20,crc32(hdr,20));
-    if (command(l,0x14,1,verify,SECTOR,slot,1,10) || memcmp(hdr,verify,SECTOR)) goto mismatch;
-    for (unsigned off=0;off<len;) {
-        unsigned n=len-off>sizeof verify?sizeof verify:len-off;
-        if (command(l,0x14,1,verify,n,slot+1u+off/SECTOR,n/SECTOR,10) ||
-            memcmp(image+off,verify,n)) goto mismatch;
-        off+=n;
+    put32(hdr, 0x31424c52u);
+    put32(hdr + 4, 1u);
+    put32(hdr + 8, len);
+    put32(hdr + 12, crc);
+    put32(hdr + 16, 0xd5034fdfu);
+    put32(hdr + 20, crc32(hdr, 20));
+    if (command(l, 0x14, 1, verify, SECTOR, slot, 1, 10) || memcmp(hdr, verify, SECTOR))
+        goto mismatch;
+    for (unsigned off = 0; off < len;) {
+        unsigned n = len - off > sizeof verify ? sizeof verify : len - off;
+        if (command(l, 0x14, 1, verify, n, slot + 1u + off / SECTOR, n / SECTOR, 10) ||
+            memcmp(image + off, verify, n))
+            goto mismatch;
+        off += n;
     }
     puts("LOADER UPDATE + READBACK PASS；单独重启验证新镜像。");
-    rc=0;
+    rc = 0;
     goto done;
 mismatch:
-    fputs("独立镜像读回失败；不要重启，使用 MaskROM 恢复。\n",stderr);
+    fputs("独立镜像读回失败；不要重启，使用 MaskROM 恢复。\n", stderr);
 done:
     free(image);
     return rc;
 }
 static int write_range(struct link *l, uint32_t lba, const char *file) {
-    unsigned char buf[MAX_RW*SECTOR], verify[MAX_RW*SECTOR];
+    unsigned char buf[MAX_RW * SECTOR], verify[MAX_RW * SECTOR];
     FILE *f = file_open(file, "rb");
-    if (!f) { perror(file); return -1; }
-    int rc=-1;
-    if (file_seek(f, 0, SEEK_END)) goto end;
-    file_offset_t bytes=file_tell(f);
-    if (bytes <= 0 || bytes % SECTOR || (uint64_t)bytes/SECTOR > UINT32_MAX ||
-        file_seek(f, 0, SEEK_SET)) goto end;
-    uint32_t count=(uint32_t)((uint64_t)bytes/SECTOR);
-    if (!bounds(l->capacity,lba,count)) goto end;
-    for (uint32_t done=0; done<count;) {
-        unsigned n=count-done>MAX_RW?MAX_RW:count-done;
-        if (fread(buf,SECTOR,n,f)!=n ||
-            command(l,0x15,0,buf,n*SECTOR,lba+done,n,10) ||
-            command(l,0x14,1,verify,n*SECTOR,lba+done,n,10) ||
-            memcmp(buf,verify,n*SECTOR)) {
-            fprintf(stderr,"\n写入/读回失败：LBA %" PRIu32 "\n",lba+done);
+    if (!f) {
+        perror(file);
+        return -1;
+    }
+    int rc = -1;
+    if (file_seek(f, 0, SEEK_END))
+        goto end;
+    file_offset_t bytes = file_tell(f);
+    if (bytes <= 0 || bytes % SECTOR || (uint64_t)bytes / SECTOR > UINT32_MAX ||
+        file_seek(f, 0, SEEK_SET))
+        goto end;
+    uint32_t count = (uint32_t)((uint64_t)bytes / SECTOR);
+    if (!bounds(l->capacity, lba, count))
+        goto end;
+    for (uint32_t done = 0; done < count;) {
+        unsigned n = count - done > MAX_RW ? MAX_RW : count - done;
+        if (fread(buf, SECTOR, n, f) != n ||
+            command(l, 0x15, 0, buf, n * SECTOR, lba + done, n, 10) ||
+            command(l, 0x14, 1, verify, n * SECTOR, lba + done, n, 10) ||
+            memcmp(buf, verify, n * SECTOR)) {
+            fprintf(stderr, "\n写入/读回失败：LBA %" PRIu32 "\n", lba + done);
             goto end;
         }
-        done+=n;
-        progress(done,count);
+        done += n;
+        progress(done, count);
     }
     puts("WRITE + READBACK PASS");
-    rc=0;
+    rc = 0;
 end:
     fclose(f);
     return rc;
 }
-static int erase_range(struct link *l,uint32_t lba,uint32_t count) {
-    unsigned g=l->group;
-    if (!g || g>MAX_ERASE || MAX_ERASE%g || !bounds(l->capacity,lba,count) ||
-        lba%g || count%g) return -1;
-    for (uint32_t done=0; done<count;) {
-        unsigned n=count-done>MAX_ERASE?MAX_ERASE:count-done;
-        if (command(l,0x25,0,NULL,0,lba+done,n,10)) {
-            fprintf(stderr,"\n擦除失败：LBA %" PRIu32 "\n",lba+done);
+static int erase_range(struct link *l, uint32_t lba, uint32_t count) {
+    unsigned g = l->group;
+    if (!g || g > MAX_ERASE || MAX_ERASE % g || !bounds(l->capacity, lba, count) || lba % g ||
+        count % g)
+        return -1;
+    for (uint32_t done = 0; done < count;) {
+        unsigned n = count - done > MAX_ERASE ? MAX_ERASE : count - done;
+        if (command(l, 0x25, 0, NULL, 0, lba + done, n, 10)) {
+            fprintf(stderr, "\n擦除失败：LBA %" PRIu32 "\n", lba + done);
             return -1;
         }
-        done+=n;
-        progress(done,count);
+        done += n;
+        progress(done, count);
     }
     puts("ERASE COMMAND PASS");
     return 0;
 }
 static int selftest(void) {
     unsigned char p[31];
-    cbw_make(p,0x12345678u,0x25,0,0,0x11223344u,32768,10);
-    const unsigned char expect[31]={
-        0x55,0x53,0x42,0x43,0x78,0x56,0x34,0x12,0,0,0,0,0,0,10,
-        0x25,0,0x11,0x22,0x33,0x44,0,0x80,0,0,0,0,0,0,0,0
-    };
-    uint32_t n=0;
-    const unsigned char check[]="123456789";
-    if (crc16(check,9)!=0x29b1u || crc32(check,9)!=0xcbf43926u) return 1;
-    if (memcmp(p,expect,sizeof p) || !bounds(61472768,61472640,128) ||
-        bounds(61472768,61472640,129) || bounds(61472768,61472768,1) ||
-        number("0x100",&n) || n!=256 || !number("-1",&n) ||
-        !number("4294967296",&n)) return 1;
-    uint32_t snap[32]={0};
-    unsigned upload,boot;
-    if (image_limits(snap,&upload,&boot) || upload!=65536u || boot!=65536u) return 1;
-    snap[26]=0x32445055u; snap[27]=LM_DDR_IMAGE_MAX; snap[28]=65536u;
-    if (image_limits(snap,&upload,&boot) || upload!=LM_DDR_IMAGE_MAX || boot!=65536u) return 1;
-    snap[28]=LM_DDR_IMAGE_MAX;
-    if (image_limits(snap,&upload,&boot) || boot!=upload) return 1;
+    cbw_make(p, 0x12345678u, 0x25, 0, 0, 0x11223344u, 32768, 10);
+    const unsigned char expect[31] = {0x55, 0x53, 0x42, 0x43, 0x78, 0x56, 0x34, 0x12, 0,    0,    0,
+                                      0,    0,    0,    10,   0x25, 0,    0x11, 0x22, 0x33, 0x44, 0,
+                                      0x80, 0,    0,    0,    0,    0,    0,    0,    0};
+    uint32_t n = 0;
+    const unsigned char check[] = "123456789";
+    if (crc16(check, 9) != 0x29b1u || crc32(check, 9) != 0xcbf43926u)
+        return 1;
+    if (memcmp(p, expect, sizeof p) || !bounds(61472768, 61472640, 128) ||
+        bounds(61472768, 61472640, 129) || bounds(61472768, 61472768, 1) || number("0x100", &n) ||
+        n != 256 || !number("-1", &n) || !number("4294967296", &n))
+        return 1;
+    uint32_t snap[32] = {0};
+    unsigned upload, boot;
+    if (image_limits(snap, &upload, &boot) || upload != 65536u || boot != 65536u)
+        return 1;
+    snap[26] = 0x32445055u;
+    snap[27] = LM_DDR_IMAGE_MAX;
+    snap[28] = 65536u;
+    if (image_limits(snap, &upload, &boot) || upload != LM_DDR_IMAGE_MAX || boot != 65536u)
+        return 1;
+    snap[28] = LM_DDR_IMAGE_MAX;
+    if (image_limits(snap, &upload, &boot) || boot != upload)
+        return 1;
     snap[28]++;
-    if (!image_limits(snap,&upload,&boot)) return 1;
+    if (!image_limits(snap, &upload, &boot))
+        return 1;
     puts("RKBOOT MODEL PASS");
     return 0;
 }
@@ -902,96 +1082,150 @@ static void usage(void) {
          "rkboot erase-all --yes\n"
          "地址单位为512字节扇区；写擦仅允许已显式启用对应功能的自研 Loader。");
 }
-static int rkboot_main(int argc,char **argv) {
-    if (argc<2 || !strcmp(argv[1],"--help")) { usage(); return argc<2?1:0; }
-    if (argc==2 && !strcmp(argv[1],"selftest")) return selftest();
-    const char *op=argv[1];
-    uint32_t lba=0,count=0;
-    int mode=0;
-    if (argc==2 && !strcmp(op,"ls")) mode=1;
-    else if (argc==2 && !strcmp(op,"info")) mode=2;
-    else if (argc==5 && !strcmp(op,"read") && !number(argv[2],&lba) && !number(argv[3],&count)) mode=3;
-    else if (argc==4 && !strcmp(op,"verify-zero") && !number(argv[2],&lba) && !number(argv[3],&count)) mode=4;
-    else if (argc==5 && !strcmp(op,"write") && !number(argv[2],&lba) && !strcmp(argv[4],"--yes")) mode=5;
-    else if (argc==5 && !strcmp(op,"erase") && !number(argv[2],&lba) && !number(argv[3],&count) && !strcmp(argv[4],"--yes")) mode=6;
-    else if (argc==3 && !strcmp(op,"erase-all") && !strcmp(argv[2],"--yes")) mode=7;
-    else if ((argc==3 || argc==4) && !strcmp(op,"boot")) mode=8;
-    else if ((argc==3 || (argc==4 && !strcmp(argv[3],"--run"))) && !strcmp(op,"hotload")) mode=9;
-    else if ((argc==3 || (argc==4 && !strcmp(argv[3],"--run"))) && !strcmp(op,"app")) mode=10;
-    else if (argc>=2 && argc<=4 && !strcmp(op,"shell")) mode=11;
-    else if ((argc==3 || (argc==4 && !strcmp(argv[3],"--run"))) && !strcmp(op,"mipi")) mode=12;
-    else if (argc==2 && !strcmp(op,"reboot")) mode=13;
-    else if ((argc==5 || (argc==6 && !strcmp(argv[5],"--expand-slot"))) && !strcmp(op,"update-loader") && !strcmp(argv[4],"--yes")) mode=14;
-    if (!mode) { usage(); return 1; }
-    libusb_context *ctx=NULL;
-    if (mode==8) fputs("boot: libusb_init...\n",stderr);
-    int usb_init_rc=libusb_init(&ctx);
-    if (usb_init_rc) { fprintf(stderr,"libusb 初始化失败: %s\n",libusb_error_name(usb_init_rc)); return 1; }
-    if (mode==8) fputs("boot: libusb_init OK\n",stderr);
-    struct link l={0};
-    int rc=-1;
-    if (mode==1) rc=list_devices(ctx);
-    else if (mode==8) rc=direct_boot(ctx,argv[2],argc==4?argv[3]:NULL);
-    else if (mode==9) { if (!open_loader(ctx,&l)) rc=hotload(&l,argv[2],argc==4); }
-    else if (mode==10 || mode==12) {
-        if (!open_loader(ctx,&l)) {
-            if (mode==12) {
-                unsigned char image[65536]; unsigned len;
-                if (!raw_image(argv[2],image,&len,0) && len>=20 && le32(image+12)==1)
-                    rc=app_upload(&l,argv[2],argc==4);
-            } else rc=app_upload(&l,argv[2],argc==4);
+static int rkboot_main(int argc, char **argv) {
+    if (argc < 2 || !strcmp(argv[1], "--help")) {
+        usage();
+        return argc < 2 ? 1 : 0;
+    }
+    if (argc == 2 && !strcmp(argv[1], "selftest"))
+        return selftest();
+    const char *op = argv[1];
+    uint32_t lba = 0, count = 0;
+    int mode = 0;
+    if (argc == 2 && !strcmp(op, "ls"))
+        mode = 1;
+    else if (argc == 2 && !strcmp(op, "info"))
+        mode = 2;
+    else if (argc == 5 && !strcmp(op, "read") && !number(argv[2], &lba) && !number(argv[3], &count))
+        mode = 3;
+    else if (argc == 4 && !strcmp(op, "verify-zero") && !number(argv[2], &lba) &&
+             !number(argv[3], &count))
+        mode = 4;
+    else if (argc == 5 && !strcmp(op, "write") && !number(argv[2], &lba) &&
+             !strcmp(argv[4], "--yes"))
+        mode = 5;
+    else if (argc == 5 && !strcmp(op, "erase") && !number(argv[2], &lba) &&
+             !number(argv[3], &count) && !strcmp(argv[4], "--yes"))
+        mode = 6;
+    else if (argc == 3 && !strcmp(op, "erase-all") && !strcmp(argv[2], "--yes"))
+        mode = 7;
+    else if ((argc == 3 || argc == 4) && !strcmp(op, "boot"))
+        mode = 8;
+    else if ((argc == 3 || (argc == 4 && !strcmp(argv[3], "--run"))) && !strcmp(op, "hotload"))
+        mode = 9;
+    else if ((argc == 3 || (argc == 4 && !strcmp(argv[3], "--run"))) && !strcmp(op, "app"))
+        mode = 10;
+    else if (argc >= 2 && argc <= 4 && !strcmp(op, "shell"))
+        mode = 11;
+    else if ((argc == 3 || (argc == 4 && !strcmp(argv[3], "--run"))) && !strcmp(op, "mipi"))
+        mode = 12;
+    else if (argc == 2 && !strcmp(op, "reboot"))
+        mode = 13;
+    else if ((argc == 5 || (argc == 6 && !strcmp(argv[5], "--expand-slot"))) &&
+             !strcmp(op, "update-loader") && !strcmp(argv[4], "--yes"))
+        mode = 14;
+    if (!mode) {
+        usage();
+        return 1;
+    }
+    libusb_context *ctx = NULL;
+    if (mode == 8)
+        fputs("boot: libusb_init...\n", stderr);
+    int usb_init_rc = libusb_init(&ctx);
+    if (usb_init_rc) {
+        fprintf(stderr, "libusb 初始化失败: %s\n", libusb_error_name(usb_init_rc));
+        return 1;
+    }
+    if (mode == 8)
+        fputs("boot: libusb_init OK\n", stderr);
+    struct link l = {0};
+    int rc = -1;
+    if (mode == 1)
+        rc = list_devices(ctx);
+    else if (mode == 8)
+        rc = direct_boot(ctx, argv[2], argc == 4 ? argv[3] : NULL);
+    else if (mode == 9) {
+        if (!open_loader(ctx, &l))
+            rc = hotload(&l, argv[2], argc == 4);
+    } else if (mode == 10 || mode == 12) {
+        if (!open_loader(ctx, &l)) {
+            if (mode == 12) {
+                unsigned char image[65536];
+                unsigned len;
+                if (!raw_image(argv[2], image, &len, 0) && len >= 20 && le32(image + 12) == 1)
+                    rc = app_upload(&l, argv[2], argc == 4);
+            } else
+                rc = app_upload(&l, argv[2], argc == 4);
         }
-    } else if (mode==13) {
-        if (!open_loader(ctx,&l)) rc=reboot_board(&l);
-    } else if (mode==11) {
-        if (!open_loader(ctx,&l)) {
+    } else if (mode == 13) {
+        if (!open_loader(ctx, &l))
+            rc = reboot_board(&l);
+    } else if (mode == 11) {
+        if (!open_loader(ctx, &l)) {
             char cmd[128];
-            if (argc==2) rc=shell_loop(&l);
-            else if (argc==3) rc=shell_command(&l,argv[2]);
+            if (argc == 2)
+                rc = shell_loop(&l);
+            else if (argc == 3)
+                rc = shell_command(&l, argv[2]);
             else {
-                int n=snprintf(cmd,sizeof cmd,"%s %s",argv[2],argv[3]);
-                if (n>=0 && (size_t)n<sizeof cmd) rc=shell_command(&l,cmd);
+                int n = snprintf(cmd, sizeof cmd, "%s %s", argv[2], argv[3]);
+                if (n >= 0 && (size_t)n < sizeof cmd)
+                    rc = shell_command(&l, cmd);
             }
         }
-    } else if (!open_loader(ctx,&l) && !identify(&l)) {
-        if (mode==2) {
-            printf("自研 Loader / eMMC 用户区\n容量：%" PRIu32 " 扇区 (%.2f GiB)\n擦除组：%u 扇区\n",
-                   l.capacity,(double)l.capacity/2097152.0,l.group);
-            rc=0;
-        } else if (mode==3) rc=read_range(&l,lba,count,argv[4],0);
-        else if (mode==4) rc=read_range(&l,lba,count,NULL,1);
-        else if (mode==5) rc=write_range(&l,lba,argv[3]);
-        else if (mode==6) rc=erase_range(&l,lba,count);
-        else if (mode==7) rc=erase_range(&l,0,l.capacity);
-        else if (mode==14) rc=update_loader(&l,argv[2],argv[3],argc==6);
+    } else if (!open_loader(ctx, &l) && !identify(&l)) {
+        if (mode == 2) {
+            printf("自研 Loader / eMMC 用户区\n容量：%" PRIu32
+                   " 扇区 (%.2f GiB)\n擦除组：%u 扇区\n",
+                   l.capacity, (double)l.capacity / 2097152.0, l.group);
+            rc = 0;
+        } else if (mode == 3)
+            rc = read_range(&l, lba, count, argv[4], 0);
+        else if (mode == 4)
+            rc = read_range(&l, lba, count, NULL, 1);
+        else if (mode == 5)
+            rc = write_range(&l, lba, argv[3]);
+        else if (mode == 6)
+            rc = erase_range(&l, lba, count);
+        else if (mode == 7)
+            rc = erase_range(&l, 0, l.capacity);
+        else if (mode == 14)
+            rc = update_loader(&l, argv[2], argv[3], argc == 6);
     }
     if (l.dev) {
-        libusb_release_interface(l.dev,0);
+        libusb_release_interface(l.dev, 0);
         libusb_close(l.dev);
     }
     libusb_exit(ctx);
-    if (rc) fputs("\n操作失败或范围/参数不合法；不自动重试。部分数据可能已改变。\n",stderr);
-    return rc?1:0;
+    if (rc)
+        fputs("\n操作失败或范围/参数不合法；不自动重试。部分数据可能已改变。\n", stderr);
+    return rc ? 1 : 0;
 }
 
 #ifdef _WIN32
-int wmain(int argc,wchar_t **wide) {
+int wmain(int argc, wchar_t **wide) {
     SetConsoleOutputCP(CP_UTF8);
-    char **argv=calloc((size_t)argc+1,sizeof *argv);
-    if (!argv) return 1;
-    int rc=1;
-    for (int i=0;i<argc;++i) {
-        int n=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,wide[i],-1,NULL,0,NULL,NULL);
-        if (!n || !(argv[i]=malloc((size_t)n)) ||
-            !WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,wide[i],-1,argv[i],n,NULL,NULL))
+    char **argv = calloc((size_t)argc + 1, sizeof *argv);
+    if (!argv)
+        return 1;
+    int rc = 1;
+    for (int i = 0; i < argc; ++i) {
+        int n =
+            WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide[i], -1, NULL, 0, NULL, NULL);
+        if (!n || !(argv[i] = malloc((size_t)n)) ||
+            !WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide[i], -1, argv[i], n, NULL,
+                                 NULL))
             goto done;
     }
-    rc=rkboot_main(argc,argv);
+    rc = rkboot_main(argc, argv);
 done:
-    for (int i=0;i<argc;++i) free(argv[i]);
+    for (int i = 0; i < argc; ++i)
+        free(argv[i]);
     free(argv);
     return rc;
 }
 #else
-int main(int argc,char **argv) { return rkboot_main(argc,argv); }
+int main(int argc, char **argv) {
+    return rkboot_main(argc, argv);
+}
 #endif

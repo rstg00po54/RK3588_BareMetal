@@ -36,15 +36,10 @@ static void check(struct model *m, unsigned i, uint32_t a, uint32_t v) {
 int main(void) {
     static const struct {
         uint32_t hz, source, divider, word;
-    } cases[] = {
-        {375000,2,64,0xff00bf00u},
-        {23999999,2,64,0xff00bf00u},
-        {24000000,2,1,0xff008000u},
-        {50000000,0,12,0xff000b00u},
-        {100000000,0,6,0xff000500u},
-        {150000000,1,5,0xff004400u},
-        {200000000,0,3,0xff000200u}
-    };
+    } cases[] = {{375000, 2, 64, 0xff00bf00u},   {23999999, 2, 64, 0xff00bf00u},
+                 {24000000, 2, 1, 0xff008000u},  {50000000, 0, 12, 0xff000b00u},
+                 {100000000, 0, 6, 0xff000500u}, {150000000, 1, 5, 0xff004400u},
+                 {200000000, 0, 3, 0xff000200u}};
     struct rk3588_emmc_clock clk;
     assert(rk3588_emmc_clock_plan(0, &clk) == 1);
     for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
@@ -88,13 +83,13 @@ int main(void) {
     assert(rk3588_emmc_phy_set(&io, 200000000, 9, 4) == -2);
     assert(m.count == 6 && m.delays == 6);
     m = (struct model){.dll = 0x100};
-    assert(!rk3588_emmc_hs200_phy(&io,4));
-    assert(m.count==9);
-    check(&m,3,0xfe2e0540u,0x001f0000u);
-    check(&m,5,0xfe2e0800u,0x00050201u);
-    check(&m,7,0xfe2e0808u,0x29000010u);
+    assert(!rk3588_emmc_hs200_phy(&io, 4));
+    assert(m.count == 9);
+    check(&m, 3, 0xfe2e0540u, 0x001f0000u);
+    check(&m, 5, 0xfe2e0800u, 0x00050201u);
+    check(&m, 7, 0xfe2e0808u, 0x29000010u);
     m = (struct model){0};
-    assert(rk3588_emmc_hs200_phy(&io,4)==-2 && m.count==6);
+    assert(rk3588_emmc_hs200_phy(&io, 4) == -2 && m.count == 6);
     puts("RK3588 eMMC IO/clock/PHY MODEL PASS");
     return 0;
 }

@@ -3,8 +3,14 @@
 #include "rk3588_sdhci.h"
 
 enum rk3588_card_stage {
-    RK_CARD_RESET = 1, RK_CARD_OCR, RK_CARD_CID, RK_CARD_RCA,
-    RK_CARD_CSD, RK_CARD_SELECT, RK_CARD_STATUS, RK_CARD_EXT_CSD,
+    RK_CARD_RESET = 1,
+    RK_CARD_OCR,
+    RK_CARD_CID,
+    RK_CARD_RCA,
+    RK_CARD_CSD,
+    RK_CARD_SELECT,
+    RK_CARD_STATUS,
+    RK_CARD_EXT_CSD,
     RK_CARD_COMPLETE
 };
 struct rk3588_mmc_card {

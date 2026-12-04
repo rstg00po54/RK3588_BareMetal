@@ -59,7 +59,8 @@ static void put(char c) {
 }
 static void msg(const char *s) {
     while (*s) {
-        if (*s == '\n') put('\r');
+        if (*s == '\n')
+            put('\r');
         put(*s++);
     }
 }
@@ -72,8 +73,10 @@ static void val(const char *s, uint64_t v) {
 static int wait(unsigned off, uint32_t mask, uint32_t want, unsigned ms) {
     uint64_t t = ticks();
     for (unsigned i = 0; i < 20000000u; ++i) {
-        if ((rd(off) & mask) == want) return 1;
-        if (ticks() - t >= (uint64_t)ms * 24000) break;
+        if ((rd(off) & mask) == want)
+            return 1;
+        if (ticks() - t >= (uint64_t)ms * 24000)
+            break;
     }
     val("TIMEOUT REG ", off);
     val("TIMEOUT VAL ", rd(off));
@@ -82,7 +85,8 @@ static int wait(unsigned off, uint32_t mask, uint32_t want, unsigned ms) {
 static void delay(unsigned ms) {
     uint64_t t = ticks();
     for (unsigned i = 0; i < 20000000u; ++i)
-        if (ticks() - t >= (uint64_t)ms * 24000) break;
+        if (ticks() - t >= (uint64_t)ms * 24000)
+            break;
 }
 static void snapshot(void) {
     val("DCTL ", rd(DCTL));
@@ -96,10 +100,13 @@ static int halt_device(void) {
     wr(DCTL, rd(DCTL) & ~(RUN | RESET | (1u << 19)));
     uint64_t t = ticks();
     for (unsigned i = 0; i < 20000000u; ++i) {
-        if (rd(DSTS) & HALT) return 1;
+        if (rd(DSTS) & HALT)
+            return 1;
         unsigned n = rd(CNT) & 0xfffcu;
-        if (n && n <= 256) wr(CNT, n);
-        if (ticks() - t >= 12000000u) break;
+        if (n && n <= 256)
+            wr(CNT, n);
+        if (ticks() - t >= 12000000u)
+            break;
     }
     return 0;
 }
@@ -169,7 +176,8 @@ static int reject4(void) {
     return cmd4(0, 4, 0, 0, 0) && arm4();
 }
 
-static const unsigned char dev4[] = {18, 1, 0, 2, 0, 0, 0, 64, 0x09, 0x12, 0x47, 0x04, 0, 1, 0, 0, 0, 1};
+static const unsigned char dev4[] = {18,   1,    0,    2, 0, 0, 0, 64, 0x09,
+                                     0x12, 0x47, 0x04, 0, 1, 0, 0, 0,  1};
 static const unsigned char cfg4[] = {9, 2, 18, 0, 1, 1, 0, 0x80, 50, 9, 4, 0, 0, 0, 0xff, 0, 0, 0};
 static const unsigned char qual4[] = {10, 6, 0, 2, 0, 0, 0, 64, 1, 0};
 static int reply4(const unsigned char *p, unsigned n, unsigned len, unsigned other) {
@@ -190,7 +198,7 @@ static int handle4(void) {
              idx = setup4[4] | (setup4[5] << 8), len = setup4[6] | (setup4[7] << 8);
     ++setups4;
     if (bm == 0xc0 && req == 0x51 && !v && !idx && len && config4) {
-        static const unsigned char pong[] = {'D','D','R','U','S','B','N','1'};
+        static const unsigned char pong[] = {'D', 'D', 'R', 'U', 'S', 'B', 'N', '1'};
         return reply4(pong, sizeof(pong), len, 0);
     }
     if (bm == 0x40 && config4 && !executing) {
@@ -223,8 +231,8 @@ static int handle4(void) {
         return reject4();
     }
     if (setups4 <= 16)
-        val("SETUP ", ((uint64_t)bm << 56) | ((uint64_t)req << 48) |
-            ((uint64_t)v << 32) | ((uint64_t)idx << 16) | len);
+        val("SETUP ", ((uint64_t)bm << 56) | ((uint64_t)req << 48) | ((uint64_t)v << 32) |
+                          ((uint64_t)idx << 16) | len);
     if (bm == 0x80 && req == 6 && (v & 255) == 0 && idx == 0 && len) {
         switch (v >> 8) {
             case 1:
@@ -272,7 +280,8 @@ static int handle4(void) {
         return 1;
     }
     ++stalls4;
-    if (stalls4 <= 8) val("STALL REQ ", ((uint64_t)bm << 8) | req);
+    if (stalls4 <= 8)
+        val("STALL REQ ", ((uint64_t)bm << 8) | req);
     return reject4();
 }
 
@@ -289,7 +298,8 @@ static int poll_ep(void) {
         wr(CNT, 4);
         int ok = 1;
         if (e & 1) {
-            if (e & 0xfe) return 0;
+            if (e & 0xfe)
+                return 0;
             unsigned type = (e >> 8) & 15;
             if (type == 1) {
                 ++resets4;
@@ -297,45 +307,51 @@ static int poll_ep(void) {
                 blocks = received = executing = 0;
                 wr(0xc700, rd(0xc700) & ~(127u << 3));
                 msg("USB BUS RESET\n");
-                if (phase4 != 1) ok = 0;
+                if (phase4 != 1)
+                    ok = 0;
             } else if (type == 2) {
                 ++connects4;
                 unsigned speed = rd(DSTS) & 7;
                 val("USB CONNECT SPEED ", speed);
-                if (speed > 1) ok = 0;
+                if (speed > 1)
+                    ok = 0;
             } else if (type == 0) {
                 config_reported = config4 = 0;
                 blocks = received = executing = 0;
                 msg("USB DISCONNECT\n");
-                if (phase4 != 1) ok = 0;
+                if (phase4 != 1)
+                    ok = 0;
             } else if (type == 9 || type == 11) {
                 ok = 0;
             }
         } else {
             unsigned ep = (e >> 1) & 31, type = (e >> 6) & 15, st = (e >> 12) & 15;
-            if (ep > 1) continue;
+            if (ep > 1)
+                continue;
             if (type == 1) {
-                if ((st & 1) || (trb4[3] & 1)) ok = 0;
+                if ((st & 1) || (trb4[3] & 1))
+                    ok = 0;
                 else if (phase4 == 1 && ep == 0)
                     ok = !(trb4[2] & 0xffffff) && handle4();
                 else if (phase4 == 2 && ep == 1)
                     phase4 = 3;
-                else if (phase4 == 5 && ep == 0 && !(trb4[2] & 0xffffff) &&
-                         received < blocks && guards()) {
+                else if (phase4 == 5 && ep == 0 && !(trb4[2] & 0xffffff) && received < blocks &&
+                         guards()) {
                     for (unsigned k = 0; k < CHUNK; ++k)
                         LOAD_BUF[received * CHUNK + k] = OUT_BUF[k];
                     barrier();
                     ++received;
                     phase4 = 3;
-                }
-                else if (phase4 == 4 && ep == status_ep4) {
+                } else if (phase4 == 4 && ep == status_ep4) {
                     if (config4 && !config_reported) {
                         config_reported = 1;
                         msg("DDR USB EP0 CONFIGURED PASS\n");
                     }
-                    if (executing) return 2; /* 状态 IN 完成后才接管。 */
+                    if (executing)
+                        return 2; /* 状态 IN 完成后才接管。 */
                     ok = arm4();
-                } else ok = 0;
+                } else
+                    ok = 0;
             } else if (type == 3 && (st & 3) == 2 && phase4 == 3 && ep == status_ep4)
                 ok = status4(ep);
         }
@@ -352,13 +368,15 @@ static int poll_ep(void) {
 #ifdef DDR_EMMC_BOOT
 /* 仅在当前 MaskROM USB 路径验证；停止原 USB DMA 后才进入 CODE472。 */
 int direct_usb_quiesce(void) {
-    if (rd(0xc120)!=0x5533300au) return -1;
+    if (rd(0xc120) != 0x5533300au)
+        return -1;
     (void)halt_device();
-    if (!reset_device()) return -1;
-    wr(0xc720,0);
-    wr(0xc408,0x80000000u);
-    wr(0xc400,0);
-    wr(0xc404,0);
+    if (!reset_device())
+        return -1;
+    wr(0xc720, 0);
+    wr(0xc408, 0x80000000u);
+    wr(0xc400, 0);
+    wr(0xc404, 0);
     barrier();
     return 0;
 }
@@ -393,12 +411,14 @@ void direct_usb_main(void) {
         msg("OLD COUNT INVALID\n");
         return;
     }
-    if (pending) wr(CNT, pending);
+    if (pending)
+        wr(CNT, pending);
     if (rd(CNT) & 0xfffcu) {
         msg("OLD COUNT NOT ZERO\n");
         return;
     }
-    for (int i = -16; i < 80; ++i) ring[i] = MARK;
+    for (int i = -16; i < 80; ++i)
+        ring[i] = MARK;
     barrier();
     for (int i = -16; i < 80; ++i) {
         if (ring[i] != MARK) {
@@ -420,31 +440,36 @@ void direct_usb_main(void) {
     for (unsigned i = 0; i < 0x200 / 4; ++i)
         ((volatile uint32_t *)0x02002200UL)[i] = 0;
     barrier();
-    if (!cmd4(0, 9, 0, 0, 0)) goto fail;
+    if (!cmd4(0, 9, 0, 0, 0))
+        goto fail;
     for (unsigned ep = 0; ep < 2; ++ep) {
-        if (!cmd4(ep, 1, 64 << 3, (ep << 25) | (1 << 8) | (1 << 10), 0) ||
-            !cmd4(ep, 2, 1, 0, 0)) goto fail;
+        if (!cmd4(ep, 1, 64 << 3, (ep << 25) | (1 << 8) | (1 << 10), 0) || !cmd4(ep, 2, 1, 0, 0))
+            goto fail;
     }
     wr(0xc720, 3);
-    if (!arm4()) goto fail;
+    if (!arm4())
+        goto fail;
     msg("DDR EP0 TRB ARMED\n");
     wr(DCTL, rd(DCTL) | RUN);
     msg("self usb ready 1209:0447\n");
     for (;;) {
         int rc = poll_ep();
-        if (!rc) break;
+        if (!rc)
+            break;
         if (rc == 2) {
             msg("code472 crc pass; direct enter\n");
             if (!halt_device() || !reset_device() || !guards())
                 break;
-            __asm__ volatile("dsb sy; ic iallu; dsb sy; isb; br %0"
-                             :: "r"((uint64_t)LOAD_BASE) : "memory");
+            __asm__ volatile("dsb sy; ic iallu; dsb sy; isb; br %0" ::"r"((uint64_t)LOAD_BASE)
+                             : "memory");
             __builtin_unreachable();
         }
     }
 fail:
-    if (!halt_device() && !reset_device()) msg("FINAL HALT FAILED\n");
-    else msg("FINAL HALT PASS\n");
+    if (!halt_device() && !reset_device())
+        msg("FINAL HALT FAILED\n");
+    else
+        msg("FINAL HALT PASS\n");
     snapshot();
     msg("RAM ONLY; POWER CYCLE REQUIRED\n");
 }

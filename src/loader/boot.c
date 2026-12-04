@@ -382,9 +382,9 @@ void boot_main(void) {
 #endif
 #ifdef DDR_LARGE_SRAM
     extern const uint32_t __sram_image_probe[];
-    static const uint32_t expected[]={0x534c3238u,0x13579bdfu,0x2468ace0u,0x8badf00du};
+    static const uint32_t expected[] = {0x534c3238u, 0x13579bdfu, 0x2468ace0u, 0x8badf00du};
     val("SRAM IMAGE PROBE ADDRESS ", (uintptr_t)__sram_image_probe);
-    for (unsigned i=0;i<4;i++)
+    for (unsigned i = 0; i < 4; i++)
         if (raw_read((uintptr_t)&__sram_image_probe[i]) != expected[i])
             stop("SRAM LARGE IMAGE PROBE FAIL", -1);
     msg("SRAM LARGE IMAGE PROBE PASS\n");

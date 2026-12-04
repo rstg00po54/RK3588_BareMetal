@@ -4,10 +4,16 @@
 static struct rockusb_read_stats read_perf;
 static uint64_t perf_begin, perf_data, perf_csw, perf_dma;
 static unsigned perf_bytes, perf_active;
-static void perf_raw(void) { rockusb_perf_raw(&read_perf); }
-static void perf_show(void) { rockusb_perf_show(&read_perf); }
+static void perf_raw(void) {
+    rockusb_perf_raw(&read_perf);
+}
+static void perf_show(void) {
+    rockusb_perf_show(&read_perf);
+}
 #if EMMC_WL_SECTORS
-static void perf_write_show(void) { rockusb_perf_write_show(&write_perf); }
+static void perf_write_show(void) {
+    rockusb_perf_write_show(&write_perf);
+}
 #endif
 static void perf_clear(void) {
     read_perf = (__typeof__(read_perf)){0};

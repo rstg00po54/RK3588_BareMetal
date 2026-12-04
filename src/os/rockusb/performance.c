@@ -17,9 +17,13 @@ void rockusb_perf_raw(const struct rockusb_read_stats *stats) {
 }
 static void ms(const char *s, uint64_t t) {
     uint64_t us = t / 24u;
-    rockusb_log_msg(s); rockusb_log_number(us / 1000u); rockusb_log_put('.');
+    rockusb_log_msg(s);
+    rockusb_log_number(us / 1000u);
+    rockusb_log_put('.');
     unsigned frac = (unsigned)(us % 1000u);
-    rockusb_log_put('0' + frac / 100u); rockusb_log_put('0' + frac / 10u % 10u); rockusb_log_put('0' + frac % 10u);
+    rockusb_log_put('0' + frac / 100u);
+    rockusb_log_put('0' + frac / 10u % 10u);
+    rockusb_log_put('0' + frac % 10u);
     rockusb_log_msg(" ms\n");
 }
 void rockusb_perf_show(const struct rockusb_read_stats *stats) {

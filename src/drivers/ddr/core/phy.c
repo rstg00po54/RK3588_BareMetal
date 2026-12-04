@@ -10,7 +10,8 @@
 #define W(o, v) io->write_phy(io->ctx, (o), (v))
 #define B(i) ((uint32_t)row[i])
 #ifdef DDR_RMW_COMPACT
-static __attribute__((noinline, noclone)) void phy_rmw(const struct phy_io *io, uint32_t off, uint32_t mask, uint32_t bits) {
+static __attribute__((noinline, noclone)) void phy_rmw(const struct phy_io *io, uint32_t off,
+                                                       uint32_t mask, uint32_t bits) {
     uint32_t old = io->read_phy(io->ctx, off);
     io->write_phy(io->ctx, off, (old & mask) | bits);
 }
@@ -111,7 +112,9 @@ static uint32_t mr(uint32_t v, unsigned type) {
 #define RD(s, o) io->read(io->ctx, s, o)
 #define WR(s, o, v) io->write(io->ctx, s, o, v)
 #ifdef DDR_RMW_COMPACT
-static __attribute__((noinline, noclone)) void electrical_rmw(const struct electrical_io *io, unsigned space, uint32_t off, uint32_t mask, uint32_t bits) {
+static __attribute__((noinline, noclone)) void electrical_rmw(const struct electrical_io *io,
+                                                              unsigned space, uint32_t off,
+                                                              uint32_t mask, uint32_t bits) {
     uint32_t old = io->read(io->ctx, space, off);
     io->write(io->ctx, space, off, (old & mask) | bits);
 }
@@ -132,7 +135,8 @@ int electrical_lp4(const struct electrical_io *io, uint32_t r[214], unsigned ch,
         return -1;
     unsigned type = R(0x1b4), f = R(0x1b0);
 #ifdef DDR_COLD_ONLY
-    if (type != 8 || (f != 528 && f != 1848)) return -1;
+    if (type != 8 || (f != 528 && f != 1848))
+        return -1;
 #endif
     const uint8_t *e = data + 4 * data[type == 7 ? 0x18 : 0x20];
     const uint8_t *row = data +

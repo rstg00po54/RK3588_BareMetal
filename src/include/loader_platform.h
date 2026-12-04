@@ -23,7 +23,8 @@ static inline void loader_uart_putc(char ch, unsigned polls, unsigned sync) {
     for (unsigned i = 0; i < polls; ++i) {
         if (loader_mmio_read32(LOADER_UART_BASE + 0x14u) & 32u) {
             loader_mmio_write32(LOADER_UART_BASE, (uint8_t)ch);
-            if (sync) loader_dsb();
+            if (sync)
+                loader_dsb();
             return;
         }
     }

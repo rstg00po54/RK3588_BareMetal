@@ -321,7 +321,6 @@ int training_high_async(const struct cold_io *, unsigned freq, unsigned rank, un
 #ifndef DFS_TRAINING_H
 #define DFS_TRAINING_H
 
-
 /* Four independent I/O contexts; mode and bank refer to original w4/w5 respectively. */
 struct dfs_training_channel {
     struct cold_io io;
@@ -549,7 +548,6 @@ int probe_lp4_checked(const struct probe_io *, struct probe_state *, int (*statu
 /* sram_boot.h */
 #ifndef SRAM_BOOT_H
 #define SRAM_BOOT_H
-
 
 /* Caller-owned non-overlapping workspace, not the vendor's fixed addresses. */
 #define SRAM_WORK_SIZE 0x3c00u

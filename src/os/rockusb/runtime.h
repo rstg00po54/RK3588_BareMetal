@@ -11,6 +11,7 @@ static uint64_t ticks(void) {
 static inline void delay(unsigned ms) {
     uint64_t t = ticks();
     for (unsigned i = 0; i < 20000000u; ++i)
-        if (ticks() - t >= (uint64_t)ms * 24000) break;
+        if (ticks() - t >= (uint64_t)ms * 24000)
+            break;
 }
 #endif

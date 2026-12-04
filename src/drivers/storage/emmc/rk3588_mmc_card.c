@@ -2,12 +2,9 @@
 
 #define R1_ERROR 0xfdf94080u
 
-static int send(const struct rk3588_sdhci_io *io, struct rk3588_mmc_card *card,
-                unsigned index, uint32_t arg, enum rk3588_mmc_response type,
-                uint32_t *out, unsigned polls) {
-    struct rk3588_mmc_cmd cmd = {
-        .index = index, .argument = arg, .response_type = type
-    };
+static int send(const struct rk3588_sdhci_io *io, struct rk3588_mmc_card *card, unsigned index,
+                uint32_t arg, enum rk3588_mmc_response type, uint32_t *out, unsigned polls) {
+    struct rk3588_mmc_cmd cmd = {.index = index, .argument = arg, .response_type = type};
     int rc = rk3588_sdhci_command(io, &cmd, polls);
     if (rc)
         return rc;
@@ -30,11 +27,13 @@ int rk3588_mmc_identify(const struct rk3588_sdhci_io *io, struct rk3588_mmc_card
         return -1;
     *card = (struct rk3588_mmc_card){0};
     int rc;
-#define STEP(stage_, index_, arg_, type_, out_) do { \
-    card->stage = (stage_); \
-    rc = send(io, card, (index_), (arg_), (type_), (out_), cmd_polls); \
-    if (rc) return rc; \
-} while (0)
+#define STEP(stage_, index_, arg_, type_, out_)                                                    \
+    do {                                                                                           \
+        card->stage = (stage_);                                                                    \
+        rc = send(io, card, (index_), (arg_), (type_), (out_), cmd_polls);                         \
+        if (rc)                                                                                    \
+            return rc;                                                                             \
+    } while (0)
     STEP(RK_CARD_RESET, 0, 0, RK_MMC_NONE, 0);
     io->delay_us(io->ctx, 1000);
     /* 0xd200/0xd34c：CMD1 电压选择循环。这里采用固定高容量 OCR 请求。 */
@@ -69,8 +68,8 @@ int rk3588_mmc_identify(const struct rk3588_sdhci_io *io, struct rk3588_mmc_card
         return rc;
 
     const uint8_t *e = card->ext_csd;
-    uint32_t sectors = (uint32_t)e[212] | (uint32_t)e[213] << 8 |
-                       (uint32_t)e[214] << 16 | (uint32_t)e[215] << 24;
+    uint32_t sectors =
+        (uint32_t)e[212] | (uint32_t)e[213] << 8 | (uint32_t)e[214] << 16 | (uint32_t)e[215] << 24;
     if (!sectors)
         return -5;
     card->ext_csd_rev = e[192];

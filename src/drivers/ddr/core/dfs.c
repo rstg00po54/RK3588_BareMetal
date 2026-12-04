@@ -26,7 +26,6 @@ int dfs_schedule(void *ctx, dfs_train_cb train, dfs_finalize_cb finalize, uint64
     return 0;
 }
 
-
 /* dfs_finish */
 int dfs_save_training_tail(const dfs_io *io, const uint64_t phy[4], const uint32_t active[4],
                            const uint32_t work[214], unsigned bank, uint32_t records[4][532]) {
@@ -90,7 +89,6 @@ int dfs_finalize_record(const dfs_io *io, const uint64_t phy[4], uint64_t pll0, 
         return rc;
     return dfs_finish_geometry(records[bank], work, active);
 }
-
 
 /* dfs_prepare */
 #define R(a) io->read(io->ctx, (a))
@@ -392,7 +390,6 @@ int dfs_training_checked(struct dfs_training_channel channels[4], const uint32_t
     result->phase = 4;
     return 0;
 }
-
 
 /* dfs_transition */
 #define R(a) io->read(io->ctx, (a))

@@ -68,10 +68,12 @@ static void puts(const char *s) {
     while (*s) {
         if (log_line_start && *s != '\r' && *s != '\n') {
             const char *p = "[emmc] ";
-            while (*p) putc(*p++);
+            while (*p)
+                putc(*p++);
             log_line_start = 0;
         }
-        if (*s == '\n') log_line_start = 1;
+        if (*s == '\n')
+            log_line_start = 1;
         putc(*s++);
     }
 }
@@ -86,18 +88,31 @@ static void hex(const char *s, uint64_t n) {
 static void number(uint64_t n) {
     char digits[20];
     unsigned i = 0;
-    do { digits[i++] = '0' + n % 10u; n /= 10u; } while (n);
-    while (i) putc(digits[--i]);
+    do {
+        digits[i++] = '0' + n % 10u;
+        n /= 10u;
+    } while (n);
+    while (i)
+        putc(digits[--i]);
 }
 static void dec(const char *s, uint64_t n, const char *suffix) {
-    puts(s); number(n); puts(suffix); puts("\r\n");
+    puts(s);
+    number(n);
+    puts(suffix);
+    puts("\r\n");
 }
-#define debug_hex(...) do { if (loader_log_verbose) hex(__VA_ARGS__); } while (0)
-#define debug_puts(s) do { if (loader_log_verbose) puts(s); } while (0)
+#define debug_hex(...)                                                                             \
+    do {                                                                                           \
+        if (loader_log_verbose)                                                                    \
+            hex(__VA_ARGS__);                                                                      \
+    } while (0)
+#define debug_puts(s)                                                                              \
+    do {                                                                                           \
+        if (loader_log_verbose)                                                                    \
+            puts(s);                                                                               \
+    } while (0)
 static const struct rk3588_emmc_io soc = {0, r32, w32, delay};
-static const struct rk3588_sdhci_io host = {
-    0, hr8, hr16, hr32, hw8, hw16, hw32, delay
-};
+static const struct rk3588_sdhci_io host = {0, hr8, hr16, hr32, hw8, hw16, hw32, delay};
 static struct rk3588_mmc_card card;
 
 static void dump_host(void) {
@@ -176,14 +191,16 @@ static int host_init(void) {
 
 int emmc_probe_identify(void) {
     puts("Detecting eMMC...\r\n");
-    log_clock_hz = 0; log_timing = 0; log_tuning_loops = 0;
+    log_clock_hz = 0;
+    log_timing = 0;
+    log_tuning_loops = 0;
     uint64_t f;
     __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f));
     debug_hex("cntfrq before ", f);
     /* V5.1/V6 已实测：BootROM 交接时 CNTFRQ 为零，物理计数器仍在运行。
      * 只恢复频率寄存器，不重置计数器或写 CRU。 */
     f = 24000000u;
-    __asm__ volatile("msr cntfrq_el0, %0; isb" :: "r"(f) : "memory");
+    __asm__ volatile("msr cntfrq_el0, %0; isb" ::"r"(f) : "memory");
     __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f));
     debug_hex("cntfrq after ", f);
     if (f != 24000000u) {
@@ -240,8 +257,8 @@ void emmc_probe_main(void) {
 }
 
 int emmc_probe_read_lba(uint32_t lba, uint8_t data[512]) {
-    if (card.stage != RK_CARD_COMPLETE || !(card.ocr & 0x40000000u) ||
-        (card.ext_csd[179] & 7u) || lba >= card.sectors)
+    if (card.stage != RK_CARD_COMPLETE || !(card.ocr & 0x40000000u) || (card.ext_csd[179] & 7u) ||
+        lba >= card.sectors)
         return -1;
     int rc = rk3588_sdhci_read_lba(&host, lba, data, &card.status, POLLS);
     if (rc) {
@@ -270,23 +287,28 @@ static int multi_selftest(void) {
 #if EMMC_ADMA_FAST
     uint8_t *buf = (uint8_t *)(uintptr_t)LOADER_READ_BUF_ADDR;
     volatile uint32_t *pre = (volatile uint32_t *)(uintptr_t)(LOADER_READ_BUF_ADDR - 64u);
-    volatile uint32_t *post = (volatile uint32_t *)(uintptr_t)(LOADER_READ_BUF_ADDR + LOADER_READ_BYTES);
-    for (unsigned i = 0; i < 16; ++i) pre[i] = post[i] = LOADER_READ_MARK;
+    volatile uint32_t *post =
+        (volatile uint32_t *)(uintptr_t)(LOADER_READ_BUF_ADDR + LOADER_READ_BYTES);
+    for (unsigned i = 0; i < 16; ++i)
+        pre[i] = post[i] = LOADER_READ_MARK;
     __asm__ volatile("dsb sy" ::: "memory");
 #else
     static uint8_t buf[128u * 512u];
 #endif
     uint8_t single[512];
     static const unsigned sizes[] = {2, 4, 5, 8, 128};
-    if (card.sectors < 128) return -1;
+    if (card.sectors < 128)
+        return -1;
     for (unsigned k = 0; k < sizeof sizes / sizeof sizes[0]; ++k) {
         unsigned count = sizes[k];
         debug_hex("cmd18 segmented selftest blocks ", count);
         int rc = emmc_probe_read_blocks(0, count, buf);
-        if (rc) return rc;
+        if (rc)
+            return rc;
         for (unsigned n = 0; n < count; ++n) {
             rc = rk3588_sdhci_read_lba(&host, n, single, &card.status, POLLS);
-            if (rc) return rc;
+            if (rc)
+                return rc;
             for (unsigned j = 0; j < 512; ++j)
                 if (single[j] != buf[n * 512u + j]) {
                     hex("cmd18 mismatch lba ", n);
@@ -333,27 +355,26 @@ static int speed_clock(uint32_t hz, unsigned timing) {
 
 static int speed_status(void) {
     struct rk3588_mmc_cmd cmd = {
-        .index = 13, .argument = (uint32_t)card.rca << 16,
-        .response_type = RK_MMC_R1
-    };
+        .index = 13, .argument = (uint32_t)card.rca << 16, .response_type = RK_MMC_R1};
     int rc = rk3588_sdhci_command(&host, &cmd, POLLS);
     if (loader_log_verbose || rc || (cmd.response[0] & 0xfdf94080u) ||
-        (cmd.response[0] & 0x1f00u) != 0x900u) hex("speed cmd13 r1 ", cmd.response[0]);
-    return rc || (cmd.response[0] & 0xfdf94080u) ||
-        (cmd.response[0] & 0x1f00u) != 0x900u ? -1 : 0;
+        (cmd.response[0] & 0x1f00u) != 0x900u)
+        hex("speed cmd13 r1 ", cmd.response[0]);
+    return rc || (cmd.response[0] & 0xfdf94080u) || (cmd.response[0] & 0x1f00u) != 0x900u ? -1 : 0;
 }
 
 static int speed_verify(const uint8_t *reference, unsigned hs) {
     uint8_t buf[512];
     if (speed_status() || rk3588_sdhci_ext_csd(&host, buf, &card.status, POLLS))
         return -1;
-    if (loader_log_verbose || (buf[185] & 15u) != hs) hex("hs_timing ", buf[185]);
-    if ((buf[185] & 15u) != hs || (buf[179] & 7u) ||
-        buf[192] != card.ext_csd[192] || buf[196] != card.ext_csd[196] ||
-        buf[226] != card.ext_csd[226])
+    if (loader_log_verbose || (buf[185] & 15u) != hs)
+        hex("hs_timing ", buf[185]);
+    if ((buf[185] & 15u) != hs || (buf[179] & 7u) || buf[192] != card.ext_csd[192] ||
+        buf[196] != card.ext_csd[196] || buf[226] != card.ext_csd[226])
         return -2;
     for (unsigned i = 212; i < 216; ++i)
-        if (buf[i] != card.ext_csd[i]) return -2;
+        if (buf[i] != card.ext_csd[i])
+            return -2;
     for (unsigned n = 0; n < 8; ++n) {
         if (rk3588_sdhci_read_lba(&host, n, buf, &card.status, POLLS))
             return -3;
@@ -371,46 +392,53 @@ static int speed_verify(const uint8_t *reference, unsigned hs) {
 /* 固定 1.8V eMMC IO 的 LubanCat4 类板卡实验；不控制 PMIC。
  * 当前 GPLL 已通过 HS SDR 检查，使用 /3 得 198/200MHz。 */
 static int hs200_test(const uint8_t *reference, uint32_t m) {
-    if (!(card.card_type & 0x10u) || !(hr32(0, 0x44) & 2u) ||
-        !(hr8(0, 0x28) & 0x20u) || (hr32(0, 0x24) & 7u))
+    if (!(card.card_type & 0x10u) || !(hr32(0, 0x44) & 2u) || !(hr8(0, 0x28) & 0x20u) ||
+        (hr32(0, 0x24) & 7u))
         return -1;
     debug_puts("hs200: fixed 1.8v io; no regulator changes\r\n");
     uint16_t ctrl = hr16(0, 0x3e);
-    if (ctrl & 0x3c00u) return -1;
+    if (ctrl & 0x3c00u)
+        return -1;
     /* 信号电压选择位，仅控制器内部；板端固定 1.8V。
      * 保持原有 HS SDR 时钟发送 CMD6，随后才进入 SDR104 host 模式。 */
     hw16(0, 0x3e, (ctrl & (uint16_t)~0xc0u) | 8u);
-    if (!(hr16(0, 0x3e) & 8u)) return -2;
-    struct rk3588_mmc_cmd cmd = {
-        .index = 6, .argument = 0x03b90200u, .response_type = RK_MMC_R1B
-    };
+    if (!(hr16(0, 0x3e) & 8u))
+        return -2;
+    struct rk3588_mmc_cmd cmd = {.index = 6, .argument = 0x03b90200u, .response_type = RK_MMC_R1B};
     int rc = rk3588_sdhci_command(&host, &cmd, POLLS);
-    if (loader_log_verbose || rc || (cmd.response[0] & 0xfdf94080u)) hex("hs200 cmd6 r1 ", cmd.response[0]);
-    if (rc || (cmd.response[0] & 0xfdf94080u)) return -3;
+    if (loader_log_verbose || rc || (cmd.response[0] & 0xfdf94080u))
+        hex("hs200 cmd6 r1 ", cmd.response[0]);
+    if (rc || (cmd.response[0] & 0xfdf94080u))
+        return -3;
     hw16(0, 0x2c, 0);
     hw16(0, 0x3e, (hr16(0, 0x3e) & (uint16_t)~0xc7u) | 0x0bu);
-    if ((hr16(0, 0x3e) & 0x0fu) != 0x0bu ||
-        rk3588_emmc_clock_set(&soc, 200000000u) ||
+    if ((hr16(0, 0x3e) & 0x0fu) != 0x0bu || rk3588_emmc_clock_set(&soc, 200000000u) ||
         (r32(0, 0xfd7c0434u) & 0xff00u) != 0x0200u)
         return -4;
     /* 禁用卡时钟期间设置 PHY/DLL；不改变 PLL 本身。 */
     hw16(0, 0x2c, 1);
     unsigned i;
     for (i = 0; i < 20000; ++i) {
-        if (hr16(0, 0x2c) & 2u) break;
+        if (hr16(0, 0x2c) & 2u)
+            break;
         delay(0, 1);
     }
-    if (i == 20000) return -5;
+    if (i == 20000)
+        return -5;
     hw16(0, 0x2c, 0);
     rc = rk3588_emmc_hs200_phy(&soc, 20000);
-    if (rc || loader_log_verbose) hex("hs200 dll status ", hr32(0, 0x840));
-    if (rc) return -6;
+    if (rc || loader_log_verbose)
+        hex("hs200 dll status ", hr32(0, 0x840));
+    if (rc)
+        return -6;
     hw16(0, 0x2c, 1);
     for (i = 0; i < 20000; ++i) {
-        if (hr16(0, 0x2c) & 2u) break;
+        if (hr16(0, 0x2c) & 2u)
+            break;
         delay(0, 1);
     }
-    if (i == 20000) return -5;
+    if (i == 20000)
+        return -5;
     hw16(0, 0x2c, 7);
     delay(0, 1000);
     debug_hex("hs200 estimated clock hz ", m * 1000000u);
@@ -427,7 +455,8 @@ static int hs200_test(const uint8_t *reference, uint32_t m) {
         return -7;
     }
     debug_puts("hs200 cmd21 tuning pass\r\n");
-    if (speed_verify(reference, 2)) return -8;
+    if (speed_verify(reference, 2))
+        return -8;
     debug_puts("hs200 reference compare pass\r\n");
     log_clock_hz = m * 1000000u;
     log_timing = 2;
@@ -450,7 +479,8 @@ static int speed_test(void) {
     log_clock_hz = 24000000u;
 #if EMMC_MULTI_READ && !EMMC_ADMA2
     debug_puts("cmd18 selftest: 24 mhz\r\n");
-    if (multi_selftest()) return -7;
+    if (multi_selftest())
+        return -7;
 #endif
 #if EMMC_SPEED_TEST == 2
     /* source 0 对应已知 GPLL；只接受 594/600MHz 整数 PLL 配置。
@@ -458,23 +488,19 @@ static int speed_test(void) {
     uint32_t m = r32(0, 0xfd7c01c0u) & 0x3ffu;
     uint32_t ps = r32(0, 0xfd7c01c4u);
     if (!(card.card_type & 2u) || !(hr32(0, 0x40) & (1u << 21)) ||
-        (r32(0, 0xfd7c0280u) & 0xcu) != 4u ||
-        (ps & 0x21ffu) != 0x82u || (m != 198u && m != 200u) ||
-        (r32(0, 0xfd7c01c8u) & 0xffffu) ||
-        !(r32(0, 0xfd7c01d8u) & 0x8000u))
+        (r32(0, 0xfd7c0280u) & 0xcu) != 4u || (ps & 0x21ffu) != 0x82u || (m != 198u && m != 200u) ||
+        (r32(0, 0xfd7c01c8u) & 0xffffu) || !(r32(0, 0xfd7c01d8u) & 0x8000u))
         return -4;
-    struct rk3588_mmc_cmd cmd = {
-        .index = 6, .argument = 0x03b90100u, .response_type = RK_MMC_R1B
-    };
+    struct rk3588_mmc_cmd cmd = {.index = 6, .argument = 0x03b90100u, .response_type = RK_MMC_R1B};
     debug_puts("speed_test(): cmd6 hs_timing 1\r\n");
     int rc = rk3588_sdhci_command(&host, &cmd, POLLS);
-    if (loader_log_verbose || rc || (cmd.response[0] & 0xfdf94080u)) hex("hs cmd6 r1 ", cmd.response[0]);
+    if (loader_log_verbose || rc || (cmd.response[0] & 0xfdf94080u))
+        hex("hs cmd6 r1 ", cmd.response[0]);
     if (rc || (cmd.response[0] & 0xfdf94080u))
         return -5;
     /* 只设置高速 SDR 位，不进入 HS200/DDR52，不修改信号电压。 */
     hw8(0, 0x28, hr8(0, 0x28) | 4u);
-    if ((hr8(0, 0x28) & 0x26u) != 0x24u ||
-        speed_status() || speed_clock(50000000u, 1) ||
+    if ((hr8(0, 0x28) & 0x26u) != 0x24u || speed_status() || speed_clock(50000000u, 1) ||
         speed_verify(reference, 1))
         return -6;
     debug_hex("hs estimated clock hz ", m * 250000u);
@@ -499,7 +525,8 @@ static int speed_test(void) {
     debug_puts("multiblock selftest: hs sdr\r\n");
 #endif
 #if EMMC_MULTI_READ
-    if (multi_selftest()) return -8;
+    if (multi_selftest())
+        return -8;
 #endif
 #endif
     return 0;
@@ -517,7 +544,8 @@ static int write_verify_selftest(void);
 static int emmc_enable_erase_group(void) {
     uint8_t ext[512];
     int rc = rk3588_sdhci_ext_csd(&host, ext, &card.status, POLLS);
-    if (rc) return rc;
+    if (rc)
+        return rc;
     dec("ERASE_GROUP_DEF: ", ext[175], "");
     dec("HC_ERASE_GRP_SIZE: ", ext[224], " x 512 KiB");
     dec("ERASE_TIMEOUT_MULT: ", ext[223], "");
@@ -527,21 +555,24 @@ static int emmc_enable_erase_group(void) {
     }
     if (!(ext[175] & 1u)) {
         struct rk3588_mmc_cmd cmd = {
-            .index = 6, .argument = 0x03af0100u, .response_type = RK_MMC_R1B
-        };
+            .index = 6, .argument = 0x03af0100u, .response_type = RK_MMC_R1B};
         rc = rk3588_sdhci_command(&host, &cmd, POLLS);
         if (rc || (cmd.response[0] & 0xffffa080u)) {
             hex("ERASE_GROUP_DEF switch failed R1 ", cmd.response[0]);
             return rc ? rc : -4;
         }
-        if (speed_status()) return -4;
+        if (speed_status())
+            return -4;
         rc = rk3588_sdhci_ext_csd(&host, ext, &card.status, POLLS);
-        if (rc) return rc;
+        if (rc)
+            return rc;
     }
     if ((ext[179] & 7u) || !(ext[175] & 1u) || !ext[224] || !ext[223] ||
-        ext[192] != card.ext_csd[192] || ext[196] != card.ext_csd[196]) return -4;
+        ext[192] != card.ext_csd[192] || ext[196] != card.ext_csd[196])
+        return -4;
     for (unsigned n = 212; n < 216; ++n)
-        if (ext[n] != card.ext_csd[n]) return -4;
+        if (ext[n] != card.ext_csd[n])
+            return -4;
     card.ext_csd[175] = ext[175];
     card.ext_csd[224] = ext[224];
     card.ext_csd[223] = ext[223];
@@ -550,21 +581,29 @@ static int emmc_enable_erase_group(void) {
 }
 #endif
 unsigned emmc_probe_erase_group(void) {
-    return card.stage == RK_CARD_COMPLETE ?
-        emmc_erase_group(card.ext_csd[175], card.ext_csd[224]) : 0;
+    return card.stage == RK_CARD_COMPLETE ? emmc_erase_group(card.ext_csd[175], card.ext_csd[224])
+                                          : 0;
 }
 void emmc_log_summary(void) {
-    if (card.stage != RK_CARD_COMPLETE) { puts("Storage: unavailable\r\n"); return; }
+    if (card.stage != RK_CARD_COMPLETE) {
+        puts("Storage: unavailable\r\n");
+        return;
+    }
     puts("Mode: ");
     puts(log_timing == 2 ? "HS200" : log_timing == 1 ? "HS SDR" : "Legacy SDR");
     puts(", 8-bit, ");
     number(log_clock_hz / 1000000u);
     if (log_clock_hz % 1000000u) {
-        puts("."); number((log_clock_hz % 1000000u) / 1000u / 100u);
-        if (log_clock_hz < 1000000u) { number((log_clock_hz % 100000u) / 10000u); number((log_clock_hz % 10000u) / 1000u); }
+        puts(".");
+        number((log_clock_hz % 1000000u) / 1000u / 100u);
+        if (log_clock_hz < 1000000u) {
+            number((log_clock_hz % 100000u) / 10000u);
+            number((log_clock_hz % 10000u) / 1000u);
+        }
     }
     puts(" MHz (estimated)\r\n");
-    if (log_timing == 2) dec("CMD21 tuning: PASS, ", log_tuning_loops, " rounds");
+    if (log_timing == 2)
+        dec("CMD21 tuning: PASS, ", log_tuning_loops, " rounds");
     dec("Erase group: ", emmc_probe_erase_group(), " sectors (0 = unknown)");
 #if EMMC_ADMA2
     puts("Transfer: ADMA2 (64 KiB max/request)\r\n");
@@ -573,36 +612,38 @@ void emmc_log_summary(void) {
 #endif
 }
 int emmc_probe_bus8(void) {
-    if (card.stage != RK_CARD_COMPLETE || !(hr32(0, 0x40) & (1u << 18)) ||
-        (card.ext_csd[179] & 7u)) return -1;
+    if (card.stage != RK_CARD_COMPLETE || !(hr32(0, 0x40) & (1u << 18)) || (card.ext_csd[179] & 7u))
+        return -1;
     debug_puts("emmc cmd6: bus_width 8 bit sdr\r\n");
-    struct rk3588_mmc_cmd cmd = {
-        .index = 6, .argument = 0x03b70200u, .response_type = RK_MMC_R1B
-    };
+    struct rk3588_mmc_cmd cmd = {.index = 6, .argument = 0x03b70200u, .response_type = RK_MMC_R1B};
     int rc = rk3588_sdhci_command(&host, &cmd, POLLS);
-    if (loader_log_verbose || rc || (cmd.response[0] & 0xfdf94080u)) hex("cmd6 r1 ", cmd.response[0]);
-    if (rc || (cmd.response[0] & 0xfdf94080u)) goto failed;
+    if (loader_log_verbose || rc || (cmd.response[0] & 0xfdf94080u))
+        hex("cmd6 r1 ", cmd.response[0]);
+    if (rc || (cmd.response[0] & 0xfdf94080u))
+        goto failed;
     /* 卡完成切换后才修改 host 的 8-bit 位；清除 4-bit 位。 */
     hw8(0, 0x28, (hr8(0, 0x28) & (uint8_t)~2u) | 0x20u);
-    if ((hr8(0, 0x28) & 0x22u) != 0x20u) goto failed;
+    if ((hr8(0, 0x28) & 0x22u) != 0x20u)
+        goto failed;
     cmd = (struct rk3588_mmc_cmd){
-        .index = 13, .argument = (uint32_t)card.rca << 16,
-        .response_type = RK_MMC_R1
-    };
+        .index = 13, .argument = (uint32_t)card.rca << 16, .response_type = RK_MMC_R1};
     rc = rk3588_sdhci_command(&host, &cmd, POLLS);
-    if (loader_log_verbose || rc || (cmd.response[0] & 0xfdf94080u)) hex("cmd13 r1 ", cmd.response[0]);
-    if (rc || (cmd.response[0] & 0xfdf94080u) ||
-        (cmd.response[0] & 0x1f00u) != 0x900u) goto failed;
+    if (loader_log_verbose || rc || (cmd.response[0] & 0xfdf94080u))
+        hex("cmd13 r1 ", cmd.response[0]);
+    if (rc || (cmd.response[0] & 0xfdf94080u) || (cmd.response[0] & 0x1f00u) != 0x900u)
+        goto failed;
     uint8_t check[512];
     rc = rk3588_sdhci_ext_csd(&host, check, &card.status, POLLS);
-    if (rc) goto failed;
+    if (rc)
+        goto failed;
     /* BUS_WIDTH 是 write-only，不把它的读回值当作证明；
      * 验证 8-bit 数据路径读回的稳定字段与原 1-bit 一致。 */
-    if (check[192] != card.ext_csd[192] ||
-        check[196] != card.ext_csd[196] ||
-        check[226] != card.ext_csd[226]) goto failed;
+    if (check[192] != card.ext_csd[192] || check[196] != card.ext_csd[196] ||
+        check[226] != card.ext_csd[226])
+        goto failed;
     for (unsigned i = 212; i < 216; ++i)
-        if (check[i] != card.ext_csd[i]) goto failed;
+        if (check[i] != card.ext_csd[i])
+            goto failed;
     debug_puts("emmc bus 8 bit sdr pass\r\n");
 #if EMMC_SPEED_TEST
     rc = speed_test();
@@ -613,11 +654,13 @@ int emmc_probe_bus8(void) {
 #endif
 #if EMMC_WL_FAST_VERIFY
     rc = write_verify_selftest();
-    if (rc) goto failed;
+    if (rc)
+        goto failed;
 #endif
 #if EMMC_ERASE_TEST
     rc = emmc_enable_erase_group();
-    if (rc) goto failed;
+    if (rc)
+        goto failed;
 #endif
     emmc_log_summary();
     puts("Data self-test: PASS\r\n");
@@ -642,7 +685,9 @@ failed:
 #if EMMC_ADMA_FAST
 #define ADMA_MARK LOADER_READ_MARK
 static uint64_t adma_last_ticks;
-uint64_t emmc_probe_dma_ticks(void) { return adma_last_ticks; }
+uint64_t emmc_probe_dma_ticks(void) {
+    return adma_last_ticks;
+}
 #else
 #define ADMA_MARK 0x5aa53cc3u
 #endif
@@ -650,8 +695,10 @@ static int adma_guard(uint32_t addr, unsigned bytes, int init) {
     volatile uint32_t *pre = (volatile uint32_t *)(uintptr_t)(addr - 64u);
     volatile uint32_t *post = (volatile uint32_t *)(uintptr_t)(addr + bytes);
     for (unsigned i = 0; i < 16; ++i) {
-        if (init) pre[i] = post[i] = ADMA_MARK;
-        else if (pre[i] != ADMA_MARK || post[i] != ADMA_MARK) return -1;
+        if (init)
+            pre[i] = post[i] = ADMA_MARK;
+        else if (pre[i] != ADMA_MARK || post[i] != ADMA_MARK)
+            return -1;
     }
     return 0;
 }
@@ -659,14 +706,15 @@ static int adma_guard(uint32_t addr, unsigned bytes, int init) {
 static int adma_read(uint32_t lba, unsigned count, uint8_t *data) {
     uint64_t el, sctlr;
     __asm__ volatile("mrs %0, CurrentEL; mrs %1, sctlr_el3" : "=r"(el), "=r"(sctlr));
-    if (el != 12 || (sctlr & 5u) || count < 2 || count > 128) return -1;
+    if (el != 12 || (sctlr & 5u) || count < 2 || count > 128)
+        return -1;
     volatile uint32_t *desc = (volatile uint32_t *)(uintptr_t)ADMA_TABLE;
     volatile uint8_t *buf = (volatile uint8_t *)(uintptr_t)ADMA_DATA;
 #if EMMC_ADMA_FAST
     /* USB 已完成上一笔 IN/CSW 才会接收下一个 CBW。
      * 启动自检时 USB 尚未运行。共享缓冲只接受固定地址。 */
-    if ((uintptr_t)data != LOADER_READ_BUF_ADDR ||
-        adma_guard(ADMA_DATA, ADMA_BYTES, 0)) return -6;
+    if ((uintptr_t)data != LOADER_READ_BUF_ADDR || adma_guard(ADMA_DATA, ADMA_BYTES, 0))
+        return -6;
     adma_last_ticks = 0;
     adma_guard(ADMA_TABLE, 16, 1);
     /* 只初始化未请求尾部；完整 64KiB 请求无 CPU 填充或复制。 */
@@ -677,27 +725,29 @@ static int adma_read(uint32_t lba, unsigned count, uint8_t *data) {
     adma_guard(ADMA_TABLE, 16, 1);
     adma_guard(ADMA_DATA, ADMA_BYTES, 1);
     /* 每次初始化整个缓冲，校验未请求部分不被 DMA 改写。 */
-    for (unsigned n = 0; n < ADMA_BYTES; ++n) buf[n] = 0xa5;
+    for (unsigned n = 0; n < ADMA_BYTES; ++n)
+        buf[n] = 0xa5;
 #endif
-    if (rk3588_sdhci_adma_plan(desc, ADMA_DATA, count)) return -1;
+    if (rk3588_sdhci_adma_plan(desc, ADMA_DATA, count))
+        return -1;
     __asm__ volatile("dsb sy" ::: "memory");
     uint64_t start = ticks();
     int rc = rk3588_sdhci_adma_read(&host, lba, count, ADMA_TABLE, &card.status, POLLS);
     uint64_t elapsed = ticks() - start;
     __asm__ volatile("dsb sy" ::: "memory");
     if (!rc) {
-        if (adma_guard(ADMA_TABLE, 16, 0) || adma_guard(ADMA_DATA, ADMA_BYTES, 0)) rc = -6;
+        if (adma_guard(ADMA_TABLE, 16, 0) || adma_guard(ADMA_DATA, ADMA_BYTES, 0))
+            rc = -6;
         for (unsigned n = count * 512u; !rc && n < ADMA_BYTES; ++n)
-            if (buf[n] != 0xa5) rc = -6;
+            if (buf[n] != 0xa5)
+                rc = -6;
     }
     if (!rc) {
         struct rk3588_mmc_cmd cmd = {
-            .index = 13, .argument = (uint32_t)card.rca << 16,
-            .response_type = RK_MMC_R1
-        };
+            .index = 13, .argument = (uint32_t)card.rca << 16, .response_type = RK_MMC_R1};
         rc = rk3588_sdhci_command(&host, &cmd, POLLS);
-        if (!rc && ((cmd.response[0] & 0xfdf94080u) ||
-                    (cmd.response[0] & 0x1f00u) != 0x900u)) rc = -4;
+        if (!rc && ((cmd.response[0] & 0xfdf94080u) || (cmd.response[0] & 0x1f00u) != 0x900u))
+            rc = -4;
     }
     if (rc) {
         hex("adma failed rc ", (uint64_t)(int64_t)rc);
@@ -709,7 +759,8 @@ static int adma_read(uint32_t lba, unsigned count, uint8_t *data) {
         /* 禁用存储前先停止 DMA；不能证明停止时禁止热载。 */
         if (rk3588_sdhci_reset(&host, 6, 100000) || (hr32(0, 0x24) & 7u)) {
             puts("adma reset failed; cold restart required\r\n");
-            for (;;) __asm__ volatile("wfe");
+            for (;;)
+                __asm__ volatile("wfe");
         }
         hw16(0, 0x0c, 0);
         hw8(0, 0x28, hr8(0, 0x28) & (uint8_t)~0x18u);
@@ -720,7 +771,8 @@ static int adma_read(uint32_t lba, unsigned count, uint8_t *data) {
     adma_last_ticks = elapsed;
     __asm__ volatile("dsb sy" ::: "memory");
 #else
-    for (unsigned n = 0; n < count * 512u; ++n) data[n] = buf[n];
+    for (unsigned n = 0; n < count * 512u; ++n)
+        data[n] = buf[n];
     debug_hex("adma read ticks ", elapsed);
 #endif
     return 0;
@@ -729,9 +781,8 @@ static int adma_read(uint32_t lba, unsigned count, uint8_t *data) {
 
 #if EMMC_MULTI_READ
 int emmc_probe_read_blocks(uint32_t lba, unsigned count, uint8_t *data) {
-    if (card.stage != RK_CARD_COMPLETE || !(card.ocr & 0x40000000u) ||
-        (card.ext_csd[179] & 7u) || !data || count < 2 || count > 128 ||
-        lba >= card.sectors || count > card.sectors - lba)
+    if (card.stage != RK_CARD_COMPLETE || !(card.ocr & 0x40000000u) || (card.ext_csd[179] & 7u) ||
+        !data || count < 2 || count > 128 || lba >= card.sectors || count > card.sectors - lba)
         return -1;
 #if EMMC_ADMA2
     return adma_read(lba, count, data);
@@ -747,23 +798,23 @@ int emmc_probe_read_blocks(uint32_t lba, unsigned count, uint8_t *data) {
             chunk = RK3588_SDHCI_PIO_MAX_BLOCKS;
         done = 0;
         if (chunk == 1) {
-            rc = rk3588_sdhci_read_lba(&host, lba + offset, data + offset * 512u,
-                                     &card.status, POLLS);
-            if (!rc) done = 1;
+            rc = rk3588_sdhci_read_lba(&host, lba + offset, data + offset * 512u, &card.status,
+                                       POLLS);
+            if (!rc)
+                done = 1;
         } else {
-            rc = rk3588_sdhci_read_blocks(&host, lba + offset, chunk,
-                                         data + offset * 512u, &card.status, POLLS, &done);
+            rc = rk3588_sdhci_read_blocks(&host, lba + offset, chunk, data + offset * 512u,
+                                          &card.status, POLLS, &done);
         }
-        if (rc) break;
+        if (rc)
+            break;
         struct rk3588_mmc_cmd cmd = {
-            .index = 13, .argument = (uint32_t)card.rca << 16,
-            .response_type = RK_MMC_R1
-        };
+            .index = 13, .argument = (uint32_t)card.rca << 16, .response_type = RK_MMC_R1};
         rc = rk3588_sdhci_command(&host, &cmd, POLLS);
-        if (!rc && ((cmd.response[0] & 0xfdf94080u) ||
-                    (cmd.response[0] & 0x1f00u) != 0x900u))
+        if (!rc && ((cmd.response[0] & 0xfdf94080u) || (cmd.response[0] & 0x1f00u) != 0x900u))
             rc = -4;
-        if (rc) break;
+        if (rc)
+            break;
         offset += chunk;
     }
     uint64_t elapsed = ticks() - start;
@@ -776,7 +827,8 @@ int emmc_probe_read_blocks(uint32_t lba, unsigned count, uint8_t *data) {
         hex("transfer mode ", hr16(0, 0x0c));
         hex("host control ", hr8(0, 0x28));
         hex("host control2 ", hr16(0, 0x3e));
-        if (hr32(0, 0x30) & 0x00400000u) puts("cmd18 data end bit error\r\n");
+        if (hr32(0, 0x30) & 0x00400000u)
+            puts("cmd18 data end bit error\r\n");
         hex("auto cmd error ", hr16(0, 0x3c));
         hex("block count remaining ", hr16(0, 6));
         dump_host();
@@ -794,7 +846,9 @@ int emmc_probe_read_blocks(uint32_t lba, unsigned count, uint8_t *data) {
  * 不在启动过程中调用，不开放分区配置、擦除或通用写入。 */
 #if EMMC_WL_SECTORS
 static struct emmc_write_timing write_timing;
-const struct emmc_write_timing *emmc_probe_write_timing(void) { return &write_timing; }
+const struct emmc_write_timing *emmc_probe_write_timing(void) {
+    return &write_timing;
+}
 #endif
 #if EMMC_WL_FAST_VERIFY
 /* 0x02150000 独立读回缓冲，保留 0x02130000 原始 USB 数据。
@@ -808,26 +862,26 @@ const struct emmc_write_timing *emmc_probe_write_timing(void) { return &write_ti
  * 每轮完整处理64B，保持原始逐位取反及完整比较语义。 */
 static void verify_poison_pairs(const volatile uint64_t *src, volatile uint64_t *dst,
                                 unsigned bytes) {
-    __asm__ volatile(
-        "1:\n\t"
-        "ldp x9, x10, [%[s], #0]\n\t"
-        "ldp x11, x12, [%[s], #16]\n\t"
-        "ldp x13, x14, [%[s], #32]\n\t"
-        "ldp x15, x16, [%[s], #48]\n\t"
-        "mvn x9, x9\n\tmvn x10, x10\n\tmvn x11, x11\n\tmvn x12, x12\n\t"
-        "mvn x13, x13\n\tmvn x14, x14\n\tmvn x15, x15\n\tmvn x16, x16\n\t"
-        "stp x9, x10, [%[d], #0]\n\t"
-        "stp x11, x12, [%[d], #16]\n\t"
-        "stp x13, x14, [%[d], #32]\n\t"
-        "stp x15, x16, [%[d], #48]\n\t"
-        "add %[s], %[s], #64\n\tadd %[d], %[d], #64\n\t"
-        "subs %w[n], %w[n], #64\n\tb.ne 1b"
-        : [s] "+&r"(src), [d] "+&r"(dst), [n] "+&r"(bytes)
-        : : "x9","x10","x11","x12","x13","x14","x15","x16","cc","memory");
+    __asm__ volatile("1:\n\t"
+                     "ldp x9, x10, [%[s], #0]\n\t"
+                     "ldp x11, x12, [%[s], #16]\n\t"
+                     "ldp x13, x14, [%[s], #32]\n\t"
+                     "ldp x15, x16, [%[s], #48]\n\t"
+                     "mvn x9, x9\n\tmvn x10, x10\n\tmvn x11, x11\n\tmvn x12, x12\n\t"
+                     "mvn x13, x13\n\tmvn x14, x14\n\tmvn x15, x15\n\tmvn x16, x16\n\t"
+                     "stp x9, x10, [%[d], #0]\n\t"
+                     "stp x11, x12, [%[d], #16]\n\t"
+                     "stp x13, x14, [%[d], #32]\n\t"
+                     "stp x15, x16, [%[d], #48]\n\t"
+                     "add %[s], %[s], #64\n\tadd %[d], %[d], #64\n\t"
+                     "subs %w[n], %w[n], #64\n\tb.ne 1b"
+                     : [s] "+&r"(src), [d] "+&r"(dst), [n] "+&r"(bytes)
+                     :
+                     : "x9", "x10", "x11", "x12", "x13", "x14", "x15", "x16", "cc", "memory");
 }
 /* 返回未完成的字节数；0 表示全部相同。非零定位到首次失败的64B。 */
-static unsigned verify_compare_pairs(const volatile uint64_t *src,
-                                     const volatile uint64_t *dst, unsigned bytes) {
+static unsigned verify_compare_pairs(const volatile uint64_t *src, const volatile uint64_t *dst,
+                                     unsigned bytes) {
     __asm__ volatile(
         "1:\n\t"
         "ldp x9, x10, [%[s], #0]\n\tldp x11, x12, [%[d], #0]\n\t"
@@ -842,7 +896,8 @@ static unsigned verify_compare_pairs(const volatile uint64_t *src,
         "add %[s], %[s], #64\n\tadd %[d], %[d], #64\n\t"
         "subs %w[n], %w[n], #64\n\tb.ne 1b\n\t2:"
         : [s] "+&r"(src), [d] "+&r"(dst), [n] "+&r"(bytes)
-        : : "x9","x10","x11","x12","x13","x14","cc","memory");
+        :
+        : "x9", "x10", "x11", "x12", "x13", "x14", "cc", "memory");
     return bytes;
 }
 #endif
@@ -851,7 +906,8 @@ static int verify_batch(uint32_t lba, unsigned count) {
     volatile uint64_t *dst = (volatile uint64_t *)(uintptr_t)VERIFY_DATA;
     volatile uint32_t *desc = (volatile uint32_t *)(uintptr_t)ADMA_TABLE;
     if (count < 2 || count > 128 || adma_guard(ADMA_DATA, ADMA_BYTES, 0) ||
-        adma_guard(VERIFY_DATA, ADMA_BYTES, 0)) return -6;
+        adma_guard(VERIFY_DATA, ADMA_BYTES, 0))
+        return -6;
     unsigned words = count * 64u;
     /* 预填逐字取反，避免残留或未完成 DMA 恰好等于源数据。
      * 部分请求额外保护紧邻尾部的64B。 */
@@ -859,36 +915,45 @@ static int verify_batch(uint32_t lba, unsigned count) {
 #if EMMC_WL_TUNED_VERIFY
 #if EMMC_WL_CACHE_VERIFY
     struct verify_cache_state scope;
-    if (verify_cache_enter(&scope)) return -7;
+    if (verify_cache_enter(&scope))
+        return -7;
 #endif
     verify_poison_pairs(src, dst, count * 512u);
 #if EMMC_WL_CACHE_VERIFY
     verify_cache_leave(&scope);
 #endif
 #else
-    for (unsigned n = 0; n < words; ++n) dst[n] = ~src[n];
+    for (unsigned n = 0; n < words; ++n)
+        dst[n] = ~src[n];
 #endif
     if (count < 128)
-        for (unsigned n = words; n < words + 8; ++n) dst[n] = 0xa5a5a5a5a5a5a5a5ull;
+        for (unsigned n = words; n < words + 8; ++n)
+            dst[n] = 0xa5a5a5a5a5a5a5a5ull;
     adma_guard(ADMA_TABLE, 16, 1);
-    if (rk3588_sdhci_adma_plan(desc, VERIFY_DATA, count)) return -1;
+    if (rk3588_sdhci_adma_plan(desc, VERIFY_DATA, count))
+        return -1;
     __asm__ volatile("dsb sy" ::: "memory");
     write_timing.fill = ticks() - verify_mark;
     verify_mark = ticks();
     int rc = rk3588_sdhci_adma_read(&host, lba, count, ADMA_TABLE, &card.status, POLLS);
     __asm__ volatile("dsb sy" ::: "memory");
-    if (rc) return rc;
+    if (rc)
+        return rc;
     if (adma_guard(ADMA_TABLE, 16, 0) || adma_guard(ADMA_DATA, ADMA_BYTES, 0) ||
-        adma_guard(VERIFY_DATA, ADMA_BYTES, 0)) return -6;
+        adma_guard(VERIFY_DATA, ADMA_BYTES, 0))
+        return -6;
     if (count < 128)
         for (unsigned n = words; n < words + 8; ++n)
-            if (dst[n] != 0xa5a5a5a5a5a5a5a5ull) return -6;
-    if (speed_status()) return -4;
+            if (dst[n] != 0xa5a5a5a5a5a5a5a5ull)
+                return -6;
+    if (speed_status())
+        return -4;
     write_timing.readback = ticks() - verify_mark;
     verify_mark = ticks();
 #if EMMC_WL_TUNED_VERIFY
 #if EMMC_WL_CACHE_VERIFY
-    if (verify_cache_enter(&scope)) return -7;
+    if (verify_cache_enter(&scope))
+        return -7;
 #endif
     unsigned remain = verify_compare_pairs(src, dst, count * 512u);
 #if EMMC_WL_CACHE_VERIFY
@@ -921,12 +986,16 @@ static int write_policy_read_dma(void) {
     uint64_t el, sctlr;
     __asm__ volatile("mrs %0, CurrentEL; mrs %1, sctlr_el3" : "=r"(el), "=r"(sctlr));
     if (el != 12 || (sctlr & 5u) || adma_guard(VERIFY_DATA, ADMA_BYTES, 0) ||
-        adma_guard(ADMA_DATA, ADMA_BYTES, 0)) return -6;
+        adma_guard(ADMA_DATA, ADMA_BYTES, 0))
+        return -6;
     uint64_t start = ticks();
-    for (unsigned n = 0; n < 128; ++n) dw[n] = 0xffffffffu;
-    for (unsigned n = 128; n < 144; ++n) dw[n] = ADMA_MARK;
+    for (unsigned n = 0; n < 128; ++n)
+        dw[n] = 0xffffffffu;
+    for (unsigned n = 128; n < 144; ++n)
+        dw[n] = ADMA_MARK;
     adma_guard(ADMA_TABLE, 16, 1);
-    if (rk3588_sdhci_adma_plan(desc, VERIFY_DATA, 1)) return -1;
+    if (rk3588_sdhci_adma_plan(desc, VERIFY_DATA, 1))
+        return -1;
     __asm__ volatile("dsb sy" ::: "memory");
     write_timing.ext_prepare = ticks() - start;
     start = ticks();
@@ -934,16 +1003,20 @@ static int write_policy_read_dma(void) {
     __asm__ volatile("dsb sy" ::: "memory");
     write_timing.ext_dma = ticks() - start;
     start = ticks();
-    if (rc) return rc;
-    if (adma_guard(VERIFY_DATA, ADMA_BYTES, 0) ||
-        adma_guard(ADMA_DATA, ADMA_BYTES, 0) || adma_guard(ADMA_TABLE, 16, 0)) return -6;
+    if (rc)
+        return rc;
+    if (adma_guard(VERIFY_DATA, ADMA_BYTES, 0) || adma_guard(ADMA_DATA, ADMA_BYTES, 0) ||
+        adma_guard(ADMA_TABLE, 16, 0))
+        return -6;
     for (unsigned n = 128; n < 144; ++n)
-        if (dw[n] != ADMA_MARK) return -6;
-    if ((d[179] & 7u) || (d[185] & 15u) != 2u || (d[33] & 1u) ||
-        d[192] != card.ext_csd[192] || d[196] != card.ext_csd[196] ||
-        d[226] != card.ext_csd[226]) return -6;
+        if (dw[n] != ADMA_MARK)
+            return -6;
+    if ((d[179] & 7u) || (d[185] & 15u) != 2u || (d[33] & 1u) || d[192] != card.ext_csd[192] ||
+        d[196] != card.ext_csd[196] || d[226] != card.ext_csd[226])
+        return -6;
     for (unsigned n = 212; n < 216; ++n)
-        if (d[n] != card.ext_csd[n]) return -6;
+        if (d[n] != card.ext_csd[n])
+            return -6;
     write_timing.ext_compare = ticks() - start;
     start = ticks();
     rc = speed_status();
@@ -965,7 +1038,8 @@ static int write_verify_selftest(void) {
     struct verify_cache_state scope;
     volatile uint64_t *d0 = (volatile uint64_t *)(uintptr_t)VERIFY_DATA;
     const volatile uint64_t *s0 = (const volatile uint64_t *)(uintptr_t)ADMA_DATA;
-    if (verify_cache_enter(&scope)) return -7;
+    if (verify_cache_enter(&scope))
+        return -7;
     verify_poison_pairs(s0, d0, ADMA_BYTES);
     verify_cache_leave(&scope);
     for (unsigned n = 0; n < ADMA_BYTES / 8u; ++n)
@@ -975,16 +1049,21 @@ static int write_verify_selftest(void) {
         }
     /* 缓存开启时必须检测不同；关闭缓存写入相同数据，
      * 再次开启后必须读到新 RAM 内容而不是旧 cache line。 */
-    if (verify_cache_enter(&scope)) return -7;
+    if (verify_cache_enter(&scope))
+        return -7;
     unsigned mismatch = verify_compare_pairs(s0, d0, ADMA_BYTES);
     verify_cache_leave(&scope);
-    if (mismatch != ADMA_BYTES) return -6;
-    for (unsigned n = 0; n < ADMA_BYTES / 8u; ++n) d0[n] = s0[n];
+    if (mismatch != ADMA_BYTES)
+        return -6;
+    for (unsigned n = 0; n < ADMA_BYTES / 8u; ++n)
+        d0[n] = s0[n];
     __asm__ volatile("dsb sy" ::: "memory");
-    if (verify_cache_enter(&scope)) return -7;
+    if (verify_cache_enter(&scope))
+        return -7;
     mismatch = verify_compare_pairs(s0, d0, ADMA_BYTES);
     verify_cache_leave(&scope);
-    if (mismatch) return -6;
+    if (mismatch)
+        return -6;
     puts("Scoped EL3 MMU/DCache: RAM coherency self-test PASS\r\n");
 #endif
     int rc = verify_batch(0, 128);
@@ -1000,30 +1079,38 @@ static int write_verify_selftest(void) {
             d[n] ^= 1u;
 #if EMMC_WL_CACHE_VERIFY
             __asm__ volatile("dsb sy" ::: "memory");
-            if (verify_cache_enter(&scope)) { d[n] ^= 1u; return -7; }
+            if (verify_cache_enter(&scope)) {
+                d[n] ^= 1u;
+                return -7;
+            }
 #endif
             unsigned remain = verify_compare_pairs(s, d, ADMA_BYTES);
 #if EMMC_WL_CACHE_VERIFY
             verify_cache_leave(&scope);
 #endif
-            if (remain != ADMA_BYTES - (n / 8u) * 64u) rc = -6;
+            if (remain != ADMA_BYTES - (n / 8u) * 64u)
+                rc = -6;
             d[n] ^= 1u;
         }
-        if (verify_compare_pairs(s, d, ADMA_BYTES)) rc = -6;
+        if (verify_compare_pairs(s, d, ADMA_BYTES))
+            rc = -6;
     }
 #endif
 #if EMMC_WL_DMA_EXT_CSD
     if (!rc) {
         uint8_t reference[512];
         rc = rk3588_sdhci_ext_csd(&host, reference, &card.status, POLLS);
-        if (!rc) rc = write_policy_read_dma();
+        if (!rc)
+            rc = write_policy_read_dma();
         if (!rc) {
             const volatile uint8_t *d = (const volatile uint8_t *)(uintptr_t)VERIFY_DATA;
             const unsigned fields[] = {33, 179, 185, 192, 196, 212, 213, 214, 215, 226};
-            for (unsigned n = 0; n < sizeof(fields)/sizeof(fields[0]); ++n)
-                if (d[fields[n]] != reference[fields[n]]) rc = -6;
+            for (unsigned n = 0; n < sizeof(fields) / sizeof(fields[0]); ++n)
+                if (d[fields[n]] != reference[fields[n]])
+                    rc = -6;
         }
-        if (!rc) puts("EXT_CSD: ADMA2 policy self-test PASS\r\n");
+        if (!rc)
+            puts("EXT_CSD: ADMA2 policy self-test PASS\r\n");
     }
 #endif
     if (!rc) {
@@ -1035,7 +1122,8 @@ static int write_verify_selftest(void) {
     card.stage = RK_CARD_RESET;
     if (rk3588_sdhci_reset(&host, 6, 100000) || (hr32(0, 0x24) & 7u)) {
         puts("verify DMA stop failed; cold restart required\r\n");
-        for (;;) __asm__ volatile("wfe");
+        for (;;)
+            __asm__ volatile("wfe");
     }
     hw16(0, 0x0c, 0);
     hw8(0, 0x28, hr8(0, 0x28) & (uint8_t)~0x18u);
@@ -1047,115 +1135,134 @@ static int write_verify_selftest(void) {
  * 不跨任何其它 CBW、应用、复位/断开或错误。单核串行，
  * 当前 Loader 没有运行时 CMD6 修改卡配置的接口。 */
 static unsigned write_policy_left;
-void emmc_write_policy_invalidate(void) { write_policy_left = 0; }
+void emmc_write_policy_invalidate(void) {
+    write_policy_left = 0;
+}
 #if LOADER_COLD_RW_TEST
 /* Manual read-only experiment. The ordinary verify_batch path is unchanged.
  * All DMA runs with M=C=0; only CPU ownership permits WBWA mappings. */
 static int cache_verify_scope(unsigned poison, unsigned *remain, uint64_t *elapsed) {
     struct verify_cache_state scope;
-    const volatile uint64_t *src=(const volatile uint64_t *)(uintptr_t)ADMA_DATA;
-    volatile uint64_t *dst=(volatile uint64_t *)(uintptr_t)VERIFY_DATA;
-    uint64_t start=ticks(), oldpar, srcpar, dstpar, active;
-    if (verify_cache_enter(&scope)) return -7;
-    __asm__ volatile("mrs %0,par_el1; mrs %1,sctlr_el3" : "=r"(oldpar),"=r"(active));
+    const volatile uint64_t *src = (const volatile uint64_t *)(uintptr_t)ADMA_DATA;
+    volatile uint64_t *dst = (volatile uint64_t *)(uintptr_t)VERIFY_DATA;
+    uint64_t start = ticks(), oldpar, srcpar, dstpar, active;
+    if (verify_cache_enter(&scope))
+        return -7;
+    __asm__ volatile("mrs %0,par_el1; mrs %1,sctlr_el3" : "=r"(oldpar), "=r"(active));
     __asm__ volatile("at s1e3r,%1; isb; mrs %0,par_el1"
-                     : "=r"(srcpar) : "r"((uintptr_t)src) : "memory");
+                     : "=r"(srcpar)
+                     : "r"((uintptr_t)src)
+                     : "memory");
     __asm__ volatile("at s1e3r,%1; isb; mrs %0,par_el1"
-                     : "=r"(dstpar) : "r"((uintptr_t)dst) : "memory");
-    unsigned good=(active&5u)==5u && !(srcpar&1u) && !(dstpar&1u) &&
-        (srcpar>>56)==0xffu && (dstpar>>56)==0xffu &&
-        (srcpar&0x0000fffffffff000ull)==ADMA_DATA &&
-        (dstpar&0x0000fffffffff000ull)==VERIFY_DATA;
+                     : "=r"(dstpar)
+                     : "r"((uintptr_t)dst)
+                     : "memory");
+    unsigned good = (active & 5u) == 5u && !(srcpar & 1u) && !(dstpar & 1u) &&
+                    (srcpar >> 56) == 0xffu && (dstpar >> 56) == 0xffu &&
+                    (srcpar & 0x0000fffffffff000ull) == ADMA_DATA &&
+                    (dstpar & 0x0000fffffffff000ull) == VERIFY_DATA;
     if (good) {
-        if (poison) verify_poison_pairs(src,dst,ADMA_BYTES);
-        else *remain=verify_compare_pairs(src,dst,ADMA_BYTES);
+        if (poison)
+            verify_poison_pairs(src, dst, ADMA_BYTES);
+        else
+            *remain = verify_compare_pairs(src, dst, ADMA_BYTES);
     }
-    __asm__ volatile("msr par_el1,%0; isb" :: "r"(oldpar) : "memory");
+    __asm__ volatile("msr par_el1,%0; isb" ::"r"(oldpar) : "memory");
     verify_cache_leave(&scope);
-    *elapsed=ticks()-start;
-    return good?0:-7;
+    *elapsed = ticks() - start;
+    return good ? 0 : -7;
 }
 
 int emmc_probe_cache_test(void) {
-    const volatile uint64_t *src=(const volatile uint64_t *)(uintptr_t)ADMA_DATA;
-    volatile uint64_t *dst=(volatile uint64_t *)(uintptr_t)VERIFY_DATA;
-    volatile uint32_t *desc=(volatile uint32_t *)(uintptr_t)ADMA_TABLE;
+    const volatile uint64_t *src = (const volatile uint64_t *)(uintptr_t)ADMA_DATA;
+    volatile uint64_t *dst = (volatile uint64_t *)(uintptr_t)VERIFY_DATA;
+    volatile uint32_t *desc = (volatile uint32_t *)(uintptr_t)ADMA_TABLE;
     uint64_t wb_fill, wb_compare, nc_fill, nc_compare, elapsed;
-    unsigned remain=ADMA_BYTES;
-    int rc=-7;
+    unsigned remain = ADMA_BYTES;
+    int rc = -7;
     emmc_write_policy_invalidate();
-    if (verify_cache_init() || adma_guard(ADMA_DATA,ADMA_BYTES,0) ||
-        adma_guard(VERIFY_DATA,ADMA_BYTES,0)) goto fail;
-    puts("Cache eMMC: read-only LBA0..127, 64 KiB\r\n");
-    rc=emmc_probe_read_blocks(0,128,(uint8_t *)(uintptr_t)ADMA_DATA);
-    if (rc) goto fail;
-    rc=verify_batch(0,128);
-    if (rc) goto fail;
-    nc_fill=write_timing.fill;
-    nc_compare=write_timing.compare;
-    rc=cache_verify_scope(1,&remain,&wb_fill);
-    if (rc) goto fail;
-    /* Observe all poison words from uncached RAM before any DMA overwrite. */
-    rc=-6;
-    for (unsigned i=0;i<ADMA_BYTES/8u;++i)
-        if (dst[i]!=~src[i]) goto fail;
-    if (adma_guard(ADMA_DATA,ADMA_BYTES,0) || adma_guard(VERIFY_DATA,ADMA_BYTES,0))
+    if (verify_cache_init() || adma_guard(ADMA_DATA, ADMA_BYTES, 0) ||
+        adma_guard(VERIFY_DATA, ADMA_BYTES, 0))
         goto fail;
-    adma_guard(ADMA_TABLE,16,1);
-    if (rk3588_sdhci_adma_plan(desc,VERIFY_DATA,128)) goto fail;
+    puts("Cache eMMC: read-only LBA0..127, 64 KiB\r\n");
+    rc = emmc_probe_read_blocks(0, 128, (uint8_t *)(uintptr_t)ADMA_DATA);
+    if (rc)
+        goto fail;
+    rc = verify_batch(0, 128);
+    if (rc)
+        goto fail;
+    nc_fill = write_timing.fill;
+    nc_compare = write_timing.compare;
+    rc = cache_verify_scope(1, &remain, &wb_fill);
+    if (rc)
+        goto fail;
+    /* Observe all poison words from uncached RAM before any DMA overwrite. */
+    rc = -6;
+    for (unsigned i = 0; i < ADMA_BYTES / 8u; ++i)
+        if (dst[i] != ~src[i])
+            goto fail;
+    if (adma_guard(ADMA_DATA, ADMA_BYTES, 0) || adma_guard(VERIFY_DATA, ADMA_BYTES, 0))
+        goto fail;
+    adma_guard(ADMA_TABLE, 16, 1);
+    if (rk3588_sdhci_adma_plan(desc, VERIFY_DATA, 128))
+        goto fail;
     loader_dsb();
-    rc=rk3588_sdhci_adma_read(&host,0,128,ADMA_TABLE,&card.status,POLLS);
+    rc = rk3588_sdhci_adma_read(&host, 0, 128, ADMA_TABLE, &card.status, POLLS);
     loader_dsb();
-    if (rc) goto fail;
-    rc=-6;
-    if (adma_guard(ADMA_TABLE,16,0) || adma_guard(ADMA_DATA,ADMA_BYTES,0) ||
-        adma_guard(VERIFY_DATA,ADMA_BYTES,0) || speed_status()) goto fail;
-    rc=cache_verify_scope(0,&remain,&wb_compare);
-    if (rc) goto fail;
-    rc=-6;
-    if (remain || verify_compare_pairs(src,dst,ADMA_BYTES)) goto fail;
-    const unsigned index[]={0,4095,8191};
-    for (unsigned i=0;i<3;++i) {
-        unsigned n=index[i];
-        dst[n]^=1u;
+    if (rc)
+        goto fail;
+    rc = -6;
+    if (adma_guard(ADMA_TABLE, 16, 0) || adma_guard(ADMA_DATA, ADMA_BYTES, 0) ||
+        adma_guard(VERIFY_DATA, ADMA_BYTES, 0) || speed_status())
+        goto fail;
+    rc = cache_verify_scope(0, &remain, &wb_compare);
+    if (rc)
+        goto fail;
+    rc = -6;
+    if (remain || verify_compare_pairs(src, dst, ADMA_BYTES))
+        goto fail;
+    const unsigned index[] = {0, 4095, 8191};
+    for (unsigned i = 0; i < 3; ++i) {
+        unsigned n = index[i];
+        dst[n] ^= 1u;
         loader_dsb();
-        int status=cache_verify_scope(0,&remain,&elapsed);
-        dst[n]^=1u;
+        int status = cache_verify_scope(0, &remain, &elapsed);
+        dst[n] ^= 1u;
         loader_dsb();
-        if (status || remain!=ADMA_BYTES-(n/8u)*64u) goto fail;
+        if (status || remain != ADMA_BYTES - (n / 8u) * 64u)
+            goto fail;
     }
-    if (cache_verify_scope(0,&remain,&elapsed) || remain ||
-        adma_guard(ADMA_TABLE,16,0) || adma_guard(ADMA_DATA,ADMA_BYTES,0) ||
-        adma_guard(VERIFY_DATA,ADMA_BYTES,0)) goto fail;
-    dec("NC fill + descriptor ticks: ",nc_fill,"");
-    dec("WB fill + scope ticks: ",wb_fill,"");
-    dec("NC compare ticks: ",nc_compare,"");
-    dec("WB compare + scope ticks: ",wb_compare,"");
+    if (cache_verify_scope(0, &remain, &elapsed) || remain || adma_guard(ADMA_TABLE, 16, 0) ||
+        adma_guard(ADMA_DATA, ADMA_BYTES, 0) || adma_guard(VERIFY_DATA, ADMA_BYTES, 0))
+        goto fail;
+    dec("NC fill + descriptor ticks: ", nc_fill, "");
+    dec("WB fill + scope ticks: ", wb_fill, "");
+    dec("NC compare ticks: ", nc_compare, "");
+    dec("WB compare + scope ticks: ", wb_compare, "");
     puts("Cache eMMC: poison writeback, DMA read, mismatch detection PASS\r\n");
     emmc_write_policy_invalidate();
     return 0;
 fail:
-    hex("Cache eMMC test failed rc ",(uint64_t)(int64_t)rc);
-    card.stage=RK_CARD_RESET;
+    hex("Cache eMMC test failed rc ", (uint64_t)(int64_t)rc);
+    card.stage = RK_CARD_RESET;
     emmc_write_policy_invalidate();
-    if (rk3588_sdhci_reset(&host,6,100000) || (hr32(0,0x24)&7u)) {
+    if (rk3588_sdhci_reset(&host, 6, 100000) || (hr32(0, 0x24) & 7u)) {
         puts("Cache eMMC DMA stop failed; hardware RESET required\r\n");
-        for (;;) __asm__ volatile("wfe");
+        for (;;)
+            __asm__ volatile("wfe");
     }
-    hw16(0,0x0c,0);
-    hw8(0,0x28,hr8(0,0x28)&(uint8_t)~0x18u);
-    return rc?rc:-6;
+    hw16(0, 0x0c, 0);
+    hw8(0, 0x28, hr8(0, 0x28) & (uint8_t)~0x18u);
+    return rc ? rc : -6;
 }
 #endif
 #endif
 static int emmc_write_verified(uint32_t lba, unsigned count) {
     uint64_t el, sctlr;
     __asm__ volatile("mrs %0, CurrentEL; mrs %1, sctlr_el3" : "=r"(el), "=r"(sctlr));
-    if (el != 12 || (sctlr & 5u) || card.stage != RK_CARD_COMPLETE ||
-        !(card.ocr & 0x40000000u) || (card.ext_csd[179] & 7u) ||
-        (card.csd[3] & 0x3000u) || !count || count > 128 ||
-        lba >= card.sectors || count > card.sectors - lba ||
-        adma_guard(ADMA_DATA, ADMA_BYTES, 0))
+    if (el != 12 || (sctlr & 5u) || card.stage != RK_CARD_COMPLETE || !(card.ocr & 0x40000000u) ||
+        (card.ext_csd[179] & 7u) || (card.csd[3] & 0x3000u) || !count || count > 128 ||
+        lba >= card.sectors || count > card.sectors - lba || adma_guard(ADMA_DATA, ADMA_BYTES, 0))
         return -1;
 #if EMMC_WL_SECTORS
     uint64_t reset_start = ticks();
@@ -1171,7 +1278,8 @@ static int emmc_write_verified(uint32_t lba, unsigned count) {
         /* CMD23 在 CMD25 之前已检查 R1 错误与 READY/TRAN；
          * 多块复用配置时不重复 CMD13。单块没有 CMD23，仍检查。 */
 #if EMMC_WL_COMPACT_POLICY
-        if (count > 1) write_timing.policy_cmd23 = 1;
+        if (count > 1)
+            write_timing.policy_cmd23 = 1;
         else
 #endif
         {
@@ -1190,7 +1298,8 @@ static int emmc_write_verified(uint32_t lba, unsigned count) {
     {
 #if EMMC_WL_DMA_EXT_CSD
         rc = write_policy_read_dma();
-        if (rc) goto write_failed;
+        if (rc)
+            goto write_failed;
 #else
 #if EMMC_WL_SECTORS
         uint64_t start = ticks();
@@ -1215,7 +1324,8 @@ static int emmc_write_verified(uint32_t lba, unsigned count) {
     volatile uint32_t *desc = (volatile uint32_t *)(uintptr_t)ADMA_TABLE;
     const volatile uint8_t *src = (const volatile uint8_t *)(uintptr_t)ADMA_DATA;
     adma_guard(ADMA_TABLE, 16, 1);
-    if (rk3588_sdhci_adma_plan(desc, ADMA_DATA, count)) return -1;
+    if (rk3588_sdhci_adma_plan(desc, ADMA_DATA, count))
+        return -1;
     __asm__ volatile("dsb sy" ::: "memory");
 #if EMMC_WL_SECTORS
     write_timing.descriptor = ticks() - descriptor_start;
@@ -1228,40 +1338,46 @@ static int emmc_write_verified(uint32_t lba, unsigned count) {
     write_timing.program = ticks() - mark;
     mark = ticks();
 #endif
-    if (!rc && (adma_guard(ADMA_TABLE, 16, 0) || adma_guard(ADMA_DATA, ADMA_BYTES, 0))) rc = -6;
+    if (!rc && (adma_guard(ADMA_TABLE, 16, 0) || adma_guard(ADMA_DATA, ADMA_BYTES, 0)))
+        rc = -6;
     if (!rc) {
         unsigned n;
         for (n = 0; n < 2000; ++n) {
             struct rk3588_mmc_cmd cmd = {
-                .index = 13, .argument = (uint32_t)card.rca << 16,
-                .response_type = RK_MMC_R1
-            };
+                .index = 13, .argument = (uint32_t)card.rca << 16, .response_type = RK_MMC_R1};
             rc = rk3588_sdhci_command(&host, &cmd, POLLS);
-            if (rc || (cmd.response[0] & 0xfdf94080u)) { rc = rc ? rc : -4; break; }
-            if ((cmd.response[0] & 0x1f00u) == 0x900u) break;
+            if (rc || (cmd.response[0] & 0xfdf94080u)) {
+                rc = rc ? rc : -4;
+                break;
+            }
+            if ((cmd.response[0] & 0x1f00u) == 0x900u)
+                break;
             delay(0, 1000);
         }
-        if (n == 2000) rc = -2;
+        if (n == 2000)
+            rc = -2;
     }
 #if EMMC_WL_SECTORS
     write_timing.ready = ticks() - mark;
     mark = ticks();
 #endif
 #if EMMC_WL_FAST_VERIFY
-    if (!rc && count > 1) rc = verify_batch(lba, count);
+    if (!rc && count > 1)
+        rc = verify_batch(lba, count);
     else
 #endif
-    for (unsigned n = 0; !rc && n < count; ++n) {
-        rc = rk3588_sdhci_read_lba(&host, lba + n, ext, &card.status, POLLS);
-        for (unsigned j = 0; !rc && j < 512; ++j)
-            if (ext[j] != src[n * 512u + j]) rc = -6;
-    }
+        for (unsigned n = 0; !rc && n < count; ++n) {
+            rc = rk3588_sdhci_read_lba(&host, lba + n, ext, &card.status, POLLS);
+            for (unsigned j = 0; !rc && j < 512; ++j)
+                if (ext[j] != src[n * 512u + j])
+                    rc = -6;
+        }
 #if EMMC_WL_SECTORS
     write_timing.verify = ticks() - mark;
 #endif
     if (rc) {
 #if EMMC_WL_DMA_EXT_CSD
-write_failed:
+    write_failed:
 #endif
         hex("write failed lba ", lba);
         hex("write failed blocks ", count);
@@ -1271,7 +1387,8 @@ write_failed:
         card.stage = RK_CARD_RESET;
         if (rk3588_sdhci_reset(&host, 6, 100000) || (hr32(0, 0x24) & 7u)) {
             puts("write DMA stop failed; cold restart required\r\n");
-            for (;;) __asm__ volatile("wfe");
+            for (;;)
+                __asm__ volatile("wfe");
         }
         hw16(0, 0x0c, 0);
         hw8(0, 0x28, hr8(0, 0x28) & (uint8_t)~0x18u);
@@ -1286,49 +1403,58 @@ write_failed:
  * is written/read back first, then the RLB1 header. Single slot:
  * interruption can invalidate the old image; MaskROM rescue required. */
 static void update_put32(volatile uint8_t *p, uint32_t v) {
-    for (unsigned i=0;i<4;++i) p[i]=(uint8_t)(v>>(8*i));
+    for (unsigned i = 0; i < 4; ++i)
+        p[i] = (uint8_t)(v >> (8 * i));
 }
 int emmc_probe_install_loader(const volatile uint8_t *image, unsigned size, uint32_t crc) {
-    if ((uintptr_t)image!=LM_STAGE_BASE || size<512u || size>LM_LOADER_IMAGE_MAX ||
-        size%512u || card.sectors<=LM_LOADER_SLOT_LBA ||
-        size/512u > card.sectors-LM_LOADER_SLOT_LBA-1u ||
-        image[0]!=0xdf || image[1]!=0x4f || image[2]!=0x03 || image[3]!=0xd5 ||
-        loader_crc32(image,size)!=crc || adma_guard(ADMA_DATA,ADMA_BYTES,0))
+    if ((uintptr_t)image != LM_STAGE_BASE || size < 512u || size > LM_LOADER_IMAGE_MAX ||
+        size % 512u || card.sectors <= LM_LOADER_SLOT_LBA ||
+        size / 512u > card.sectors - LM_LOADER_SLOT_LBA - 1u || image[0] != 0xdf ||
+        image[1] != 0x4f || image[2] != 0x03 || image[3] != 0xd5 ||
+        loader_crc32(image, size) != crc || adma_guard(ADMA_DATA, ADMA_BYTES, 0))
         return -1;
-    volatile uint8_t *buf=(volatile uint8_t *)(uintptr_t)ADMA_DATA;
+    volatile uint8_t *buf = (volatile uint8_t *)(uintptr_t)ADMA_DATA;
 #if EMMC_WL_TUNED_VERIFY
     emmc_write_policy_invalidate();
 #endif
     puts("Loader update: body write + readback\r\n");
-    int rc=0;
-    for (unsigned off=0;off<size;) {
-        unsigned n=size-off>LM_TRANSFER_BYTES?LM_TRANSFER_BYTES:size-off;
-        for (unsigned i=0;i<n;++i) buf[i]=image[off+i];
-        if (loader_crc32(buf,n)!=loader_crc32(image+off,n)) { rc=-6; goto done; }
-        rc=emmc_write_verified(LM_LOADER_SLOT_LBA+1u+off/512u,n/512u);
-        if (rc) goto done;
-        off+=n;
+    int rc = 0;
+    for (unsigned off = 0; off < size;) {
+        unsigned n = size - off > LM_TRANSFER_BYTES ? LM_TRANSFER_BYTES : size - off;
+        for (unsigned i = 0; i < n; ++i)
+            buf[i] = image[off + i];
+        if (loader_crc32(buf, n) != loader_crc32(image + off, n)) {
+            rc = -6;
+            goto done;
+        }
+        rc = emmc_write_verified(LM_LOADER_SLOT_LBA + 1u + off / 512u, n / 512u);
+        if (rc)
+            goto done;
+        off += n;
     }
-    for (unsigned i=0;i<512;++i) buf[i]=0;
-    update_put32(buf,0x31424c52u);
-    update_put32(buf+4,1u);
-    update_put32(buf+8,size);
-    update_put32(buf+12,crc);
-    update_put32(buf+16,0xd5034fdfu);
-    update_put32(buf+20,loader_crc32(buf,20));
+    for (unsigned i = 0; i < 512; ++i)
+        buf[i] = 0;
+    update_put32(buf, 0x31424c52u);
+    update_put32(buf + 4, 1u);
+    update_put32(buf + 8, size);
+    update_put32(buf + 12, crc);
+    update_put32(buf + 16, 0xd5034fdfu);
+    update_put32(buf + 20, loader_crc32(buf, 20));
     puts("Loader update: header write + readback\r\n");
-    rc=emmc_write_verified(LM_LOADER_SLOT_LBA,1u);
+    rc = emmc_write_verified(LM_LOADER_SLOT_LBA, 1u);
 done:
 #if EMMC_WL_TUNED_VERIFY
     emmc_write_policy_invalidate();
 #endif
-    if (!rc) puts("Loader update: RLB1 verified PASS\r\n");
+    if (!rc)
+        puts("Loader update: RLB1 verified PASS\r\n");
     return rc;
 }
 #endif
 int emmc_probe_write_test(uint32_t lba, unsigned count) {
-    if (lba != EMMC_WRITE_TEST_LBA || (count != 1 && count != 4) ||
-        lba >= card.sectors || 4u > card.sectors - lba) return -1;
+    if (lba != EMMC_WRITE_TEST_LBA || (count != 1 && count != 4) || lba >= card.sectors ||
+        4u > card.sectors - lba)
+        return -1;
     hex("write test lba ", lba);
     hex("write test blocks ", count);
 #if EMMC_WL_TUNED_VERIFY
@@ -1338,16 +1464,18 @@ int emmc_probe_write_test(uint32_t lba, unsigned count) {
 #if EMMC_WL_TUNED_VERIFY
     emmc_write_policy_invalidate();
 #endif
-    if (!rc) puts("write test readback pass\r\n");
+    if (!rc)
+        puts("write test readback pass\r\n");
     return rc;
 }
 #if EMMC_WL_SECTORS
 int emmc_probe_write_lba(uint32_t lba, unsigned count) {
-    if (!emmc_write_window_ok(EMMC_WRITE_TEST_LBA, EMMC_WL_SECTORS,
-                              card.sectors, lba, count)) return -1;
+    if (!emmc_write_window_ok(EMMC_WRITE_TEST_LBA, EMMC_WL_SECTORS, card.sectors, lba, count))
+        return -1;
     int rc = emmc_write_verified(lba, count);
 #if EMMC_WL_TUNED_VERIFY
-    if (rc) emmc_write_policy_invalidate();
+    if (rc)
+        emmc_write_policy_invalidate();
 #endif
     return rc;
 }
@@ -1360,8 +1488,8 @@ int emmc_probe_erase_lba(uint32_t lba, unsigned count) {
     uint64_t el, sctlr;
     __asm__ volatile("mrs %0, CurrentEL; mrs %1, sctlr_el3" : "=r"(el), "=r"(sctlr));
     unsigned group = emmc_probe_erase_group();
-    if (el != 12 || (sctlr & 5u) || card.stage != RK_CARD_COMPLETE ||
-        !(card.ocr & 0x40000000u) || (card.csd[3] & 0x3000u) ||
+    if (el != 12 || (sctlr & 5u) || card.stage != RK_CARD_COMPLETE || !(card.ocr & 0x40000000u) ||
+        (card.csd[3] & 0x3000u) ||
         !emmc_erase_window_ok(EMMC_ERASE_TEST_LBA, card.sectors, group, lba, count))
         return -1;
 #if EMMC_WL_TUNED_VERIFY
@@ -1369,11 +1497,11 @@ int emmc_probe_erase_lba(uint32_t lba, unsigned count) {
 #endif
     uint8_t ext[512];
     int rc = rk3588_sdhci_ext_csd(&host, ext, &card.status, POLLS);
-    if (rc) goto failed;
-    if ((ext[179] & 7u) || (ext[185] & 15u) != 2u || (ext[33] & 1u) ||
-        (ext[171] & 0x5u) ||
-        emmc_erase_group(ext[175], ext[224]) != group || !ext[223] ||
-        speed_status()) return -1;
+    if (rc)
+        goto failed;
+    if ((ext[179] & 7u) || (ext[185] & 15u) != 2u || (ext[33] & 1u) || (ext[171] & 0x5u) ||
+        emmc_erase_group(ext[175], ext[224]) != group || !ext[223] || speed_status())
+        return -1;
     /* 保守上限：每组 ERASE_TIMEOUT_MULT * 300ms；给忙等待额外余量。
      * 控制器自身超时仍可能先触发，失败不重试。 */
     unsigned busy = (unsigned)ext[223] * 300000u + 1000000u;
@@ -1381,9 +1509,12 @@ int emmc_probe_erase_lba(uint32_t lba, unsigned count) {
     dec("Erase sectors: ", count, "");
     uint64_t start = ticks();
     for (unsigned offset = 0; offset < count; offset += group) {
-        rc = rk3588_sdhci_erase(&host, lba + offset, lba + offset + group - 1u,
-                                card.rca, &card.status, POLLS, busy);
-        if (rc) { dec("Erase failed at LBA: ", lba + offset, ""); goto failed; }
+        rc = rk3588_sdhci_erase(&host, lba + offset, lba + offset + group - 1u, card.rca,
+                                &card.status, POLLS, busy);
+        if (rc) {
+            dec("Erase failed at LBA: ", lba + offset, "");
+            goto failed;
+        }
     }
     dec("Erase command completed: ", (ticks() - start) / 24000u, " ms");
     return 0;
@@ -1394,7 +1525,8 @@ failed:
     card.stage = RK_CARD_RESET;
     if (rk3588_sdhci_reset(&host, 6, 100000) || (hr32(0, 0x24) & 7u)) {
         puts("erase state uncertain; cold restart required\r\n");
-        for (;;) __asm__ volatile("wfe");
+        for (;;)
+            __asm__ volatile("wfe");
     }
     puts("erase failed; storage disabled, no retry\r\n");
     return rc;

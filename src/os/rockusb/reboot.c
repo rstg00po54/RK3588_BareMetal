@@ -27,8 +27,7 @@ void rockusb_system_reboot(void) {
     barrier();
     uint32_t got = loader_mmio_read32(rst_con);
     rockusb_log_val("reboot CRU_GLB_RST_CON after ", got);
-    if (got != (old | pmu_first) ||
-        !reset_route(0xfd58a004UL, 0xffffu, 0xffffu) ||
+    if (got != (old | pmu_first) || !reset_route(0xfd58a004UL, 0xffffu, 0xffffu) ||
         !reset_route(0xfd582000UL, 0x0007u, 0x0007u) ||
         !reset_route(0xfd58a01cUL, 0x3000u, 0x3000u) ||
         !reset_route(0xfd582038UL, 0x0020u, 0x0020u) ||
@@ -44,4 +43,3 @@ void rockusb_system_reboot(void) {
     delay(1000);
     rockusb_log_msg("reboot: reset did not occur; power cycle required\n");
 }
-

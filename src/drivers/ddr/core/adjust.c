@@ -46,12 +46,12 @@ int adjust_apply(const adjust_io *io, unsigned n, unsigned phase, const uint32_t
     return 0;
 }
 
-
 /* adjust_full */
 #define RD(o) io->phy.read(ctx, (o))
 #define WR(o, v) io->phy.write(ctx, (o), (v))
 #ifdef DDR_RMW_COMPACT
-static __attribute__((noinline, noclone)) void adjust_rmw(const adjust_full_io *io, uint32_t off, uint32_t mask, uint32_t bits) {
+static __attribute__((noinline, noclone)) void adjust_rmw(const adjust_full_io *io, uint32_t off,
+                                                          uint32_t mask, uint32_t bits) {
     uint32_t old = io->phy.read(io->phy.ctx, off);
     io->phy.write(io->phy.ctx, off, (old & mask) | bits);
 }
@@ -70,7 +70,8 @@ int adjust_3af4(const adjust_full_io *io, unsigned type, unsigned freq, unsigned
         !io->pulse || n > 2 || !polls)
         return -2;
 #ifdef DDR_COLD_ONLY
-    if (type != 8) return -2;
+    if (type != 8)
+        return -2;
 #endif
     if (freq <= 1599 && !out0 && !out1)
         return 0;
@@ -165,4 +166,3 @@ int adjust_sample_valid(uint32_t s, uint32_t a, uint32_t b, uint32_t rank, uint3
         return 0;
     return 1;
 }
-

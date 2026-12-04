@@ -274,8 +274,8 @@ static __attribute__((noinline)) int compact_phy_config(dfs_native *s, const uin
     struct native_channel_io c = {s, Q(a[0] + 32 * a[1]), Q(a[0] + 32 * a[1] + 8)};
     struct phy_io io = {&c, pr, pw, cr};
     uint64_t g = a[2] + 108 * a[1];
-    return phy_lp4(&io, p, t, row, R(g), R(g + 0x18), R(g + 0x1c), (unsigned)a[3],
-                   (unsigned)a[4], (unsigned)a[5]);
+    return phy_lp4(&io, p, t, row, R(g), R(g + 0x18), R(g + 0x1c), (unsigned)a[3], (unsigned)a[4],
+                   (unsigned)a[5]);
 }
 #endif
 static int impl(dfs_native *, uint32_t, const uint64_t[6], uint64_t *);
@@ -815,7 +815,6 @@ int dfs_native_high(dfs_native *s, const dfs_prepare_mem *m, uint32_t freq, uint
     return 0;
 }
 
-
 typedef struct {
     dfs_native *s;
     main_helper9 external;
@@ -874,8 +873,6 @@ int main_second_cold_native(dfs_native *s, uint64_t h, uint64_t r, uint64_t p, u
     main_second_io io = {s->base, &c, main_cold_call, s->header};
     return main_second_lp4(&io, h, r, p, t, res);
 }
-
-
 
 struct native_probe_ctx {
     dfs_native *s;

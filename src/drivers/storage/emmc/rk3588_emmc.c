@@ -29,8 +29,7 @@ int rk3588_emmc_clock_plan(uint32_t hz, struct rk3588_emmc_clock *out) {
         out->divider = hz < 24000000u ? 64u : 1u;
     }
     /* 835c..8374：保持原厂 ADD、ORR 的计算顺序，不改写成猜测的位域。 */
-    out->cru_value = (0x00ffff00u + (out->divider << 8)) |
-                     (out->source << 14) | 0xff000000u;
+    out->cru_value = (0x00ffff00u + (out->divider << 8)) | (out->source << 14) | 0xff000000u;
     return 0;
 }
 
@@ -56,8 +55,8 @@ int rk3588_emmc_clock_set(const struct rk3588_emmc_io *io, uint32_t hz) {
     return 0;
 }
 
-int rk3588_emmc_phy_set(const struct rk3588_emmc_io *io, uint32_t hz,
-                       uint32_t timing, unsigned polls) {
+int rk3588_emmc_phy_set(const struct rk3588_emmc_io *io, uint32_t hz, uint32_t timing,
+                        unsigned polls) {
     if (!valid(io) || !polls)
         return -1;
 #define R(o) io->read32(io->ctx, PHY + (o))
@@ -104,7 +103,8 @@ int rk3588_emmc_phy_set(const struct rk3588_emmc_io *io, uint32_t hz,
 /* RK3588 HS200 独立序列：固定板卡时钟已设，SDCLK 停止。
  * 使用 RK3588 对应的 RX/ TX/ STRBIN 初始参数；不改变旧 PHY 路径。 */
 int rk3588_emmc_hs200_phy(const struct rk3588_emmc_io *io, unsigned polls) {
-    if (!valid(io) || !polls) return -1;
+    if (!valid(io) || !polls)
+        return -1;
     const uint32_t b = RK3588_EMMC_BASE;
     uint32_t ctrl = io->read32(io->ctx, b + 0x52c);
     io->write32(io->ctx, b + 0x52c, (ctrl | 1u) & ~0x100u);

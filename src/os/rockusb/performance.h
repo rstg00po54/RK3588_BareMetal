@@ -7,7 +7,8 @@ struct rockusb_read_stats {
     uint64_t first, last, max_dma;
 };
 struct rockusb_write_stats {
-    uint64_t requests, bytes, usb_out, prepare, program, ready, verify, storage, csw, total, first, last;
+    uint64_t requests, bytes, usb_out, prepare, program, ready, verify, storage, csw, total, first,
+        last;
     uint64_t fill, readback, compare, policy_cached, policy, descriptor;
     uint64_t fresh_policy, cached_policy, ext_prepare, ext_dma, ext_compare;
     uint64_t policy_status, policy_cmd23, timing_reset, max_policy;

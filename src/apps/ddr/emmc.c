@@ -10,7 +10,8 @@ uint32_t app_main(const struct ddr_app_api *api) {
         return 3;
     const char sig[] = "EFI PART";
     for (unsigned i = 0; i < 8; ++i)
-        if (data[i] != (uint8_t)sig[i]) return 4;
+        if (data[i] != (uint8_t)sig[i])
+            return 4;
     api->puts("protective mbr and gpt signature pass\n");
     return 0;
 }

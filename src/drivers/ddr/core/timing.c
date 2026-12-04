@@ -48,7 +48,8 @@ static void base_lp4(uint32_t *p, unsigned freq, unsigned type) {
 int params_lp4(uint32_t *r, uint32_t *p, uint32_t *t, unsigned freq, unsigned type,
                unsigned preserve) {
 #if defined(DDR_COLD_ONLY) || defined(DDR_TABLE_PARAMS)
-    if (type != 8 || (freq != 528 && freq != 1848)) return -1;
+    if (type != 8 || (freq != 528 && freq != 1848))
+        return -1;
 #endif
     if (!r || !p || !t || (type != 7 && type != 8))
         return -1;
@@ -78,8 +79,8 @@ int params_lp4(uint32_t *r, uint32_t *p, uint32_t *t, unsigned freq, unsigned ty
     for (unsigned i = 0; i < 171; i++)
         t[i] = 0;
     const uint32_t *table = profile ? cold_t_1848 : cold_t_528;
-    unsigned count = profile ? sizeof(cold_t_1848) / sizeof(uint32_t)
-                             : sizeof(cold_t_528) / sizeof(uint32_t);
+    unsigned count =
+        profile ? sizeof(cold_t_1848) / sizeof(uint32_t) : sizeof(cold_t_528) / sizeof(uint32_t);
     for (unsigned i = 0; i < count; i++) {
         uint32_t entry = table[i];
         t[entry >> 24] = entry & 0xffffffu;
@@ -165,7 +166,8 @@ void timing_set_override(uint32_t x) {
 }
 int timing_lp4(const uint32_t *p, uint32_t *t, uint32_t type, uint32_t g) {
 #ifdef DDR_COLD_ONLY
-    if (type != 8) return -1;
+    if (type != 8)
+        return -1;
 #endif
     if (!p || !t || P(0x30) > 4)
         return -1; /* host guard, not in vendor */
