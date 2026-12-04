@@ -81,7 +81,7 @@ compile_object(loader_entry loader "${P}/entry.S" FLAGS -Demmc_probe_main=usb_ma
 compile_object(mmu_probe loader "${P}/mmu_probe.S")
 set(loader_objects "${loader_entry}" "${mmu_probe}")
 set(os_compile_flags ${FREESTANDING} ${ABS_FLAGS} ${loader_resident_flag} -ffunction-sections -fdata-sections ${loader_tag_flags} "-DLOADER_VERBOSE_LOG=$<BOOL:${LOADER_VERBOSE_LOG}>" "-DEMMC_SPEED_TEST=${EMMC_SPEED_TEST}" "-DEMMC_MULTI_READ=$<BOOL:${EMMC_MULTI_READ}>" "-DEMMC_ADMA2=$<BOOL:${EMMC_ADMA2}>" "-DEMMC_ADMA_FAST=$<BOOL:${EMMC_ADMA_FAST}>" "-DEMMC_HS200=$<BOOL:${EMMC_HS200}>" ${emmc_write_flags} "-DLOADER_DISPLAY=$<BOOL:${LOADER_DISPLAY}>" "-DLOADER_USB_LEGACY=$<BOOL:${LOADER_USB_LEGACY}>" "-DLOADER_IRAM=$<BOOL:${LOADER_IRAM}>" "-DLOADER_USB_MST23=$<BOOL:${LOADER_USB_MST23}>" "-DLOADER_USB_DMA_DDR=$<BOOL:${LOADER_USB_DMA_DDR}>" "-I${E}" "-I${P}" "-I${SRC}/include" "-I${M}/include")
-foreach(source main.c mmu_layout.c)
+foreach(source main.c mmu_layout.c app_manager.c)
     compile_object(obj loader "${P}/${source}" FLAGS ${os_compile_flags})
     list(APPEND loader_objects "${obj}")
 endforeach()

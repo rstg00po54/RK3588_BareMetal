@@ -16,6 +16,7 @@
 #include "rockusb/log.h"
 #include "rockusb/reboot.h"
 #include "rockusb/performance.h"
+#include "app_manager.h"
 /* 旧单编译单元的内部调用名，仅保留在本文件及其 .inc 中。 */
 #define put rockusb_log_put
 #define msg rockusb_log_msg
@@ -84,7 +85,7 @@ static unsigned boot_image_limit(void) {
 #define HOT_PRE ((volatile uint32_t *)(HOT_BASE - 64))
 #define HOT_POST ((volatile uint32_t *)(HOT_BASE + HOT_MAX))
 static unsigned hot_state, hot_size, hot_done, hot_jump;
-static unsigned reboot_pending;
+static unsigned reboot_pending, app_pending;
 static unsigned usb_service, usb_mmio_ok;
 static unsigned usb_retry, usb_phy_width = 16, usb_freeclk = 0, usb_grf_phystatus;
 static unsigned usb_events, usb_device_events;
@@ -104,9 +105,7 @@ static int hot_guards(void) {
     return 1;
 }
 static int hot_cpu_ok(void) {
-    uint64_t el, sctlr;
-    __asm__ volatile("mrs %0, CurrentEL; mrs %1, sctlr_el3" : "=r"(el), "=r"(sctlr));
-    return el == 12 && !(sctlr & 5u);
+    return app_cpu_ok();
 }
 static uint32_t hot_checksum(void) {
     return loader_crc32((const volatile uint8_t *)HOT_BASE, hot_size);
@@ -128,6 +127,12 @@ static int rock_data(unsigned len) {
     S.bulk_phase = 2;
     S.in_len = len;
     return bulk_xfer(3, len);
+}
+static int app_install(unsigned id) {
+    if (id >= DDR_APP_COUNT || hot_state != 2 || hot_done != hot_size || !hot_cpu_ok() ||
+        !hot_guards() || hot_checksum() != hot_crc)
+        return 0;
+    return app_install_image(id, (const volatile uint8_t *)HOT_BASE, hot_size, hot_crc);
 }
 #include "ddr_shell.h"
 
@@ -218,9 +223,7 @@ void usb_main(void) {
         storage_ready = emmc_probe_bus8() == 0;
     if (!storage_ready)
         msg("emmc init or bus width failed\n");
-    for (unsigned id = 0; id < DDR_APP_COUNT; ++id)
-        app_guard_init(app_base(id), DDR_APP_MAX);
-    app_guard_init(APP_STACK_LO, APP_STACK_TOP - APP_STACK_LO);
+    app_init_guards();
     barrier();
 usb_start:
     usb_service = 0;
@@ -360,7 +363,7 @@ usb_start:
         if (app_pending && S.bulk_phase == 5) {
             unsigned id = app_pending - 1;
             app_pending = 0;
-            app_run(id);
+            app_run(id, &storage_ready);
             if (!hot_cpu_ok())
                 goto fail;
             S.bulk_phase = 1;
@@ -430,7 +433,7 @@ usb_start:
     }
 fail:
 #if LOADER_DISPLAY
-    if (resident_display_state == 1 && hot_cpu_ok())
+    if (app_display_state() == 1 && hot_cpu_ok())
         (void)resident_display_off();
 #endif
     if (!halt_device() && !reset_device()) {

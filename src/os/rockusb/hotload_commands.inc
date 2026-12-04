@@ -25,21 +25,21 @@ static int hot_command(const volatile unsigned char *p, unsigned op) {
         put_le(out + 8, storage_ready);
         put_le(out + 12, card ? card->sectors : 0);
         put_le(out + 16, hot_state);
-        put_le(out + 20, app_mipi_used);
+        put_le(out + 20, app_display_touched());
         put_le(out + 24, rd(DCTL));
         put_le(out + 28, rd(DSTS));
         put_le(out + 32, rd(CNT));
         put_le(out + 36, 0x1101);
         for (unsigned id = 0; id < DDR_APP_COUNT; ++id) {
             unsigned off = 40 + 16 * id;
-            put_le(out + off, apps[id].size);
-            put_le(out + off + 4, apps[id].crc);
-            put_le(out + off + 8, apps[id].runs);
-            put_le(out + off + 12, apps[id].result);
+            put_le(out + off, app_get(id)->size);
+            put_le(out + off + 4, app_get(id)->crc);
+            put_le(out + off + 8, app_get(id)->runs);
+            put_le(out + off + 12, app_get(id)->result);
         }
 #if LOADER_DISPLAY
         put_le(out + 88, 0x31505344u); /* DSP1 */
-        put_le(out + 92, resident_display_state);
+        put_le(out + 92, app_display_state());
 #endif
         put_le(out + 96, 0x31545352u); /* RST1 */
 #if LOADER_SELF_UPDATE
@@ -86,7 +86,7 @@ static int hot_command(const volatile unsigned char *p, unsigned op) {
         unsigned ready = hot_state == 2 && hot_size == size && hot_done == size && size >= 512u &&
                          size <= HOT_MAX && size <= boot_image_limit() && !(size % 512u) &&
                          hot_crc == crc && get_le(p + 16) == 0x31445055u && storage_ready &&
-                         !app_mipi_used && !app_pending && !hot_jump && !reboot_pending &&
+                         !app_display_touched() && !app_pending && !hot_jump && !reboot_pending &&
                          read_guards() && hot_checksum() == crc &&
                          *(const volatile uint32_t *)HOT_BASE == 0xd5034fdfu;
         hot_state = 3; /* one-shot commit, including failure */
@@ -142,7 +142,7 @@ static int hot_command(const volatile unsigned char *p, unsigned op) {
         }
     } else if (op == 0xd3) {
         /* 显示初始化后不能通过热更新绕过冷态保护或丢失 DMA 所有权。 */
-        if (app_mipi_used) {
+        if (app_display_touched()) {
             msg("hot run refused: display touched; cold boot required\n");
             return rock_csw();
         }

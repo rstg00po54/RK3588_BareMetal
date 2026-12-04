@@ -152,19 +152,16 @@ static int fs_load_app(const char *name) {
         return FAT32_INVALID;
     if (f.entry.size > DDR_APP_MAX)
         return FAT32_LIMIT;
-    uintptr_t base = app_base(DDR_APP_NORMAL);
-    if (!app_guard(base, DDR_APP_MAX))
+    uintptr_t base = app_load_begin(DDR_APP_NORMAL);
+    if (!base)
         return FAT32_INVALID;
-    apps[DDR_APP_NORMAL].size = 0;
     struct fs_app_copy copy = {.base = base, .size = f.entry.size};
     rc = fat32_read_file(&fs_volume, &f.entry, DDR_APP_MAX, fs_copy_app, &copy);
     barrier();
     if (rc)
         return rc;
-    if (copy.used != copy.size || !app_guard(base, DDR_APP_MAX) ||
-        !app_header(base, copy.size, DDR_APP_NORMAL))
+    if (copy.used != copy.size || !app_load_finish(DDR_APP_NORMAL, copy.size))
         return FAT32_INVALID;
-    apps[DDR_APP_NORMAL] = (struct app_slot){.size = copy.size, .crc = app_crc(base, copy.size)};
     raw_text("[app] loaded from FAT32; run app to execute trusted EL3 code\r\n");
     return FAT32_OK;
 }

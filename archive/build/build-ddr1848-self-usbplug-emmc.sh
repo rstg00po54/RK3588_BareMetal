@@ -18,7 +18,7 @@ trap 'rm -rf "$obj"' EXIT
 flags='-Os -std=c11 -ffreestanding -fno-builtin -fno-pie -fno-pic -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -mgeneral-regs-only -mstrict-align -Wall -Wextra -Werror'
 "$CC" -Demmc_probe_main=usb_main -c "$D/entry.S" -o "$obj/entry.o"
 "$CC" -c "$D/mmu_probe.S" -o "$obj/mmu_probe.o"
-for f in "$D/rockusb.c" "$D/rockusb/log.c" "$D/rockusb/reboot.c" "$D/rockusb/performance.c" "$D/main.c" "$D/mmu_layout.c" src/drivers/usb/rk3588_usb2_hw.c src/drivers/usb/usb_bot.c src/drivers/usb/usb_descriptors.c src/drivers/usb/dwc3_ep.c "$E/rk3588_emmc.c" "$E/rk3588_sdhci.c" "$E/rk3588_mmc_card.c" src/drivers/ddr/physical/memops.c; do
+for f in "$D/rockusb.c" "$D/rockusb/log.c" "$D/rockusb/reboot.c" "$D/rockusb/performance.c" "$D/main.c" "$D/mmu_layout.c" "$D/app_manager.c" src/drivers/usb/rk3588_usb2_hw.c src/drivers/usb/usb_bot.c src/drivers/usb/usb_descriptors.c src/drivers/usb/dwc3_ep.c "$E/rk3588_emmc.c" "$E/rk3588_sdhci.c" "$E/rk3588_mmc_card.c" src/drivers/ddr/physical/memops.c; do
     name=$(basename "${f%.c}")
     if [ "$name" = rockusb ]; then name=usb_rock_emmc472; fi
     "$CC" $flags -I"$E" -I"$D" -Isrc/include -Isrc/drivers/usb -c "$f" -o "$obj/$name.o"
