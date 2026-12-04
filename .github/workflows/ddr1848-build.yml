@@ -74,6 +74,13 @@ jobs:
           cmake --build build/preset-ddr-single -j2
           ctest --test-dir build/preset-ddr-single --output-on-failure
           sha256sum build/preset-ddr/bin/code471.bin build/preset-ddr-single/bin/loader.bin
+      - name: 单镜像增量依赖及缺失产物恢复
+        run: |
+          cd build/preset-ddr-single
+          sha256sum bin/loader.bin bin/code472.bin bin/loader-payload.bin > /tmp/firmware-before.sha
+          rm bin/loader.bin bin/code472.bin bin/loader-payload.bin
+          cmake --build . --target single-loader -j2
+          sha256sum -c /tmp/firmware-before.sha
       - name: 原厂指令对照测试
         run: python3 src/drivers/ddr/tests/test_vendor1848_tempmap.py
       - name: eMMC 主机模型测试

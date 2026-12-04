@@ -1,42 +1,22 @@
-set(emmc_payload "")
-    add_custom_command(OUTPUT "${OUT}/loader-payload.bin"
-        COMMAND "${Python3_EXECUTABLE}" "${ROOT}/tools/pack-loader-payload.py"
-            "${OUT}/code472.bin" "${OUT}/loader-payload.bin" --limit ${loader_image_limit}
-        DEPENDS "${OUT}/code472.bin" "${ROOT}/tools/pack-loader-payload.py" VERBATIM)
-    set(emmc_payload "${OUT}/loader-payload.bin")
-    add_custom_target(emmc-payload DEPENDS "${emmc_payload}")
-    add_custom_command(OUTPUT "${OUT}/idbloader.img"
-        COMMAND "${Python3_EXECUTABLE}" "${ROOT}/tools/pack-idb.py"
-            "${OUT}/code471.bin" "${OUT}/idbloader.img"
-        DEPENDS "${OUT}/code471.bin" "${ROOT}/tools/pack-idb.py" VERBATIM)
-    add_custom_target(idb-image DEPENDS "${OUT}/idbloader.img")
-    list(APPEND emmc_payload "${OUT}/idbloader.img")
+# Independent RLB1 and IDB images; single-image payload never replaces IDB.
+add_custom_command(OUTPUT "${OUT}/loader-payload.bin"
+    COMMAND "${Python3_EXECUTABLE}" "${ROOT}/tools/pack-loader-payload.py"
+        "${OUT}/code472.bin" "${OUT}/loader-payload.bin" --limit ${loader_image_limit}
+    DEPENDS os-firmware "${OUT}/code472.bin" "${ROOT}/tools/pack-loader-payload.py"
+    VERBATIM)
+add_custom_target(emmc-payload DEPENDS "${OUT}/loader-payload.bin")
 
-# 单镜像仅作为 MaskROM 下载产物，绝不替换独立 CODE471/IDB。
-option(LOADER_SINGLE_IMAGE "Build standalone MaskROM loader.bin with embedded CODE472" OFF)
-set(single_image "")
+add_custom_command(OUTPUT "${OUT}/idbloader.img"
+    COMMAND "${Python3_EXECUTABLE}" "${ROOT}/tools/pack-idb.py"
+        "${OUT}/code471.bin" "${OUT}/idbloader.img"
+    DEPENDS loader-firmware "${OUT}/code471.bin" "${ROOT}/tools/pack-idb.py"
+    VERBATIM)
+add_custom_target(idb-image DEPENDS "${OUT}/idbloader.img")
+
 if(LOADER_SINGLE_IMAGE)
-    set(single_blob "${OBJ}/single-payload.S")
+    set(single_blob "${CMAKE_CURRENT_BINARY_DIR}/single-payload.S")
     file(GENERATE OUTPUT "${single_blob}" CONTENT
 ".section .single_payload,\"a\",%progbits\n.balign 4\n.incbin \"${OUT}/loader-payload.bin\"\n")
-    compile_object(single_payload single "${single_blob}" DEPENDS "${OUT}/loader-payload.bin")
-    compile_object(single_dispatch single "${SRC}/loader/handoff_single.c" FLAGS ${FREESTANDING} ${ABS_FLAGS}
-        -flto -ffunction-sections -fdata-sections)
-    compile_object(single_handoff single "${SRC}/loader/single_boot.c" FLAGS ${FREESTANDING} ${ABS_FLAGS}
-        -flto -ffunction-sections -fdata-sections ${loader_resident_flag} "-I${SRC}/include")
-    set(single_objects ${ddr_objects})
-    list(REMOVE_ITEM single_objects "${flash_handoff}")
-    list(APPEND single_objects "${single_dispatch}" "${single_handoff}" "${single_payload}")
-    list(SORT single_objects)
-    set(single_elf "${OBJ}/loader.elf")
-    set(single_link "${SRC}/loader/physical-single.ld")
-    add_custom_command(OUTPUT "${single_elf}"
-        COMMAND "${AARCH64_CC}" -Os -flto -nostdlib -static -no-pie -mgeneral-regs-only ${ddr_extra}
-            -Wl,--gc-sections,--build-id=none,--no-undefined
-            "-Wl,-T,${single_link},-Map,${OBJ}/loader.map"
-            ${single_objects} -o "${single_elf}"
-        DEPENDS ${single_objects} "${single_link}" VERBATIM)
-    raw_binary(loader "${single_elf}" 524288 raw)
-    set(single_image "${OUT}/loader.bin")
-    add_custom_target(single-loader DEPENDS "${single_image}")
+    set_source_files_properties("${single_blob}" PROPERTIES
+        OBJECT_DEPENDS "${OUT}/loader-payload.bin")
 endif()

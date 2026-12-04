@@ -1,9 +1,7 @@
-# 公共 USB 协议及硬件驱动：由 OS 传入已校验的配置。
-function(compile_usb_objects result)
-    set(objects "")
-    foreach(source rk3588_usb2_hw.c usb_bot.c usb_descriptors.c dwc3_ep.c)
-        compile_object(obj loader "${SRC}/drivers/usb/${source}" FLAGS ${ARGN})
-        list(APPEND objects "${obj}")
-    endforeach()
-    set(${result} "${objects}" PARENT_SCOPE)
-endfunction()
+add_library(usb_driver OBJECT
+    rk3588_usb2_hw.c
+    usb_bot.c
+    usb_descriptors.c
+    dwc3_ep.c)
+target_link_libraries(usb_driver PRIVATE os_config)
+target_include_directories(usb_driver PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")

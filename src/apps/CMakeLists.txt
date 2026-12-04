@@ -1,1 +1,1 @@
-include("${SRC}/apps/ddr/CMakeLists.txt")
+add_subdirectory(ddr)

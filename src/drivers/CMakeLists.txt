@@ -1,4 +1,4 @@
-include("${SRC}/drivers/ddr/CMakeLists.txt")
-include("${SRC}/drivers/storage/emmc/CMakeLists.txt")
-include("${SRC}/drivers/usb/CMakeLists.txt")
-include("${SRC}/drivers/display/mipi/CMakeLists.txt")
+add_subdirectory(ddr)
+add_subdirectory(storage/emmc)
+add_subdirectory(usb)
+add_subdirectory(display/mipi)

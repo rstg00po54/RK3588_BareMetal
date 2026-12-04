@@ -1,41 +1,22 @@
-# 普通应用、eMMC 测试应用。
-foreach(name hello emmc)
-    if(name STREQUAL "hello")
-        set(kind 0)
-    else()
-        set(kind 2)
-    endif()
-    compile_object(entry "app-${name}" "${A}/entry.S" FLAGS "-DAPP_KIND=${kind}")
-    compile_object(main "app-${name}" "${A}/${name}.c" FLAGS ${FREESTANDING} -fpie)
-    set(elf "${OBJ}/${name}.elf")
-    add_custom_command(OUTPUT "${elf}"
-        COMMAND "${AARCH64_LD}" -T "${A}/link.ld" "${entry}" "${main}" -o "${elf}"
-        DEPENDS "${entry}" "${main}" "${A}/link.ld" VERBATIM)
-    raw_binary("${name}" "${elf}" 65536 "${kind}")
-endforeach()
+function(add_ddr_app target image kind main)
+    add_executable(${target} entry.S "${main}")
+    target_link_libraries(${target} PRIVATE firmware_app)
+    target_compile_definitions(${target} PRIVATE APP_KIND=${kind})
+    firmware_link(${target} "${image}" "${CMAKE_CURRENT_SOURCE_DIR}/link.ld")
+endfunction()
 
-# MIPI：原生 C 实机验证版本，复用通用 DAP1 入口。
-compile_object(mipi_entry mipi-c "${A}/entry.S" FLAGS -DAPP_KIND=1)
-compile_object(mipi_main mipi-c "${A}/mipi.c" FLAGS ${FREESTANDING} -fpie
-    -ffixed-x18 -fno-tree-loop-distribute-patterns "-I${M}/include" "-I${SRC}/include")
-compile_mipi_app_drivers(mipi_driver mipi_draw)
-compile_app_memops(mipi_mem)
-set(mipi_elf "${OBJ}/mipi.elf")
-add_custom_command(OUTPUT "${mipi_elf}"
-    COMMAND "${AARCH64_LD}" -T "${A}/link.ld"
-        "${mipi_entry}" "${mipi_main}" "${mipi_driver}" "${mipi_draw}" "${mipi_mem}" -o "${mipi_elf}"
-    DEPENDS "${mipi_entry}" "${mipi_main}" "${mipi_driver}" "${mipi_draw}" "${mipi_mem}" "${A}/link.ld"
-    VERBATIM)
-raw_binary(mipi "${mipi_elf}" 65536 1)
-add_custom_target(mipi-app DEPENDS "${OUT}/mipi.bin")
+add_ddr_app(hello_app hello 0 hello.c)
+firmware_binary(hello-bin hello_app hello 65536 0)
 
-# 纯绘图应用，复用普通应用槽；不携带显示硬件驱动。
-compile_object(graphics_entry graphics "${A}/entry.S" FLAGS -DAPP_KIND=0)
-compile_object(graphics_main graphics "${A}/display_demo.c" FLAGS ${FREESTANDING} -fpie
-    -ffixed-x18 -fno-tree-loop-distribute-patterns "-I${SRC}/include" "-I${M}/include")
-set(graphics_elf "${OBJ}/display_demo.elf")
-add_custom_command(OUTPUT "${graphics_elf}"
-    COMMAND "${AARCH64_LD}" -T "${A}/link.ld" "${graphics_entry}" "${graphics_main}" "${mipi_draw}" "${mipi_mem}" -o "${graphics_elf}"
-    DEPENDS "${graphics_entry}" "${graphics_main}" "${mipi_draw}" "${mipi_mem}" "${A}/link.ld"
-    VERBATIM)
-raw_binary(display_demo "${graphics_elf}" 65536 0)
+add_ddr_app(emmc_app emmc 2 emmc.c)
+firmware_binary(emmc-bin emmc_app emmc 65536 2)
+
+add_ddr_app(mipi_app mipi 1 mipi.c)
+target_link_libraries(mipi_app PRIVATE
+    firmware_graphics firmware_headers display_app display_draw app_memops)
+firmware_binary(mipi-app mipi_app mipi 65536 1)
+
+add_ddr_app(display_demo_app display_demo 0 display_demo.c)
+target_link_libraries(display_demo_app PRIVATE
+    firmware_graphics firmware_headers display_draw app_memops)
+firmware_binary(display-demo-bin display_demo_app display_demo 65536 0)

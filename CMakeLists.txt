@@ -1,49 +1,32 @@
 cmake_minimum_required(VERSION 3.20)
-project(RK3588_BareMetal NONE)
 
-# 可选统一构建主机工具；默认固件构建不依赖主机 libusb/readline。
-option(RKBOOT_HOST "Build native rkboot host tool alongside firmware" OFF)
-if(RKBOOT_HOST)
-    enable_testing()
-    add_subdirectory(src/host/rkboot host/rkboot)
+set(CMAKE_TOOLCHAIN_FILE "${CMAKE_CURRENT_SOURCE_DIR}/cmake/aarch64-toolchain.cmake"
+    CACHE FILEPATH "Firmware cross toolchain")
+project(RK3588_BareMetal LANGUAGES C ASM)
+
+if(NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
+    message(FATAL_ERROR "Firmware requires AArch64 toolchain; use a fresh build directory")
 endif()
 
-# 固定 GNU 工具链，保留已经实测的链接参数和对象顺序。
-set(CROSS_COMPILE "$ENV{CROSS_COMPILE}" CACHE STRING "GNU cross compiler prefix")
-if(NOT CROSS_COMPILE)
-    set(CROSS_COMPILE aarch64-linux-gnu-)
-endif()
-find_program(AARCH64_CC NAMES ${CROSS_COMPILE}gcc REQUIRED)
-find_program(AARCH64_LD NAMES ${CROSS_COMPILE}ld REQUIRED)
-find_program(AARCH64_OBJCOPY NAMES ${CROSS_COMPILE}objcopy REQUIRED)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
-
 set(ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
 set(SRC "${ROOT}/src")
 set(OUT "${CMAKE_CURRENT_BINARY_DIR}/bin")
 set(OBJ "${CMAKE_CURRENT_BINARY_DIR}/obj")
-set(D "${SRC}/drivers/ddr")
-set(E "${SRC}/drivers/storage/emmc")
-set(A "${SRC}/apps/ddr")
-set(M "${SRC}/drivers/display/mipi")
-set(R "${ROOT}/reference/rkbin")
-set(MEMOPS "${D}/physical/memops.c")
 file(MAKE_DIRECTORY "${OUT}" "${OBJ}")
 
-set(FREESTANDING -Os -std=c11 -ffreestanding -fno-builtin -fno-stack-protector
-    -fno-unwind-tables -fno-asynchronous-unwind-tables -mgeneral-regs-only -mstrict-align
-    -Wall -Wextra -Werror)
-set(ABS_FLAGS -fno-pie -fno-pic)
-# 根目录统一配置工具链；源码模块自行声明编译规则。
-include("${ROOT}/cmake/FirmwareHelpers.cmake")
-include("${SRC}/CMakeLists.txt")
+include(cmake/Firmware.cmake)
+add_subdirectory(src)
 
-# 独立构建两个启动阶段；保留原始二进制文件名及现有固件目标。
-add_custom_target(loader-firmware DEPENDS "${OUT}/code471.bin")
-add_custom_target(os-firmware DEPENDS "${OUT}/code472.bin")
+# Native host tools use their own CMake/compiler, never the firmware toolchain.
+option(RKBOOT_HOST "Build native rkboot host tool alongside firmware" OFF)
+if(RKBOOT_HOST)
+    include(cmake/Host.cmake)
+endif()
 
-add_custom_target(firmware ALL DEPENDS
-    ${emmc_payload} ${single_image} "${OUT}/code471.bin" "${OUT}/code472.bin"
-    "${OUT}/hello.bin" "${OUT}/emmc.bin" "${OUT}/mipi.bin" "${OUT}/display_demo.bin")
-message(STATUS "GNU cross compiler: ${AARCH64_CC}")
-message(STATUS "All firmware output: ${OUT}")
+add_custom_target(firmware ALL)
+add_dependencies(firmware loader-firmware os-firmware emmc-payload idb-image
+    hello-bin emmc-bin mipi-app display-demo-bin)
+if(LOADER_SINGLE_IMAGE)
+    add_dependencies(firmware single-loader)
+endif()

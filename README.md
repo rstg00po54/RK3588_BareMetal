@@ -68,4 +68,8 @@ MIPI 原生 C 版经板卡使用者确认实机正常，现统一生成 `mipi.bi
 
 ## 构建组织
 
-根 CMakeLists.txt 配置工具链，src/CMakeLists.txt 按依赖加载各源码目录的构建规则。镜像组合在 src/loader/Images.cmake；通用构建辅助在 cmake/。历史实验详见 docs/历史记录 与归档基线。
+正式固件使用 `cmake/aarch64-toolchain.cmake` 选择 GNU AArch64 工具链；各目录通过 `add_subdirectory` 声明自己的 CMake target。编译、头文件依赖、链接由 CMake 管理，不再手工生成和排序 .o 文件。公共编译配置与二进制检查在 `cmake/Firmware.cmake`，镜像打包在 `src/loader/Images.cmake`，存储权限及 OS 配置分别位于对应模块的 Config.cmake。
+
+rkboot 通过独立的原生 CMake 子构建生成，仍位于 `build/<配置>/host/rkboot/rkboot`；可以直接配置 `cmake -S src/host/rkboot -B build/host-only` 单独构建主机工具。根 CTest 继续提供六项主机测试。
+
+**从旧版迁移时必须使用新的构建目录或删除旧构建缓存**，因为原工程使用 NONE/native 编译器，现改为 AArch64 C/ASM。产物名称和链接脚本保留，目标与对象布局改变，须重新验证 RAM 启动、应用和存储；不承诺二进制逐字节相同。历史实验详见 docs/历史记录 与归档基线。

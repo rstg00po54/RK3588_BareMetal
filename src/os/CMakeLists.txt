@@ -1,80 +1,25 @@
-# 常驻 Loader CODE472。
-option(LOADER_VERBOSE_LOG "Verbose register and USB protocol logs at boot" OFF)
-set(LOADER_USB_LEGACY OFF)
-option(LOADER_DISPLAY "Experimental resident EBF410125 display" OFF)
-if(LOADER_DISPLAY AND (EMMC_WL_SECTORS GREATER 0 OR NOT EMMC_WRITE_TEST_LBA STREQUAL "" OR NOT EMMC_ERASE_TEST_LBA STREQUAL ""))
-    message(FATAL_ERROR "Resident display first-stage validation requires read-only eMMC")
-endif()
-set(P "${SRC}/os")
-set(LOADER_IRAM OFF)
-set(LOADER_USB_MST23 ON)
-set(LOADER_USB_DMA_DDR ON)
-option(LOADER_COLD_RW_TEST "Autonomous IRAM loader: write/erase one explicit scratch group" OFF)
-option(LOADER_SELF_UPDATE "Explicit verified CODE472 update at fixed LBA2048" OFF)
-if(LOADER_SELF_UPDATE)
-    if(NOT LOADER_COLD_RW_TEST)
-        message(FATAL_ERROR "LOADER_SELF_UPDATE requires validated cold RW configuration")
-    endif()
-    list(APPEND emmc_write_flags -DLOADER_SELF_UPDATE=1)
-endif()
-if(LOADER_COLD_RW_TEST)
-    if(LOADER_DISPLAY)
-        message(FATAL_ERROR "Cold RW test and resident display must remain separate")
-    endif()
-    if(NOT EMMC_WRITE_TEST_LBA STREQUAL "65536" OR NOT EMMC_WL_SECTORS STREQUAL "1024" OR
-       NOT EMMC_ERASE_TEST_LBA STREQUAL "65536" OR EMMC_ERASE_FULL_USER OR
-       EMMC_WRITE_BOOT_AREA OR EMMC_ERASE_BOOT_AREA)
-        message(FATAL_ERROR "Cold RW test permits only LBA 65536..66559, no boot-area or full erase")
-    endif()
-    if(NOT EMMC_HS200 OR NOT EMMC_WL_FAST_VERIFY OR EMMC_WL_CACHE_VERIFY)
-        message(FATAL_ERROR "Cold RW test requires HS200 and batch verification without scoped MMU/DCache")
-    endif()
-    list(APPEND emmc_write_flags -DLOADER_COLD_RW_TEST=1)
-    message(STATUS "Cold RW scratch: LBA 65536..66559 (512 KiB), erase group must be 1024 sectors")
-endif()
-if(NOT LOADER_COLD_RW_TEST AND (EMMC_WL_SECTORS GREATER 0 OR NOT EMMC_WRITE_TEST_LBA STREQUAL "" OR NOT EMMC_ERASE_TEST_LBA STREQUAL ""))
-    message(FATAL_ERROR "DDR resident write/erase requires explicit LOADER_COLD_RW_TEST")
-endif()
-# 仅 CODE472 的可选版本标记，便于验证异版本 USB 自更新。
-set(LOADER_BUILD_TAG "" CACHE STRING "Optional CODE472 UART build tag")
-set(loader_tag_flags "")
-if(NOT LOADER_BUILD_TAG STREQUAL "")
-    string(LENGTH "${LOADER_BUILD_TAG}" loader_tag_len)
-    if(loader_tag_len GREATER 48 OR NOT LOADER_BUILD_TAG MATCHES "^[A-Za-z0-9_.-]+$")
-        message(FATAL_ERROR "LOADER_BUILD_TAG must be <=48 ASCII alphanumeric/._- characters")
-    endif()
-    list(APPEND loader_tag_flags "-DLOADER_BUILD_TAG=\"${LOADER_BUILD_TAG}\"")
-endif()
-set(loader_link "${P}/probe-ddr.ld")
-set(loader_link_flags
-        "-Wl,--defsym=__ddr_image_base=${LM_DDR_IMAGE_BASE}"
-        "-Wl,--defsym=__ddr_image_max=${loader_image_limit}"
-        "-Wl,--defsym=__ddr_bss_end=${LM_DDR_BSS_END}"
-        "-Wl,--defsym=__ddr_stack_top=${LM_DDR_STACK_TOP}")
-compile_object(loader_entry loader "${P}/entry.S" FLAGS -Demmc_probe_main=usb_main ${loader_resident_flag} "-DLOADER_IRAM=$<BOOL:${LOADER_IRAM}>")
-compile_object(mmu_probe loader "${P}/mmu_probe.S")
-set(loader_objects "${loader_entry}" "${mmu_probe}")
-set(os_compile_flags ${FREESTANDING} ${ABS_FLAGS} ${loader_resident_flag} -ffunction-sections -fdata-sections ${loader_tag_flags} "-DLOADER_VERBOSE_LOG=$<BOOL:${LOADER_VERBOSE_LOG}>" "-DEMMC_SPEED_TEST=${EMMC_SPEED_TEST}" "-DEMMC_MULTI_READ=$<BOOL:${EMMC_MULTI_READ}>" "-DEMMC_ADMA2=$<BOOL:${EMMC_ADMA2}>" "-DEMMC_ADMA_FAST=$<BOOL:${EMMC_ADMA_FAST}>" "-DEMMC_HS200=$<BOOL:${EMMC_HS200}>" ${emmc_write_flags} "-DLOADER_DISPLAY=$<BOOL:${LOADER_DISPLAY}>" "-DLOADER_USB_LEGACY=$<BOOL:${LOADER_USB_LEGACY}>" "-DLOADER_IRAM=$<BOOL:${LOADER_IRAM}>" "-DLOADER_USB_MST23=$<BOOL:${LOADER_USB_MST23}>" "-DLOADER_USB_DMA_DDR=$<BOOL:${LOADER_USB_DMA_DDR}>" "-I${E}" "-I${P}" "-I${SRC}/include" "-I${M}/include")
-foreach(source main.c mmu_layout.c app_manager.c)
-    compile_object(obj loader "${P}/${source}" FLAGS ${os_compile_flags})
-    list(APPEND loader_objects "${obj}")
-endforeach()
-include("${P}/shell/CMakeLists.txt")
-include("${P}/fs/CMakeLists.txt")
-compile_rockusb_objects(rockusb_objects ${os_compile_flags})
-compile_usb_objects(usb_objects ${os_compile_flags})
-compile_emmc_objects(emmc_objects loader ${os_compile_flags})
-compile_os_memops(os_memops ${os_compile_flags})
-list(APPEND loader_objects ${rockusb_objects} ${usb_objects} ${emmc_objects} "${os_memops}")
+add_executable(os
+    entry.S
+    mmu_probe.S
+    mmu_layout.c
+    app_manager.c)
+set_source_files_properties(entry.S PROPERTIES
+    COMPILE_DEFINITIONS emmc_probe_main=usb_main)
+
+target_link_libraries(os PRIVATE os_config
+    emmc_runtime usb_driver os_memops)
 if(LOADER_DISPLAY)
-    compile_resident_display(resident_display)
-    list(APPEND loader_objects "${resident_display}")
+    target_link_libraries(os PRIVATE display_resident)
 endif()
-list(SORT loader_objects)
-set(loader_elf "${OBJ}/code472.elf")
-add_custom_command(OUTPUT "${loader_elf}"
-    COMMAND "${AARCH64_CC}" -nostdlib -static -no-pie
-        "-Wl,--gc-sections,--build-id=none,--no-undefined,-T,${loader_link},-Map,${OBJ}/code472.map" ${loader_link_flags}
-        ${loader_objects} -o "${loader_elf}"
-    DEPENDS ${loader_objects} "${loader_link}" VERBATIM)
-raw_binary(code472 "${loader_elf}" ${loader_image_limit} raw)
+
+add_subdirectory(rockusb)
+add_subdirectory(shell)
+add_subdirectory(fs)
+
+firmware_link(os code472 "${CMAKE_CURRENT_SOURCE_DIR}/probe-ddr.ld"
+    -Wl,--gc-sections,--no-undefined
+    "-Wl,--defsym=__ddr_image_base=${LM_DDR_IMAGE_BASE}"
+    "-Wl,--defsym=__ddr_image_max=${loader_image_limit}"
+    "-Wl,--defsym=__ddr_bss_end=${LM_DDR_BSS_END}"
+    "-Wl,--defsym=__ddr_stack_top=${LM_DDR_STACK_TOP}")
+firmware_binary(os-firmware os code472 ${loader_image_limit} raw)

@@ -1,39 +1,52 @@
-# 正式 DDR1848：固定已实测 V4 compact/cold-only 路径。
-# DDR_RETURN_ROM 仅作为驱动内部的原厂参考策略开关，一级 Loader 不返回 ROM。
-set(DDR_NO_RETURN ON)
-set(DDR_LARGE_SRAM ON)
-set(DDR_EMMC_BOOT ON)
-set(ddr_link "${SRC}/loader/physical-large.ld")
-set(ddr_limit 524288)
-set(ddr_extra "")
-set(ddr_profile -DDDR_LARGE_SRAM -DDDR_EMMC_BOOT -DDDR_NO_RETURN
-    -DDDR_RMW_COMPACT -DDDR_COMPACT -DDDR_COLD_ONLY)
+# Fixed DDR1848 training profile; internal driver macros remain unchanged.
+add_library(ddr_config INTERFACE)
+target_link_libraries(ddr_config INTERFACE
+    firmware_absolute firmware_sections firmware_lto)
+target_compile_definitions(ddr_config INTERFACE
+    VENDOR1848_PREFIX DDR_RETURN_ROM DDR_LARGE_SRAM DDR_EMMC_BOOT
+    DDR_NO_RETURN DDR_RMW_COMPACT DDR_COMPACT DDR_COLD_ONLY)
+target_include_directories(ddr_config INTERFACE
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/core"
+    "${CMAKE_CURRENT_SOURCE_DIR}/vendor"
+    "${CMAKE_CURRENT_SOURCE_DIR}/physical")
 
-compile_object(ddr_mem ddr "${MEMOPS}"
-    FLAGS -Os -std=c11 -ffreestanding -fno-builtin ${ABS_FLAGS} -mgeneral-regs-only -mstrict-align)
-file(GLOB core CONFIGURE_DEPENDS "${D}/core/*.c")
-list(FILTER core EXCLUDE REGEX "/vendor1848_[^/]*\\.c$")
-file(GLOB vendor CONFIGURE_DEPENDS "${D}/vendor/vendor1848_*.c")
-set(ddr_objects "${ddr_mem}")
-foreach(src IN LISTS core vendor)
-    compile_object(obj ddr "${src}" FLAGS ${FREESTANDING} ${ABS_FLAGS}
-        -flto -ffunction-sections -fdata-sections -DVENDOR1848_PREFIX -DDDR_RETURN_ROM ${ddr_extra} ${ddr_profile}
-        "-I${D}/core" "-I${D}/vendor" "-I${D}" "-I${D}/physical")
-    list(APPEND ddr_objects "${obj}")
-endforeach()
-compile_object(ddr_access ddr "${D}/physical/access.c" FLAGS ${FREESTANDING} ${ABS_FLAGS}
-    -flto -ffunction-sections -fdata-sections -DVENDOR1848_PREFIX -DDDR_RETURN_ROM ${ddr_extra} ${ddr_profile}
-    "-I${D}/core" "-I${D}/vendor" "-I${D}" "-I${D}/physical")
-list(APPEND ddr_objects "${ddr_access}")
+add_library(ddr_training OBJECT
+    core/adjust.c
+    core/channel.c
+    core/clock.c
+    core/controller.c
+    core/ddr.c
+    core/dfs.c
+    core/map.c
+    core/native.c
+    core/phy.c
+    core/timing.c
+    core/training.c
+    vendor/vendor1848_50bc.c
+    vendor/vendor1848_bridge.c
+    vendor/vendor1848_cb78.c
+    vendor/vendor1848_delay.c
+    vendor/vendor1848_group.c
+    vendor/vendor1848_late_channel.c
+    vendor/vendor1848_late_entry.c
+    vendor/vendor1848_main.c
+    vendor/vendor1848_prefix.c
+    vendor/vendor1848_scan.c
+    vendor/vendor1848_set.c
+    vendor/vendor1848_tempmap.c
+    vendor/vendor1848_voltage.c
+    vendor/vendor1848_vref.c
+    physical/access.c)
+target_link_libraries(ddr_training PRIVATE ddr_config)
 
-# 同一 memops 实现按应用 ABI 单独编译。
-function(compile_app_memops result)
-    compile_object(mem mipi "${MEMOPS}" FLAGS ${FREESTANDING} -fpie
-        -ffixed-x18 -fno-tree-loop-distribute-patterns)
-    set(${result} "${mem}" PARENT_SCOPE)
-endfunction()
+add_library(ddr_memops OBJECT physical/memops.c)
+target_compile_options(ddr_memops PRIVATE
+    -Os -std=c11 -ffreestanding -fno-builtin -fno-pie -fno-pic
+    -mgeneral-regs-only -mstrict-align)
 
-function(compile_os_memops result)
-    compile_object(mem loader "${MEMOPS}" FLAGS ${ARGN})
-    set(${result} "${mem}" PARENT_SCOPE)
-endfunction()
+add_library(os_memops OBJECT physical/memops.c)
+target_link_libraries(os_memops PRIVATE os_config)
+
+add_library(app_memops OBJECT physical/memops.c)
+target_link_libraries(app_memops PRIVATE firmware_graphics)
