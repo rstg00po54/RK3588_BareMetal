@@ -1,6 +1,10 @@
 #include "usb_descriptors.h"
 
-static const unsigned char dev4[] = {18, 1, 1, 2, 0, 0, 0, 64, 0x07, 0x22, 0x0b, 0x35, 1, 0x11, 0, 0, 0, 1};
+static const unsigned char dev4[] = {18, 1, 1, 2, 0, 0, 0, 64, 0x07, 0x22, 0x0b, 0x35, 1, 0x11, 1, 2, 0, 1};
+/* USB 字符串使用 UTF-16LE；不提供序列号，保留 VID/PID 与协议版本。 */
+static const unsigned char lang4[] = {4, 3, 0x09, 0x04};
+static const unsigned char manufacturer4[] = {34, 3, 'R', 0, 'K', 0, '3', 0, '5', 0, '8', 0, '8', 0, ' ', 0, 'B', 0, 'a', 0, 'r', 0, 'e', 0, 'M', 0, 'e', 0, 't', 0, 'a', 0, 'l', 0};
+static const unsigned char product4[] = {32, 3, 'R', 0, 'e', 0, 's', 0, 'i', 0, 'd', 0, 'e', 0, 'n', 0, 't', 0, ' ', 0, 'L', 0, 'o', 0, 'a', 0, 'd', 0, 'e', 0, 'r', 0};
 static const unsigned char cfg4[] = {
     9, 2, 32, 0, 1, 1, 0, 0x80, 50,
     9, 4, 0, 0, 2, 0xff, 6, 5, 0,
@@ -42,5 +46,21 @@ int usb_descriptor_lookup(unsigned type, unsigned speed, struct usb_descriptor_v
     out->data = data;
     out->size = size;
     out->other_speed = other;
+    return 1;
+}
+
+int usb_string_descriptor_lookup(unsigned index, unsigned lang, struct usb_descriptor_view *out) {
+    const uint8_t *data;
+    unsigned size;
+    if (index == 0 && lang == 0) {
+        data = lang4; size = sizeof(lang4);
+    } else if (lang == 0x0409 && index == 1) {
+        data = manufacturer4; size = sizeof(manufacturer4);
+    } else if (lang == 0x0409 && index == 2) {
+        data = product4; size = sizeof(product4);
+    } else return 0;
+    out->data = data;
+    out->size = size;
+    out->other_speed = 0;
     return 1;
 }

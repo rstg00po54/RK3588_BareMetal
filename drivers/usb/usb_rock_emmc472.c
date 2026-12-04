@@ -1253,6 +1253,11 @@ static int handle4(void) {
     if (setups4 <= 16)
         debug_val("setup ", ((uint64_t)bm << 56) | ((uint64_t)req << 48) |
             ((uint64_t)v << 32) | ((uint64_t)idx << 16) | len);
+    if (bm == 0x80 && req == 6 && (v >> 8) == 3 && len) {
+        struct usb_descriptor_view descriptor;
+        if (usb_string_descriptor_lookup(v & 255, idx, &descriptor))
+            return reply4(descriptor.data, descriptor.size, len, 0);
+    }
     if (bm == 0x80 && req == 6 && (v & 255) == 0 && idx == 0 && len) {
         struct usb_descriptor_view descriptor;
         if (usb_descriptor_lookup(v >> 8, S.speed, &descriptor)) {
