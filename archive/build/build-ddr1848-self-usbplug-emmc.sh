@@ -6,7 +6,7 @@ if [ "${HOT_ONLY:-0}" != 1 ]; then
     DDR_STAGE2=return sh archive/build/build-ddr1848-physical.sh
 fi
 O=out/self-usbplug-emmc
-D=boot/loader
+D=os
 E=drivers/storage/emmc
 R=reference/rkbin
 CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}

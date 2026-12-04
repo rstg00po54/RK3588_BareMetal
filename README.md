@@ -72,8 +72,10 @@ sudo rkdeveloptool db build/rom-return/bin/rk3588-loader.bin
 ## 工程目录
 
 - `drivers/ddr/`：DDR 核心、训练、物理访问与原厂对照测试。
-- `boot/startup/`：SRAM 入口、启动流程、CODE471 链接脚本。
-- `boot/loader/`：常驻 Loader 入口、链接脚本、eMMC 初始化包装及 Shell。
+- `loader/`：一级启动程序（原 CODE471），负责 SRAM 入口、DDR 训练、加载 OS。
+- `os/`：裸机运行环境（原 CODE472），包含常驻入口、eMMC 包装、Shell 与应用管理；尚不是完整的通用操作系统。
+
+目录重构不改变 `code471.bin`、`code472.bin`、`loader.bin` 等兼容产物。完成配置后可用 `cmake --build <构建目录> --target loader-firmware` 或 `os-firmware` 单独构建对应阶段。
 - `drivers/usb/`：CODE471 自接管 USB 与 CODE472 RockUSB。
 - `drivers/storage/emmc/`：eMMC 主控及卡协议。
 - `drivers/display/mipi/`：MIPI-DSI、VOP 显示驱动与诊断。

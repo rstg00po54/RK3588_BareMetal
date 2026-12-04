@@ -5,14 +5,14 @@ on:
       - 'host/rkboot/**'
       - 'include/**'
       - 'drivers/usb/**'
-      - 'boot/loader/mmu_layout.c'
+      - 'os/mmu_layout.c'
       - '.github/workflows/rkboot-host.yml'
   pull_request:
     paths:
       - 'host/rkboot/**'
       - 'include/**'
       - 'drivers/usb/**'
-      - 'boot/loader/mmu_layout.c'
+      - 'os/mmu_layout.c'
       - '.github/workflows/rkboot-host.yml'
   workflow_dispatch:
 

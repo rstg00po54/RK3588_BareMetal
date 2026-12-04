@@ -44,13 +44,13 @@ option(DDR_BOARD_NATIVE "Use the new fixed-board LPDDR4X cold channel driver" OF
 option(DDR_NO_RETURN "Direct USB takeover after DDR training (validated board baseline)" ON)
 set(ddr_profile "")
 option(DDR_LARGE_SRAM "Experimental 512KiB code + 256KiB SRAM state layout" OFF)
-set(ddr_link "${ROOT}/boot/startup/physical.ld")
+set(ddr_link "${ROOT}/loader/physical.ld")
 set(ddr_limit 65536)
 if(DDR_LARGE_SRAM)
     if(NOT DDR_NO_RETURN)
         message(FATAL_ERROR "Large SRAM experiment requires DDR_NO_RETURN=ON")
     endif()
-    set(ddr_link "${ROOT}/boot/startup/physical-large.ld")
+    set(ddr_link "${ROOT}/loader/physical-large.ld")
     set(ddr_limit 524288)
     list(APPEND ddr_profile -DDDR_LARGE_SRAM)
 endif()
@@ -154,7 +154,7 @@ set(blob "${OBJ}/stage2-blob.S")
 file(GENERATE OUTPUT "${blob}" CONTENT
 ".section .rodata.stage2,\"a\",%progbits\n.balign 4\n.global stage2_blob_start,stage2_blob_end\nstage2_blob_start:\n.incbin \"${OUT}/stage2.bin\"\nstage2_blob_end:\n")
 compile_object(blob_obj ddr "${blob}" DEPENDS "${OUT}/stage2.bin")
-compile_object(ddr_entry ddr "${ROOT}/boot/startup/entry.S"
+compile_object(ddr_entry ddr "${ROOT}/loader/entry.S"
     FLAGS -DDDR_RETURN_ROM -DDDR1848_COMPACT_VECTORS ${ddr_profile})
 compile_object(ddr_mem ddr "${MEMOPS}"
     FLAGS -Os -std=c11 -ffreestanding -fno-builtin ${ABS_FLAGS} -mgeneral-regs-only -mstrict-align)
@@ -175,7 +175,7 @@ foreach(src IN LISTS core vendor)
         DEPENDS ${params_deps})
     list(APPEND ddr_objects "${obj}")
 endforeach()
-foreach(src "${ROOT}/boot/startup/boot.c" "${D}/physical/access.c")
+foreach(src "${ROOT}/loader/boot.c" "${D}/physical/access.c")
     compile_object(obj ddr "${src}" FLAGS ${FREESTANDING} ${ABS_FLAGS}
         -flto -ffunction-sections -fdata-sections -DVENDOR1848_PREFIX -DDDR_RETURN_ROM ${ddr_extra} ${ddr_profile}
         "-I${D}/core" "-I${D}/vendor" "-I${D}" "-I${D}/physical")
@@ -211,13 +211,13 @@ endif()
 message(STATUS "CODE472 image limit from layout: ${loader_image_limit} bytes")
 set(loader_resident_flag "-DLOADER_DDR_RESIDENT=$<BOOL:${LOADER_DDR_RESIDENT}>")
 if(DDR_EMMC_BOOT)
-    foreach(src "${ROOT}/boot/startup/flash_boot.c" "${ROOT}/boot/loader/main.c"
+    foreach(src "${ROOT}/loader/flash_boot.c" "${ROOT}/os/main.c"
         "${E}/rk3588_emmc.c" "${E}/rk3588_sdhci.c" "${E}/rk3588_mmc_card.c")
         compile_object(obj ddr-emmc "${src}" FLAGS ${FREESTANDING} ${ABS_FLAGS}
             -flto -ffunction-sections -fdata-sections -DDDR_EMMC_BOOT ${loader_resident_flag}
             -DLOADER_VERBOSE_LOG=0 -DEMMC_SPEED_TEST=0 -DEMMC_MULTI_READ=0
             -DEMMC_ADMA2=0 -DEMMC_ADMA_FAST=0 -DEMMC_HS200=0
-            "-I${E}" "-I${ROOT}/include" "-I${ROOT}/boot/loader")
+            "-I${E}" "-I${ROOT}/include" "-I${ROOT}/os")
         list(APPEND ddr_objects "${obj}")
     endforeach()
 endif()
@@ -333,7 +333,7 @@ option(LOADER_DISPLAY "Experimental resident EBF410125 display" OFF)
 if(LOADER_DISPLAY AND (EMMC_WL_SECTORS GREATER 0 OR NOT EMMC_WRITE_TEST_LBA STREQUAL "" OR NOT EMMC_ERASE_TEST_LBA STREQUAL ""))
     message(FATAL_ERROR "Resident display first-stage validation requires read-only eMMC")
 endif()
-set(P "${ROOT}/boot/loader")
+set(P "${ROOT}/os")
 option(LOADER_IRAM "Experimental CODE472 and all USB DMA in System SRAM" OFF)
 option(LOADER_USB_MST23 "Experimental measured MaskROM USB master access policy" OFF)
 option(LOADER_USB_DMA_DDR "Keep CODE472 in IRAM but use DDR USB DMA for firewall A/B" OFF)
@@ -455,17 +455,17 @@ if(LOADER_SINGLE_IMAGE)
     file(GENERATE OUTPUT "${single_blob}" CONTENT
 ".section .single_payload,\"a\",%progbits\n.balign 4\n.incbin \"${OUT}/loader-payload.bin\"\n")
     compile_object(single_payload single "${single_blob}" DEPENDS "${OUT}/loader-payload.bin")
-    compile_object(single_main single "${ROOT}/boot/startup/boot.c" FLAGS ${FREESTANDING} ${ABS_FLAGS}
+    compile_object(single_main single "${ROOT}/loader/boot.c" FLAGS ${FREESTANDING} ${ABS_FLAGS}
         -flto -ffunction-sections -fdata-sections -DVENDOR1848_PREFIX -DDDR_RETURN_ROM -DDDR_SINGLE_IMAGE ${ddr_extra} ${ddr_profile}
         "-I${D}/core" "-I${D}/vendor" "-I${D}" "-I${D}/physical")
-    compile_object(single_handoff single "${ROOT}/boot/startup/single_boot.c" FLAGS ${FREESTANDING} ${ABS_FLAGS}
+    compile_object(single_handoff single "${ROOT}/loader/single_boot.c" FLAGS ${FREESTANDING} ${ABS_FLAGS}
         -flto -ffunction-sections -fdata-sections ${loader_resident_flag} "-I${ROOT}/include")
     set(single_objects ${ddr_objects})
     list(REMOVE_ITEM single_objects "${OBJ}/ddr/boot.o")
     list(APPEND single_objects "${single_main}" "${single_handoff}" "${single_payload}")
     list(SORT single_objects)
     set(single_elf "${OBJ}/loader.elf")
-    set(single_link "${ROOT}/boot/startup/physical-single.ld")
+    set(single_link "${ROOT}/loader/physical-single.ld")
     add_custom_command(OUTPUT "${single_elf}"
         COMMAND "${AARCH64_CC}" -Os -flto -nostdlib -static -no-pie -mgeneral-regs-only ${ddr_extra}
             -Wl,--gc-sections,--build-id=none,--no-undefined
@@ -535,6 +535,10 @@ add_custom_command(OUTPUT "${OUT}/rk3588-loader.bin"
     BYPRODUCTS "${OBJ}/loader.ini" VERBATIM)
     set(packed_loader "${OUT}/rk3588-loader.bin")
 endif()
+
+# 独立构建两个启动阶段；保留原始二进制文件名及现有固件目标。
+add_custom_target(loader-firmware DEPENDS "${OUT}/code471.bin")
+add_custom_target(os-firmware DEPENDS "${OUT}/code472.bin")
 
 add_custom_target(firmware ALL DEPENDS
     ${packed_loader} ${emmc_payload} ${single_image} "${OUT}/code471.bin" "${OUT}/code472.bin"

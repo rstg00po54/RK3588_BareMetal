@@ -7,7 +7,7 @@ O=out/vendor-ddr-reference
 R=reference/rkbin
 CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
 mkdir -p "$O"
-"${CROSS_COMPILE}gcc" -c -ffreestanding boot/usb472_ddr_reference.S -o "$O/reference.o"
+"${CROSS_COMPILE}gcc" -c -ffreestanding archive/usb/usb472_ddr_reference.S -o "$O/reference.o"
 "${CROSS_COMPILE}ld" -Ttext=0 --entry=_start -o "$O/reference.elf" "$O/reference.o"
 "${CROSS_COMPILE}objcopy" -O binary -j .text "$O/reference.elf" "$O/reference.bin"
 test -s "$O/reference.bin"

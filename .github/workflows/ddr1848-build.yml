@@ -3,9 +3,9 @@ on:
   push:
     paths:
       - 'drivers/ddr/**'
-      - 'boot/startup/**'
+      - 'loader/**'
       - 'archive/build/**'
-      - 'boot/loader/**'
+      - 'os/**'
       - 'drivers/usb/**'
       - 'drivers/display/mipi/**'
       - 'archive/usb/**'
@@ -24,9 +24,9 @@ on:
   pull_request:
     paths:
       - 'drivers/ddr/**'
-      - 'boot/startup/**'
+      - 'loader/**'
       - 'archive/build/**'
-      - 'boot/loader/**'
+      - 'os/**'
       - 'drivers/usb/**'
       - 'drivers/display/mipi/**'
       - 'archive/usb/**'

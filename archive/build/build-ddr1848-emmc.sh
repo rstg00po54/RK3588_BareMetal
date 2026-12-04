@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 DDR_STAGE2=return sh archive/build/build-ddr1848-physical.sh
 O=out/ddr1848-emmc
-D=boot/loader
+D=os
 E=drivers/storage/emmc
 R=reference/rkbin
 CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
