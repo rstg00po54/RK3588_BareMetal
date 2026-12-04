@@ -103,4 +103,4 @@ MIPI 原生 C 版经板卡使用者确认实机正常，现统一生成 `mipi.bi
 
 新增 LOADER_SINGLE_IMAGE=ON，生成独立 loader.bin，一次下载后 DDR 初始化并执行内嵌 CODE472。不改变 eMMC IDB、RLB1 独立更新机制。182.5KiB 单镜像下载及直接枚举已实测通过；详见 [单镜像启动](docs/使用手册/MaskROM单镜像启动.md)。
 
-构建入口 `CMakeLists.txt` 按职责加载 `cmake/DDRProfile.cmake`、`FirmwareHelpers.cmake`、`Loader.cmake`、`OS.cmake`、`Images.cmake`、`Applications.cmake`、`PackCompat.cmake`。原构建预设、对象名称及二进制产物保持兼容。
+根 `CMakeLists.txt` 配置工具链和公共选项，`src/CMakeLists.txt` 按依赖加载各源码目录内的 `CMakeLists.txt`。镜像组合位于 `src/loader/Images.cmake`，通用构建辅助仍在 `cmake/`。原构建预设、对象名称及二进制产物保持兼容。

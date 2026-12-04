@@ -34,14 +34,9 @@ set(FREESTANDING -Os -std=c11 -ffreestanding -fno-builtin -fno-stack-protector
     -fno-unwind-tables -fno-asynchronous-unwind-tables -mgeneral-regs-only -mstrict-align
     -Wall -Wextra -Werror)
 set(ABS_FLAGS -fno-pie -fno-pic)
-# 按原构建顺序加载模块；include 共享同一 CMake 作用域。
-include("${ROOT}/cmake/DDRProfile.cmake")
+# 根目录统一配置工具链；源码模块自行声明编译规则。
 include("${ROOT}/cmake/FirmwareHelpers.cmake")
-include("${ROOT}/cmake/Loader.cmake")
-include("${ROOT}/cmake/OS.cmake")
-include("${ROOT}/cmake/Images.cmake")
-include("${ROOT}/cmake/Applications.cmake")
-include("${ROOT}/cmake/PackCompat.cmake")
+include("${SRC}/CMakeLists.txt")
 
 # 独立构建两个启动阶段；保留原始二进制文件名及现有固件目标。
 add_custom_target(loader-firmware DEPENDS "${OUT}/code471.bin")

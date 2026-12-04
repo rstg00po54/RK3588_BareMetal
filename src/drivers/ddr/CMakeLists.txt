@@ -77,3 +77,54 @@ if(DDR_COLD_ONLY)
     list(APPEND ddr_profile -DDDR_COLD_ONLY)
     message(STATUS "DDR: experimental cold-only build")
 endif()
+
+# DDR 执行探针、内存操作与训练对象。
+compile_object(stage2 stage2 "${D}/physical/stage2.c"
+    FLAGS -Os -ffreestanding -fno-pic -fno-pie -fno-stack-protector
+    -fno-unwind-tables -fno-asynchronous-unwind-tables -mgeneral-regs-only)
+set(stage2_elf "${OBJ}/stage2.elf")
+add_custom_command(OUTPUT "${stage2_elf}"
+    COMMAND "${AARCH64_CC}" -nostdlib -static -no-pie
+        "-Wl,--build-id=none,-T,${D}/physical/stage2.ld" "${stage2}" -o "${stage2_elf}"
+    DEPENDS "${stage2}" "${D}/physical/stage2.ld" VERBATIM)
+raw_binary(stage2 "${stage2_elf}" 512 raw)
+
+set(blob "${OBJ}/stage2-blob.S")
+file(GENERATE OUTPUT "${blob}" CONTENT
+".section .rodata.stage2,\"a\",%progbits\n.balign 4\n.global stage2_blob_start,stage2_blob_end\nstage2_blob_start:\n.incbin \"${OUT}/stage2.bin\"\nstage2_blob_end:\n")
+compile_object(blob_obj ddr "${blob}" DEPENDS "${OUT}/stage2.bin")
+compile_object(ddr_mem ddr "${MEMOPS}"
+    FLAGS -Os -std=c11 -ffreestanding -fno-builtin ${ABS_FLAGS} -mgeneral-regs-only -mstrict-align)
+file(GLOB core CONFIGURE_DEPENDS "${D}/core/*.c")
+list(FILTER core EXCLUDE REGEX "/vendor1848_[^/]*\\.c$")
+file(GLOB vendor CONFIGURE_DEPENDS "${D}/vendor/vendor1848_*.c")
+set(ddr_objects "${blob_obj}" "${ddr_mem}")
+foreach(src IN LISTS core vendor)
+    set(params_flags "")
+    set(params_deps "")
+    if(DDR_TABLE_PARAMS AND src STREQUAL "${D}/core/timing.c")
+        list(APPEND params_flags "-I${OBJ}")
+        list(APPEND params_deps "${ddr_fixed_header}")
+    endif()
+    compile_object(obj ddr "${src}" FLAGS ${FREESTANDING} ${ABS_FLAGS}
+        -flto -ffunction-sections -fdata-sections -DVENDOR1848_PREFIX -DDDR_RETURN_ROM ${ddr_extra} ${ddr_profile}
+        "-I${D}/core" "-I${D}/vendor" "-I${D}" "-I${D}/physical" ${params_flags}
+        DEPENDS ${params_deps})
+    list(APPEND ddr_objects "${obj}")
+endforeach()
+compile_object(ddr_access ddr "${D}/physical/access.c" FLAGS ${FREESTANDING} ${ABS_FLAGS}
+    -flto -ffunction-sections -fdata-sections -DVENDOR1848_PREFIX -DDDR_RETURN_ROM ${ddr_extra} ${ddr_profile}
+    "-I${D}/core" "-I${D}/vendor" "-I${D}" "-I${D}/physical")
+list(APPEND ddr_objects "${ddr_access}")
+
+# 同一 memops 实现按应用 ABI 单独编译。
+function(compile_app_memops result)
+    compile_object(mem mipi "${MEMOPS}" FLAGS ${FREESTANDING} -fpie
+        -ffixed-x18 -fno-tree-loop-distribute-patterns)
+    set(${result} "${mem}" PARENT_SCOPE)
+endfunction()
+
+function(compile_os_memops result)
+    compile_object(mem loader "${MEMOPS}" FLAGS ${ARGN})
+    set(${result} "${mem}" PARENT_SCOPE)
+endfunction()

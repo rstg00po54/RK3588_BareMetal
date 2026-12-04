@@ -18,12 +18,8 @@ endforeach()
 compile_object(mipi_entry mipi-c "${A}/entry.S" FLAGS -DAPP_KIND=1)
 compile_object(mipi_main mipi-c "${A}/mipi.c" FLAGS ${FREESTANDING} -fpie
     -ffixed-x18 -fno-tree-loop-distribute-patterns "-I${M}/include" "-I${SRC}/include")
-compile_object(mipi_driver mipi "${M}/runtime/ebf410125.c" FLAGS ${FREESTANDING} -fpie
-    -ffixed-x18 -fno-tree-loop-distribute-patterns "-I${M}/include")
-compile_object(mipi_draw mipi "${M}/src/fb_draw.c" FLAGS ${FREESTANDING} -fpie
-    -ffixed-x18 -fno-tree-loop-distribute-patterns "-I${M}/include")
-compile_object(mipi_mem mipi "${MEMOPS}" FLAGS ${FREESTANDING} -fpie
-    -ffixed-x18 -fno-tree-loop-distribute-patterns)
+compile_mipi_app_drivers(mipi_driver mipi_draw)
+compile_app_memops(mipi_mem)
 set(mipi_elf "${OBJ}/mipi.elf")
 add_custom_command(OUTPUT "${mipi_elf}"
     COMMAND "${AARCH64_LD}" -T "${A}/link.ld"
