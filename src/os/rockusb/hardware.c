@@ -167,12 +167,12 @@ void usb_hw_debug_value(const char *s, uint64_t v) {
     debug_val(s, v);
 }
 const struct rk3588_usb2_io usb_hw_io = {.read = rd,
-                                                .write = wr,
-                                                .soc_read = soc_read,
-                                                .soc_mask = soc_mask,
-                                                .delay_ms = delay,
-                                                .halt = halt_device,
-                                                .device_reset = reset_device,
-                                                .log = msg,
-                                                .value = val,
-                                                .debug_value = usb_hw_debug_value};
+                                         .write = wr,
+                                         .soc_read = soc_read,
+                                         .soc_mask = soc_mask,
+                                         .delay_ms = delay,
+                                         .halt = halt_device,
+                                         .device_reset = reset_device,
+                                         .log = msg,
+                                         .value = val,
+                                         .debug_value = usb_hw_debug_value};

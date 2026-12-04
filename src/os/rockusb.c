@@ -37,7 +37,6 @@ unsigned bulk_out_resource, usb_recoveries;
 uint32_t usb_trace[16];
 uint32_t hot_crc;
 
-
 int hot_guards(void) {
     for (unsigned i = 0; i < 16; ++i)
         if (HOT_PRE[i] != MARK || HOT_POST[i] != MARK)

@@ -134,7 +134,6 @@ extern unsigned bulk_out_resource, usb_recoveries;
 extern uint32_t usb_trace[16];
 extern uint32_t hot_crc;
 
-
 /* USB hardware snapshot and controller access. */
 extern uint32_t usb_reg_entry[], usb_reg_armed[];
 extern unsigned usb_entry_valid, usb_armed_valid;
