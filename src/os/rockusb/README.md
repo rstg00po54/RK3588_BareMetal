@@ -24,3 +24,7 @@
 ## OS 应用管理
 
 `src/os/app_manager.c/.h` 独立维护 DAP1 槽、CRC、守卫、运行计数、EL3 调用和常驻显示状态；USB 仍负责热上传校验与延迟执行调度，UART/FAT32 通过显式接口访问应用。eMMC 应用读失败仍使原存储状态失效。保留 ABI、内存地址、写擦窗口及所有已有命令；不引入任意地址写入。
+
+## UART 与只读文件系统
+
+`src/os/shell/shell.c/.h` 独立持有 UART 输入状态和行编辑，回调同步分发命令。`src/os/fs/fat32_service.c/.h` 独立持有 FAT32 挂载和读取状态，使用调用方的存储就绪标志及仲裁回调；保持原始只读、范围、遍历预算和应用校验。RockUSB 特定命令暂保留 `shell_commands.inc`，不将 USB/DMA 全局变量暴露给 Shell。当前仍仅主核轮询，不启动次级核心。

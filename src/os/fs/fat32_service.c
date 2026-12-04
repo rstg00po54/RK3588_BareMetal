@@ -1,19 +1,34 @@
-/* DDR resident UART shell adapter. Filesystem never writes media.
- * Included after shell_usb_busy and same; no extra DMA buffers. */
+/* Read-only FAT32 command service; caller owns storage readiness and arbitration. */
+#include "fat32_service.h"
 #include "fat32_ro.h"
+#include "loader_emmc.h"
+#include "app_manager.h"
+#include "rockusb/runtime.h"
+#include "rockusb/log.h"
+#include "shell/shell.h"
+#define raw_text shell_raw_text
+#define put rockusb_log_put
+#define dec rockusb_log_dec
 
 static uint32_t fs_start, fs_span;
 static struct fat32_volume fs_volume;
 
 static int fs_read(void *ctx, uint32_t lba, uint8_t *data) {
-    (void)ctx;
-    if (!storage_ready || lba < fs_start || lba - fs_start >= fs_span)
+    unsigned *storage_ready = ctx;
+    if (!*storage_ready || lba < fs_start || lba - fs_start >= fs_span)
         return -1;
     if (emmc_probe_read_lba(lba, data)) {
-        storage_ready = 0;
+        *storage_ready = 0;
         return -1;
     }
     return 0;
+}
+static int same(const char *a, const char *b) {
+    while (*a && *a == *b) {
+        ++a;
+        ++b;
+    }
+    return *a == *b;
 }
 static int fs_prefix(const char *s, const char *prefix) {
     while (*prefix && *s == *prefix) {
@@ -38,14 +53,6 @@ static int fs_number(const char **s, uint32_t *out) {
     *out = n;
     return 0;
 }
-static int fs_available(void) {
-    if (!storage_ready || !hot_cpu_ok() || shell_usb_busy() || hot_state == 1 || hot_jump ||
-        app_pending || reboot_pending || usb_probe_pending || usb_probe_deadline) {
-        raw_text("FAT32: storage unavailable or busy\r\n");
-        return 0;
-    }
-    return 1;
-}
 static void fs_result(int rc) {
     switch (rc) {
         case FAT32_OK:
@@ -65,12 +72,12 @@ static void fs_result(int rc) {
             break;
     }
 }
-static int fs_refresh(void) {
+static int fs_refresh(unsigned *storage_ready) {
     if (!fs_span) {
         raw_text("FAT32: mount <LBA> <sectors> first\r\n");
         return 0;
     }
-    int rc = fat32_mount(&fs_volume, fs_read, 0, fs_start, fs_span);
+    int rc = fat32_mount(&fs_volume, fs_read, storage_ready, fs_start, fs_span);
     if (rc) {
         fs_span = 0;
         fs_result(rc);
@@ -167,7 +174,7 @@ static int fs_load_app(const char *name) {
 }
 /* Returns 1 if the command is recognized. Re-read BPB every time, so
  * no cached disk metadata survives host changes between commands. */
-static int fs_command(const char *s) {
+int fs_command(const char *s, unsigned *storage_ready, int (*available)(void)) {
     if (same(s, "umount")) {
         fs_span = 0;
         raw_text("FAT32 unmounted\r\n");
@@ -181,7 +188,7 @@ static int fs_command(const char *s) {
             raw_text("usage: mount <LBA> <sectors> (decimal)\r\n");
             return 1;
         }
-        if (!fs_available())
+        if (!available())
             return 1;
         const struct rk3588_mmc_card *card = emmc_probe_card();
         if (!card || start < 66560u || start >= card->sectors || span > card->sectors - start) {
@@ -190,7 +197,7 @@ static int fs_command(const char *s) {
         }
         fs_start = start;
         fs_span = span;
-        if (fs_refresh()) {
+        if (fs_refresh(storage_ready)) {
             dec("FAT32 LBA: ", fs_start, "");
             dec("FAT32 sectors: ", fs_volume.total, "");
             dec("FAT32 sectors/cluster: ", fs_volume.spc, "");
@@ -203,12 +210,12 @@ static int fs_command(const char *s) {
             raw_text("usage: load <trusted DAP1 8.3 file>\r\n");
             return 1;
         }
-        if (fs_available() && fs_refresh())
+        if (available() && fs_refresh(storage_ready))
             fs_result(fs_load_app(s + 5));
         return 1;
     }
     if (same(s, "ls") || same(s, "cat") || fs_prefix(s, "cat ")) {
-        if (!fs_available() || !fs_refresh())
+        if (!available() || !fs_refresh(storage_ready))
             return 1;
         if (same(s, "ls"))
             fs_result(fat32_root(&fs_volume, 32, fs_list, 0));

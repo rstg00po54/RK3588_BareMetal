@@ -52,3 +52,11 @@ set_target_properties(loader_mmu_test PROPERTIES C_STANDARD 11 C_STANDARD_REQUIR
 target_compile_options(loader_mmu_test PRIVATE -Wall -Wextra -Werror)
 add_test(NAME loader_mmu_model COMMAND loader_mmu_test)
 add_dependencies(rkboot loader_mmu_test)
+
+# FAT32 纯软件只读模型，覆盖挂载、目录与文件读取。
+add_executable(fat32_ro_test fat32_ro_test.c)
+target_include_directories(fat32_ro_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../include")
+set_target_properties(fat32_ro_test PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES)
+target_compile_options(fat32_ro_test PRIVATE -Wall -Wextra -Werror)
+add_test(NAME fat32_ro_model COMMAND fat32_ro_test)
+add_dependencies(rkboot fat32_ro_test)

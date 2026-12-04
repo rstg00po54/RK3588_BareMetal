@@ -17,6 +17,11 @@
 #include "rockusb/reboot.h"
 #include "rockusb/performance.h"
 #include "app_manager.h"
+#include "shell/shell.h"
+#if LOADER_DDR_RESIDENT
+#include "fs/fat32_service.h"
+#endif
+#define raw_text shell_raw_text
 /* 旧单编译单元的内部调用名，仅保留在本文件及其 .inc 中。 */
 #define put rockusb_log_put
 #define msg rockusb_log_msg
@@ -134,7 +139,7 @@ static int app_install(unsigned id) {
         return 0;
     return app_install_image(id, (const volatile uint8_t *)HOT_BASE, hot_size, hot_crc);
 }
-#include "ddr_shell.h"
+#include "rockusb/shell_commands.inc"
 
 #include "rockusb/hotload_commands.inc"
 #include "rockusb/write_test.inc"
@@ -371,7 +376,7 @@ usb_start:
                 goto fail;
             shell_prompt();
         }
-        shell_poll();
+        shell_poll(shell_usb_busy(), shell_command);
         if (reboot_pending == 2 || usb_retry)
             break;
     }
@@ -454,7 +459,7 @@ shell_only:
     msg("USB unavailable; UART shell active\n");
     storage_summary();
     while (reboot_pending != 2 && !usb_retry)
-        shell_poll();
+        shell_poll(shell_usb_busy(), shell_command);
     if (usb_retry) {
         usb_phy_width = usb_retry & 255u;
         usb_freeclk = !!(usb_retry & 256u);

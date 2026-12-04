@@ -1,0 +1,7 @@
+#ifndef OS_SHELL_H
+#define OS_SHELL_H
+/* UART input, line editing and synchronous command dispatch on the primary core. */
+void shell_raw_text(const char *s);
+void shell_prompt(void);
+void shell_poll(int busy, void (*dispatch)(const char *));
+#endif

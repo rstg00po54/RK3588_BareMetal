@@ -1,12 +1,5 @@
-/* UART shell: command dispatch remains in RockUSB until its service interface is separated. */
+/* Primary-core service command dispatch; UART transport and FAT32 are independent. */
 #include "loader_mmu_layout.h"
-static unsigned shell_started, shell_len;
-static char shell_line[80];
-
-static void raw_text(const char *s) {
-    while (*s)
-        put(*s++);
-}
 static int reboot_prepare(void) {
     if (!hot_cpu_ok() || reboot_pending || hot_jump || app_pending || hot_state == 1)
         return -1;
@@ -26,9 +19,6 @@ static int same(const char *a, const char *b) {
         ++b;
     }
     return *a == *b;
-}
-static void shell_prompt(void) {
-    raw_text("cc@rk3588:~$ ");
 }
 static void shell_apps(void) {
     for (unsigned id = 0; id < DDR_APP_COUNT; ++id) {
@@ -198,15 +188,21 @@ static void shell_mmu_test(unsigned cache) {
 }
 
 #if LOADER_DDR_RESIDENT
-#include "fat32_shell.h"
+static int shell_fs_available(void) {
+    if (!storage_ready || !hot_cpu_ok() || shell_usb_busy() || hot_state == 1 || hot_jump ||
+        app_pending || reboot_pending || usb_probe_pending || usb_probe_deadline) {
+        raw_text("FAT32: storage unavailable or busy\r\n");
+        return 0;
+    }
+    return 1;
+}
 #endif
 
-static void shell_command(void) {
-    const char *s = shell_line;
+static void shell_command(const char *s) {
     if (!*s)
         return;
 #if LOADER_DDR_RESIDENT
-    if (fs_command(s))
+    if (fs_command(s, &storage_ready, shell_fs_available))
         return;
 #endif
     if (same(s, "help")) {
@@ -336,44 +332,4 @@ static void shell_command(void) {
         raw_text("\r\n");
     } else
         raw_text("unknown command; type help\r\n");
-}
-static void shell_poll(void) {
-    if (shell_usb_busy())
-        return;
-    if (!shell_started) {
-        shell_started = 1;
-        raw_text("\r\nrk3588 resident shell; type help\r\n");
-        shell_prompt();
-    }
-    if (!(*(volatile uint32_t *)(UART + 0x14) & 1u))
-        return;
-    unsigned char ch = (unsigned char)*(volatile uint32_t *)UART;
-    if (ch == 3 || ch == 12) {
-        shell_len = 0;
-        shell_line[0] = 0;
-        raw_text(ch == 12 ? "\033[2J\033[H" : "^C\r\n");
-        shell_prompt();
-    } else if (ch == 8 || ch == 127) {
-        if (shell_len) {
-            --shell_len;
-            raw_text("\b \b");
-        }
-    } else if (ch == '\r' || ch == '\n') {
-        static unsigned last_cr;
-        if (ch == '\n' && last_cr) {
-            last_cr = 0;
-            return;
-        }
-        last_cr = ch == '\r';
-        raw_text("\r\n");
-        shell_line[shell_len] = 0;
-        shell_command();
-        shell_len = 0;
-        shell_line[0] = 0;
-        shell_prompt();
-    } else if (ch >= 32 && ch <= 126 && shell_len < sizeof(shell_line) - 1) {
-        shell_line[shell_len++] = (char)ch;
-        shell_line[shell_len] = 0;
-        put((char)ch);
-    }
 }
