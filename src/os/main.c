@@ -6,6 +6,7 @@
 #include "emmc_write_window.h"
 #include "emmc_erase_window.h"
 #include "loader_log.h"
+#include "loader_log_stamp.h"
 #include "emmc_write_perf.h"
 #include "loader_platform.h"
 #include "loader_crc32.h"
@@ -70,6 +71,7 @@ static unsigned log_line_start = 1;
 static void puts(const char *s) {
     while (*s) {
         if (log_line_start && *s != '\r' && *s != '\n') {
+            loader_log_stamp(putc, ticks());
             const char *p = "[emmc] ";
             while (*p)
                 putc(*p++);

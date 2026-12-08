@@ -1,4 +1,5 @@
 #include "rockusb/internal.h"
+#include "usb_identity.h"
 
 unsigned storage_ready;
 #if EMMC_WL_SECTORS
@@ -149,11 +150,14 @@ void usb_main(void) {
         }
     }
     /* UART Shell、存储与应用的初始化不依赖 USB 主机。 */
+    msg("OS eMMC initialization begin\n");
     storage_ready = emmc_probe_identify() == 0;
     if (storage_ready)
         storage_ready = emmc_probe_bus8() == 0;
     if (!storage_ready)
         msg("emmc init or bus width failed\n");
+    else
+        msg("OS eMMC initialization complete\n");
     app_init_guards();
     barrier();
 usb_start:
@@ -267,7 +271,7 @@ usb_start:
     if (!LOADER_USB_LEGACY && !wait(DSTS, HALT, 0, 500))
         goto fail;
     usb_service = 1;
-    msg("USB: waiting for host (2207:350b)\n");
+    msg("USB: waiting for host (" RK_USB_OS_ID ")\n");
     while (poll_ep()) {
         /* Short optional SOF event test. The normal event consumer
          * remains in charge of all DMA and EP0 traffic. */

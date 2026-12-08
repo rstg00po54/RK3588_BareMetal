@@ -5,8 +5,9 @@
 #include <stdint.h>
 #include "loader_emmc.h"
 #include "loader_memory_map.h"
+#include "loader_platform.h"
+#include "loader_log_stamp.h"
 
-#define UART 0xfeb50000ul
 #define BOOT_LBA LM_LOADER_SLOT_LBA
 #define LOAD_BASE LM_STAGE_BASE
 #define LOAD_MAX LM_LOADER_IMAGE_MAX
@@ -14,15 +15,19 @@
 #define MAGIC 0x31424c52u /* RLB1 */
 extern int direct_usb_quiesce(void);
 
+static void put(char c) {
+    loader_uart_putc(c, 100000u, 0u);
+}
+static unsigned log_line_start = 1;
 static void log(const char *s) {
     while (*s) {
-        unsigned i;
-        for (i = 0; i < 100000u; ++i)
-            if (*(volatile uint32_t *)(UART + 0x14) & 32u)
-                break;
-        if (i == 100000u)
-            return;
-        *(volatile uint32_t *)UART = (uint8_t)*s++;
+        if (log_line_start && *s != '\r' && *s != '\n') {
+            loader_log_stamp(put, loader_counter_ticks());
+            log_line_start = 0;
+        }
+        if (*s == '\n')
+            log_line_start = 1;
+        put(*s++);
     }
 }
 static uint32_t le32(const uint8_t *p) {
@@ -42,6 +47,7 @@ void flash_boot_try(void) {
     log("\r\n[flashboot] PIO eMMC init\r\n");
     if (emmc_probe_identify())
         goto fail;
+    log("[flashboot] PIO eMMC init complete\r\n");
     const struct rk3588_mmc_card *card = emmc_probe_card();
     if (!card || card->sectors <= BOOT_LBA)
         goto fail;
@@ -61,10 +67,12 @@ void flash_boot_try(void) {
     for (unsigned i = 0; i < 16; ++i)
         pre[i] = post[i] = MARK;
     uint8_t *image = (uint8_t *)LOAD_BASE;
+    log("[flashboot] OS payload read begin\r\n");
     for (unsigned off = 0; off < size; off += 512u)
         if (emmc_probe_read_lba(BOOT_LBA + 1u + off / 512u, image + off))
             goto fail;
     __asm__ volatile("dsb sy" ::: "memory");
+    log("[flashboot] OS payload read complete\r\n");
     for (unsigned i = 0; i < 16; ++i)
         if (pre[i] != MARK || post[i] != MARK)
             goto fail;

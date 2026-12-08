@@ -2,6 +2,7 @@
 /* Unified SRAM loader: explicit host commands, never automatic OS boot. */
 #include <stdint.h>
 #include "loader_memory_map.h"
+#include "loader_log_stamp.h"
 #include "rk3588_usb2_hw.h"
 #include "loader_flash_image.h"
 #include "loader_shell.h"
@@ -76,10 +77,17 @@ static void put(char c) {
         }
     }
 }
+static unsigned log_line_start = 1;
 static void msg(const char *s) {
     while (*s) {
-        if (*s == '\n')
+        if (log_line_start && *s != '\r' && *s != '\n') {
+            loader_log_stamp(put, ticks());
+            log_line_start = 0;
+        }
+        if (*s == '\n') {
             put('\r');
+            log_line_start = 1;
+        }
         put(*s++);
     }
 }
@@ -641,6 +649,7 @@ void direct_usb_main(void) {
             break;
         if (rc == 2) {
             if (executing == 2) {
+                msg("run-emmc request acknowledged\n");
                 flash_boot_try();
                 executing = 0;
                 if (!(rd(DCTL) & RUN) || !arm4())

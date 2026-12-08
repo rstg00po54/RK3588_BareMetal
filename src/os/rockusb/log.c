@@ -1,5 +1,6 @@
 #include "log.h"
 #include "loader_platform.h"
+#include "loader_log_stamp.h"
 
 void rockusb_log_put(char c) {
     loader_uart_putc(c, 100000u, 0u);
@@ -15,7 +16,8 @@ void rockusb_log_msg(const char *s) {
             log_line_start = 1;
             continue;
         }
-        if (log_line_start) {
+        if (log_line_start && *s != '\r') {
+            loader_log_stamp(rockusb_log_put, loader_counter_ticks());
             const char *prefix = (s[0] == 'h' && s[1] == 'o' && s[2] == 't' && s[3] == ' ')
                                      ? "[hotload] "
                                      : "[loader] ";

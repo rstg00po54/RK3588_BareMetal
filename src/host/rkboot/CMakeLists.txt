@@ -87,3 +87,11 @@ set_target_properties(loader_flash_image_test PROPERTIES C_STANDARD 11 C_STANDAR
 target_compile_options(loader_flash_image_test PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 add_test(NAME loader_flash_image_model COMMAND loader_flash_image_test)
 add_dependencies(rkboot loader_flash_image_test)
+
+# Common UART timestamp formatter, exercised without ARM hardware.
+add_executable(loader_log_stamp_test loader_log_stamp_test.c)
+target_include_directories(loader_log_stamp_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../include")
+set_target_properties(loader_log_stamp_test PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES)
+target_compile_options(loader_log_stamp_test PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+add_test(NAME loader_log_stamp_model COMMAND loader_log_stamp_test)
+add_dependencies(rkboot loader_log_stamp_test)

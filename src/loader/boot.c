@@ -1,4 +1,5 @@
 #include <stdint.h>
+#include "loader_log_stamp.h"
 #include "vendor1848_main.h"
 #include "vendor1848_tempmap.h"
 #include "access.h"
@@ -15,6 +16,8 @@ static uint32_t last_v;
 static unsigned approved, pending, reporting;
 static uint32_t dsu_saved[4];
 static dfs_native native;
+static uint64_t counter(void);
+static unsigned log_timer_ready, log_line_start = 1;
 static void put(char c) {
     uint32_t v;
     for (unsigned i = 0; i < 100000; i++) {
@@ -28,8 +31,15 @@ static void put(char c) {
 }
 static void msg(const char *s) {
     while (*s) {
-        if (*s == '\n')
+        if (log_line_start && *s != '\r' && *s != '\n') {
+            if (log_timer_ready)
+                loader_log_stamp(put, counter());
+            log_line_start = 0;
+        }
+        if (*s == '\n') {
             put('\r');
+            log_line_start = 1;
+        }
         char c = *s++;
         if (c >= 'A' && c <= 'Z')
             c = (char)(c + ('a' - 'A'));
@@ -312,6 +322,8 @@ void boot_main(void) {
     boot_log_start();
     boot_check_sram();
     timer();
+    log_timer_ready = 1;
+    boot_trace("timer ready: 24 mhz physical counter\n");
     boot_trace("cold(): pll / dsu\n");
     cold();
     native = (dfs_native){&io, delay, 0, 24000000, POLLS, 0};
