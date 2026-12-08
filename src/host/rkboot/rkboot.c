@@ -1050,9 +1050,10 @@ static int loader_stage_command(libusb_context *ctx,const char *path,unsigned ki
     if(libusb_control_transfer(dev,0x40,0x57,(uint16_t)kind,0,NULL,0,30000)!=0){
         fputs("eMMC preflight failed; check UART. No write requested.\n",stderr);goto end;
     }
-    printf("eMMC preflight PASS: LBA %u..%u; no writes yet.\n",
+    printf("eMMC preflight PASS: LBA %u..%u; %s.\n",
            kind==LF_LOADER?LF_IDB_LBA:LF_OS_LBA,
-           (kind==LF_LOADER?LF_IDB_LBA:LF_OS_LBA)+len/512u-1u);
+           (kind==LF_LOADER?LF_IDB_LBA:LF_OS_LBA)+len/512u-1u,
+           write ? "writing next" : "check only, no writes");
     if(!write){rc=0;goto end;}
     for(unsigned step=0;step<len/512u;++step){
         if(control_exact(dev,0x40,0x59,(uint16_t)step,LF_CONFIRM,NULL,0)){
@@ -1320,8 +1321,9 @@ static int os_flash_image(struct link *l, const char *path, unsigned kind, int w
         command(l, 0x14, 1, verify, SECTOR, lba, 1, 10) ||
         command(l, 0x14, 1, verify, SECTOR, lba + count - 1u, 1, 10))
         return -1;
-    printf("eMMC preflight PASS: LBA %u..%u; no writes yet.\n",
-           (unsigned)lba, (unsigned)(lba + count - 1u));
+    printf("eMMC preflight PASS: LBA %u..%u; %s.\n",
+           (unsigned)lba, (unsigned)(lba + count - 1u),
+           write ? "writing next" : "check only, no writes");
     if (!write)
         return 0;
     for (unsigned step = 0; step < count;) {
@@ -1363,7 +1365,26 @@ static int flash_image(libusb_context *ctx, struct link *l, const char *path,
         return os_flash_image(l, path, kind, write);
     return -1;
 }
+/* Default flash is a write. Retain --yes for existing scripts;
+ * only an explicit --check requests the old read-only behavior. */
+static int flash_write_arg(int argc, char **argv) {
+    if (argc == 3 || (argc == 4 && !strcmp(argv[3], "--yes")))
+        return 1;
+    if (argc == 4 && !strcmp(argv[3], "--check"))
+        return 0;
+    return -1;
+}
 static int selftest(void) {
+    char *flash_default[] = {"rkboot", "flash-os", "os.img"};
+    char *flash_yes[] = {"rkboot", "flash-os", "os.img", "--yes"};
+    char *flash_check[] = {"rkboot", "flash-os", "os.img", "--check"};
+    char *flash_bad[] = {"rkboot", "flash-os", "os.img", "--bad"};
+    if (flash_write_arg(3, flash_default) != 1 ||
+        flash_write_arg(4, flash_yes) != 1 ||
+        flash_write_arg(4, flash_check) != 0 ||
+        flash_write_arg(4, flash_bad) != -1 ||
+        flash_write_arg(2, flash_default) != -1)
+        return 1;
     struct libusb_device_descriptor d = {
         .idVendor = 0x2207, .idProduct = 0x350b, .bcdUSB = 0x0200, .bcdDevice = 0x0100
     };
@@ -1442,8 +1463,9 @@ static void usage(void) {
          "rkboot run os.bin\n"
          "rkboot run-emmc\n"
          "rkboot verify-ram os.bin\n"
-         "rkboot flash-loader loader.img [--yes]\n"
-         "rkboot flash-os os.img [--yes]\n"
+         "rkboot flash-loader loader.img [--check]\n"
+         "rkboot flash-os os.img [--check]\n"
+         "固化默认写入；--check 仅预检，--yes 兼容旧脚本。\n"
          "rkboot hotload CODE472.bin [--run]\n"
          "rkboot update-loader CODE472.bin 备份文件 --yes [--expand-slot]\n"
          "rkboot app APP.bin [--run]\n"
@@ -1494,8 +1516,8 @@ static int rkboot_main(int argc, char **argv) {
         mode = 15;
     else if (argc == 3 && !strcmp(op,"verify-ram"))
         mode = 16;
-    else if ((argc == 3 || (argc == 4 && !strcmp(argv[3],"--yes"))) &&
-             (!strcmp(op,"flash-loader") || !strcmp(op,"flash-os")))
+    else if ((!strcmp(op,"flash-loader") || !strcmp(op,"flash-os")) &&
+             flash_write_arg(argc, argv) >= 0)
         mode = 17;
     else if ((argc == 3 || (argc == 4 && !strcmp(argv[3], "--run"))) && !strcmp(op, "hotload"))
         mode = 9;
@@ -1541,7 +1563,7 @@ static int rkboot_main(int argc, char **argv) {
     else if (mode == 16)
         rc = loader_stage_command(ctx, argv[2], 0, 0);
     else if (mode == 17)
-        rc = flash_image(ctx, &l, argv[2], !strcmp(op,"flash-loader") ? LF_LOADER : LF_OS, argc==4);
+        rc = flash_image(ctx, &l, argv[2], !strcmp(op,"flash-loader") ? LF_LOADER : LF_OS, flash_write_arg(argc, argv));
     else if (mode == 9) {
         if (!open_loader(ctx, &l))
             rc = hotload(&l, argv[2], argc == 4);

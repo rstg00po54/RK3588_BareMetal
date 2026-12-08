@@ -47,13 +47,13 @@ sudo build/preset-ddr/host/rkboot/rkboot run-emmc
 四个核心产物：loader.bin、os.bin、loader.img（RKNS，LBA64）、os.img（RLB1，LBA2048）。
 
 SRAM Loader 增加 UART2 Shell（沿用现有串口 1500000 8N1 配置）。进入命令模式后显示 `loader> `，支持 `help`、`info`、`emmc`、`boot` / `run-emmc`、`cancel`、`version`。USB 命令协议保持不变；串口 `boot` 显式读取并校验 LBA2048 的 OS，成功才进入 OS Shell。USB 暂存镜像必须先完成或显式 cancel；部分写入或错误时拒绝串口存储操作。串口不提供写盘命令。UART Shell 代码待编译及实机验证。
-当前 EP0 V2 采用 DDR staging 上限，保留原 512B 分块协议；新增 ULF3 扩展。Bulk 尚未实现。固化支持 SRAM Loader（EP0）和 OS（Bulk）；verify-ram 仅在 Loader 使用。不带 --yes 时只读预检：
+当前 EP0 V2 采用 DDR staging 上限，保留原 512B 分块协议；新增 ULF3 扩展。Bulk 尚未实现。固化支持 SRAM Loader（EP0）和 OS（Bulk）；verify-ram 仅在 Loader 使用。固化命令默认写入（先预检）：
 ```bash
 sudo host/rkboot/rkboot verify-ram bin/os.bin
 sudo host/rkboot/rkboot flash-loader bin/loader.img
 sudo host/rkboot/rkboot flash-os bin/os.img
 ```
-预检校验完整镜像、RKNS 双 SHA256 或 RLB1 CRC、eMMC 用户区和容量，并读取目标首尾扇区；不修改存储。实际固化直接在命令后追加 `--yes`；无需任何编译权限选项。两个固件镜像使用固定布局；普通 OS read/write/erase 支持整个 eMMC 用户区，保留容量、对齐、硬件保护和读回校验。Loader LBA64 起最大 1028 扇区，OS 从 LBA2048 开始，最大镜像为 512 字节 RLB1 头 + LM_DDR_IMAGE_MAX（由 DDR 运行、暂存及存储布局共同决定）。不再采用历史 64 KiB 固化限制。Loader 逐扇区 CMD24/CMD17 写入读回，OS 使用 Bulk 分批写入并读回；两者均最后提交头部魔数扇区；掉电不是原子更新，失败不自动重试。PIO 写入和 eMMC 冷启动仍需实机验证。新存储路径仍需实机回归；不要把 RAM 原始 .bin 当成固化 .img。
+预检校验完整镜像、RKNS 双 SHA256 或 RLB1 CRC、eMMC 用户区和容量，并读取目标首尾扇区；不修改存储。实际固化默认执行写入和读回校验；仅预检时追加 `--check`，旧脚本的 `--yes` 仍兼容。无需任何编译权限选项。两个固件镜像使用固定布局；普通 OS read/write/erase 支持整个 eMMC 用户区，保留容量、对齐、硬件保护和读回校验。Loader LBA64 起最大 1028 扇区，OS 从 LBA2048 开始，最大镜像为 512 字节 RLB1 头 + LM_DDR_IMAGE_MAX（由 DDR 运行、暂存及存储布局共同决定）。不再采用历史 64 KiB 固化限制。Loader 逐扇区 CMD24/CMD17 写入读回，OS 使用 Bulk 分批写入并读回；两者均最后提交头部魔数扇区；掉电不是原子更新，失败不自动重试。PIO 写入和 eMMC 冷启动仍需实机验证。新存储路径仍需实机回归；不要把 RAM 原始 .bin 当成固化 .img。
 
 ## 工程目录
 
