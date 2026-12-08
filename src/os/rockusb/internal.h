@@ -10,9 +10,9 @@
 #define LOADER_USB_LEGACY 0
 #endif
 #include "loader_platform.h"
-#include "rockusb/runtime.h"
-#include "rockusb/log.h"
-#include "rockusb/reboot.h"
+#include "arch/arm64/cpu.h"
+#include "log/log.h"
+#include "kernel/reboot.h"
 #include "rockusb/performance.h"
 #include "app_manager.h"
 #include "shell/shell.h"
@@ -21,11 +21,11 @@
 #endif
 #define raw_text shell_raw_text
 /* RockUSB 内部日志别名，不属于公共接口。 */
-#define put rockusb_log_put
-#define msg rockusb_log_msg
-#define val rockusb_log_val
-#define number rockusb_log_number
-#define dec rockusb_log_dec
+#define put os_log_put
+#define msg os_log_msg
+#define val os_log_val
+#define number os_log_number
+#define dec os_log_dec
 #include "loader_crc32.h"
 #define UART LOADER_UART_BASE
 #include "loader_usb_memory.h"

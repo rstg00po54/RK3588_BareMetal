@@ -1,5 +1,5 @@
-#ifndef ROCKUSB_RUNTIME_H
-#define ROCKUSB_RUNTIME_H
+#ifndef ARM64_CPU_H
+#define ARM64_CPU_H
 #include "loader_platform.h"
 
 static inline void barrier(void) {

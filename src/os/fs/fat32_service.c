@@ -3,12 +3,12 @@
 #include "fat32_ro.h"
 #include "loader_emmc.h"
 #include "app_manager.h"
-#include "rockusb/runtime.h"
-#include "rockusb/log.h"
+#include "arch/arm64/cpu.h"
+#include "log/log.h"
 #include "shell/shell.h"
 #define raw_text shell_raw_text
-#define put rockusb_log_put
-#define dec rockusb_log_dec
+#define put os_log_put
+#define dec os_log_dec
 
 static uint32_t fs_start, fs_span;
 static struct fat32_volume fs_volume;

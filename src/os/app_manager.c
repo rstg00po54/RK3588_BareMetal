@@ -3,8 +3,8 @@
 #include "loader_emmc.h"
 #include "loader_crc32.h"
 #include "emmc_write_perf.h"
-#include "rockusb/runtime.h"
-#include "rockusb/log.h"
+#include "arch/arm64/cpu.h"
+#include "log/log.h"
 
 #if DDR_APP_MAX + 2u * LM_GUARD_BYTES > LM_APP_STRIDE ||                                           \
     LM_APP_BASE + (DDR_APP_COUNT - 1u) * LM_APP_STRIDE + DDR_APP_MAX + LM_GUARD_BYTES >            \
@@ -29,14 +29,14 @@ const char *app_name(unsigned id) {
 }
 static void raw_text(const char *s) {
     while (*s)
-        rockusb_log_put(*s++);
+        os_log_put(*s++);
 }
 static void app_puts(const char *s) {
     raw_text("[app] ");
     while (*s) {
         if (*s == '\n')
-            rockusb_log_put('\r');
-        rockusb_log_put(*s++);
+            os_log_put('\r');
+        os_log_put(*s++);
     }
 }
 static int app_read(uint32_t lba, uint8_t *data) {
@@ -69,13 +69,13 @@ int resident_display_on(void) {
         display_monitor(&resident_display, 120))
         goto fail;
     resident_display_state = 1;
-    rockusb_log_msg("resident display active; framebuffer available\n");
+    os_log_msg("resident display active; framebuffer available\n");
     return 0;
 fail:
     if (resident_display.started)
         (void)display_shutdown(&resident_display);
     resident_display_state = 3;
-    rockusb_log_msg("resident display failed; cold boot required\n");
+    os_log_msg("resident display failed; cold boot required\n");
     return -1;
 }
 int resident_display_off(void) {
@@ -255,12 +255,12 @@ void app_run(unsigned id, unsigned *storage_ready) {
     raw_text("\r\n========== app end: ");
     raw_text(app_name(id));
     raw_text(" ==========\r\n");
-    rockusb_log_val("app result ", rc);
+    os_log_val("app result ", rc);
     if (!app_guard(app_base(id), DDR_APP_MAX) ||
         !app_guard(APP_STACK_LO, APP_STACK_TOP - APP_STACK_LO) || !app_cpu_ok()) {
         apps[id].size = 0;
         *storage_ready = 0;
-        rockusb_log_msg("app guard or cpu state fail; power cycle required\n");
+        os_log_msg("app guard or cpu state fail; power cycle required\n");
         return;
     }
     raw_text("[shell] returned to resident loader\r\n");

@@ -1,9 +1,9 @@
 #include "shell.h"
 #include "loader_platform.h"
-#include "rockusb/log.h"
+#include "log/log.h"
 
 #define UART LOADER_UART_BASE
-#define put rockusb_log_put
+#define put os_log_put
 #define raw_text shell_raw_text
 
 static unsigned shell_started, shell_len;

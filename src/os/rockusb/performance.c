@@ -1,34 +1,34 @@
 #include "performance.h"
-#include "log.h"
+#include "log/log.h"
 #include "emmc_write_window.h"
 
 #if EMMC_ADMA_FAST
 void rockusb_perf_raw(const struct rockusb_read_stats *stats) {
-    rockusb_log_val("perf timer hz ", 24000000u);
-    rockusb_log_val("perf read requests ", stats->requests);
-    rockusb_log_val("perf bytes ", stats->bytes);
-    rockusb_log_val("perf dma ticks ", stats->dma);
-    rockusb_log_val("perf storage ticks ", stats->storage);
-    rockusb_log_val("perf usb in ticks ", stats->usb_in);
-    rockusb_log_val("perf csw ticks ", stats->csw);
-    rockusb_log_val("perf total ticks ", stats->total);
-    rockusb_log_val("perf max dma ticks ", stats->max_dma);
-    rockusb_log_val("perf span ticks ", stats->requests ? stats->last - stats->first : 0);
+    os_log_val("perf timer hz ", 24000000u);
+    os_log_val("perf read requests ", stats->requests);
+    os_log_val("perf bytes ", stats->bytes);
+    os_log_val("perf dma ticks ", stats->dma);
+    os_log_val("perf storage ticks ", stats->storage);
+    os_log_val("perf usb in ticks ", stats->usb_in);
+    os_log_val("perf csw ticks ", stats->csw);
+    os_log_val("perf total ticks ", stats->total);
+    os_log_val("perf max dma ticks ", stats->max_dma);
+    os_log_val("perf span ticks ", stats->requests ? stats->last - stats->first : 0);
 }
 static void ms(const char *s, uint64_t t) {
     uint64_t us = t / 24u;
-    rockusb_log_msg(s);
-    rockusb_log_number(us / 1000u);
-    rockusb_log_put('.');
+    os_log_msg(s);
+    os_log_number(us / 1000u);
+    os_log_put('.');
     unsigned frac = (unsigned)(us % 1000u);
-    rockusb_log_put('0' + frac / 100u);
-    rockusb_log_put('0' + frac / 10u % 10u);
-    rockusb_log_put('0' + frac % 10u);
-    rockusb_log_msg(" ms\n");
+    os_log_put('0' + frac / 100u);
+    os_log_put('0' + frac / 10u % 10u);
+    os_log_put('0' + frac % 10u);
+    os_log_msg(" ms\n");
 }
 void rockusb_perf_show(const struct rockusb_read_stats *stats) {
-    rockusb_log_dec("Read requests: ", stats->requests, "");
-    rockusb_log_dec("Read bytes: ", stats->bytes, " B");
+    os_log_dec("Read requests: ", stats->requests, "");
+    os_log_dec("Read bytes: ", stats->bytes, " B");
     ms("eMMC DMA: ", stats->dma);
     ms("Storage total: ", stats->storage);
     ms("USB data IN: ", stats->usb_in);
@@ -39,8 +39,8 @@ void rockusb_perf_show(const struct rockusb_read_stats *stats) {
 }
 #if EMMC_WL_SECTORS
 void rockusb_perf_write_show(const struct rockusb_write_stats *stats) {
-    rockusb_log_dec("Write requests: ", stats->requests, "");
-    rockusb_log_dec("Write bytes: ", stats->bytes, " B");
+    os_log_dec("Write requests: ", stats->requests, "");
+    os_log_dec("Write bytes: ", stats->bytes, " B");
     ms("USB data OUT: ", stats->usb_out);
     ms("Prepare: ", stats->prepare);
     ms("  Card policy checks: ", stats->policy);
@@ -64,9 +64,9 @@ void rockusb_perf_write_show(const struct rockusb_write_stats *stats) {
     ms("  Memory comparison: ", stats->compare);
 #endif
 #if EMMC_WL_TUNED_VERIFY
-    rockusb_log_dec("Reused EXT_CSD checks: ", stats->policy_cached, " requests");
+    os_log_dec("Reused EXT_CSD checks: ", stats->policy_cached, " requests");
 #if EMMC_WL_COMPACT_POLICY
-    rockusb_log_dec("CMD23 replaces pre-CMD13: ", stats->policy_cmd23, " requests");
+    os_log_dec("CMD23 replaces pre-CMD13: ", stats->policy_cmd23, " requests");
 #endif
 #endif
     ms("Storage total: ", stats->storage);

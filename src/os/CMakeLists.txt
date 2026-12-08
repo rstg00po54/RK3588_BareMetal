@@ -12,6 +12,8 @@ if(LOADER_DISPLAY)
     target_link_libraries(os PRIVATE display_resident)
 endif()
 
+add_subdirectory(kernel)
+add_subdirectory(log)
 add_subdirectory(rockusb)
 add_subdirectory(shell)
 add_subdirectory(fs)

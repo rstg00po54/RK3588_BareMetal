@@ -1,4 +1,4 @@
-#include "rockusb/internal.h"
+#include "internal.h"
 #include "usb_identity.h"
 
 unsigned storage_ready;
@@ -79,7 +79,7 @@ void usb_main(void) {
     extern const unsigned char _start[];
     pc = (uintptr_t)_start;
     raw_text("\r\n================= RK3588 OS =================\r\n");
-    rockusb_log_reset();
+    os_log_reset();
 #ifdef LOADER_BUILD_TAG
     msg("Build tag: " LOADER_BUILD_TAG "\n");
 #endif
@@ -340,7 +340,7 @@ usb_start:
             msg("reboot: USB halt not confirmed; refusing reset\n");
             goto fail;
         }
-        rockusb_system_reboot();
+        system_reboot();
         goto fail;
     }
     if (hot_jump == 2 && hot_state == 2 && hot_cpu_ok() && hot_guards() &&
@@ -400,5 +400,5 @@ shell_only:
         goto usb_start;
     }
     reboot_pending = 0;
-    rockusb_system_reboot();
+    system_reboot();
 }
