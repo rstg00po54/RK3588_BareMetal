@@ -2,7 +2,7 @@
 
 ## 最新基线：无 BootROM 返回
 
-2026-12-02 实测：V4 DDR + 自研 EP0 USB 接管 + 常驻 Loader v11.1。CODE471 为 64904 字节；4 GiB、四通道训练、CRC32 上传 CODE472、eMMC 8 bit SDR、RockUSB 枚举均通过。LBA 0 起 1024 扇区读取与参考数据 SHA256 一致。使用根目录 README 中的 `-DDDR_NO_RETURN=ON` 构建及 `tools/direct-boot.py`。以下为历史 DDR 测试记录。
+2026-12-02 实测：V4 DDR + 自研 EP0 USB 接管 + 常驻 Loader v11.1。CODE471 为 64904 字节；4 GiB、四通道训练、CRC32 上传 CODE472、eMMC 8 bit SDR、RockUSB 枚举均通过。LBA 0 起 1024 扇区读取与参考数据 SHA256 一致。这是历史基线，不是当前构建命令。当前统一 Loader 的构建和 RAM 启动见根目录 README。以下为历史 DDR 测试记录。
 
 ## 已验证的板卡基线
 
@@ -15,7 +15,9 @@ RK3588S，LPDDR4X，四个 16 位单 Rank 通道，容量识别为 4 GiB，目�
 
 以上结论仅适用于当前实测板卡，不代表全容量内存测试、频率独立测量、长期稳定性、其他板卡兼容性、安全策略或存储写入验证已经完成。该历史阶段使用原厂 USBPlug；已由上述自研 USB 基线覆盖。
 
-## 编译
+## 历史编译（仅在旧 worktree 复现）
+
+当前构建使用根目录 CMake。以下旧脚本已移出当前分支，先按 [归档索引](../../../archive/build/README.md) 检出对应历史版本。
 
 在仓库根目录执行，需要 GNU AArch64 交叉编译工具链及 `reference/rkbin` 中现有的打包工具。
 
