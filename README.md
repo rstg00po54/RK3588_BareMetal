@@ -42,6 +42,8 @@ sudo build/preset-ddr/host/rkboot/rkboot run-emmc
 
 `boot`、`run` 和 `run-emmc` 在传输或启动请求结束后退出，不等待下一阶段 USB 枚举。`ls` 独立显示 MASKROM / LOADER / OS（无法匹配则 UNKNOWN），实际运行结果由 UART 或后续查询确认。启动前的设备连接、协议 ACK 和写盘读回验证仍保留。
 
+当前 USB 身份：MASKROM `2207:350b`、LOADER `1209:000e`、OS `1209:000f`。后两组是 pid.codes 私人测试 PID（非全局唯一，不用于对外分发或量产），统一定义在 `src/include/usb_identity.h`。升级时同时重建 Loader、OS 和 rkboot，按各自 ID 绑定 WinUSB；旧的 `tools/direct-boot.py` 等历史 DDRUSBN1 救援流程仍针对旧固件，不用于当前统一 Loader。新身份不兼容依赖原厂 VID/PID 的工具。
+
 四个核心产物：loader.bin、os.bin、loader.img（RKNS，LBA64）、os.img（RLB1，LBA2048）。
 
 SRAM Loader 增加 UART2 Shell（沿用现有串口 1500000 8N1 配置）。进入命令模式后显示 `loader> `，支持 `help`、`info`、`emmc`、`boot` / `run-emmc`、`cancel`、`version`。USB 命令协议保持不变；串口 `boot` 显式读取并校验 LBA2048 的 OS，成功才进入 OS Shell。USB 暂存镜像必须先完成或显式 cancel；部分写入或错误时拒绝串口存储操作。串口不提供写盘命令。UART Shell 代码待编译及实机验证。

@@ -23,6 +23,7 @@
 #include <readline/history.h>
 #endif
 #include "loader_memory_map.h"
+#include "usb_identity.h"
 #include "loader_flash_image.h"
 
 /* 主机平台适配：保持 RockUSB 协议和写入保护完全一致。 */
@@ -95,9 +96,22 @@ static void put32(unsigned char *p, uint32_t v) {
     for (unsigned n = 0; n < 4; ++n)
         p[n] = (unsigned char)(v >> (8 * n));
 }
-static int own_loader(const struct libusb_device_descriptor *d) {
-    return d->idVendor == 0x2207 && d->idProduct == 0x350b && (d->bcdUSB & 1) &&
-           d->bcdDevice >= 0x0900;
+/* Keep the ROM descriptor guard so legacy OS firmware is not a ROM target. */
+static int rom_device(const struct libusb_device_descriptor *d) {
+    return d->idVendor == RK_USB_ROM_VID && d->idProduct == RK_USB_ROM_PID &&
+           !(d->bcdUSB & 1);
+}
+static int loader_device(const struct libusb_device_descriptor *d) {
+    return d->idVendor == RK_USB_DEV_VID && d->idProduct == RK_USB_LOADER_PID;
+}
+static int own_os(const struct libusb_device_descriptor *d) {
+    return d->idVendor == RK_USB_DEV_VID && d->idProduct == RK_USB_OS_PID &&
+           d->bcdDevice >= 0x1101;
+}
+static int related_device(const struct libusb_device_descriptor *d) {
+    return (d->idVendor == RK_USB_ROM_VID && d->idProduct == RK_USB_ROM_PID) ||
+           (d->idVendor == RK_USB_DEV_VID &&
+            (d->idProduct == RK_USB_LOADER_PID || d->idProduct == RK_USB_OS_PID));
 }
 static int open_loader(libusb_context *ctx, struct link *l) {
     libusb_device **list = NULL, *found = NULL;
@@ -107,7 +121,7 @@ static int open_loader(libusb_context *ctx, struct link *l) {
         return -1;
     for (ssize_t i = 0; i < n; ++i) {
         struct libusb_device_descriptor d;
-        if (!libusb_get_device_descriptor(list[i], &d) && own_loader(&d)) {
+        if (!libusb_get_device_descriptor(list[i], &d) && own_os(&d)) {
             found = list[i];
             ++matches;
         }
@@ -138,7 +152,7 @@ static int open_loader(libusb_context *ctx, struct link *l) {
     }
     libusb_free_device_list(list, 1);
     if (rc || !l->dev) {
-        fprintf(stderr, "需要唯一的自研 V9+ Loader，找到 %u 台；检查 USB 和权限。\n", matches);
+        fprintf(stderr, "需要唯一的自研 OS，找到 %u 台；检查 USB 和权限。\n", matches);
         return -1;
     }
     rc = libusb_claim_interface(l->dev, 0);
@@ -152,11 +166,11 @@ static int open_loader(libusb_context *ctx, struct link *l) {
 }
 /* Match the USB stage identifiers used by find_stage(). No device I/O. */
 static const char *device_mode(const struct libusb_device_descriptor *d) {
-    if (d->idVendor == 0x1209 && d->idProduct == 0x0447)
+    if (loader_device(d))
         return "LOADER";
-    if (d->idVendor == 0x2207 && d->idProduct == 0x350b && !(d->bcdUSB & 1))
+    if (rom_device(d))
         return "MASKROM";
-    if (own_loader(d) && d->bcdDevice >= 0x1101)
+    if (own_os(d))
         return "OS";
     return "UNKNOWN";
 }
@@ -169,8 +183,7 @@ static int list_devices(libusb_context *ctx) {
         struct libusb_device_descriptor d;
         if (libusb_get_device_descriptor(list[i], &d))
             continue;
-        if ((d.idVendor == 0x2207 && d.idProduct == 0x350b) ||
-            (d.idVendor == 0x1209 && d.idProduct == 0x0447))
+        if (related_device(&d))
             printf("%03u:%03u %04x:%04x %s\n", libusb_get_bus_number(list[i]),
                    libusb_get_device_address(list[i]), d.idVendor, d.idProduct,
                    device_mode(&d));
@@ -716,9 +729,9 @@ static void download_progress(const char *name, unsigned done, unsigned total) {
 }
 static const char *usb_stage_name(int stage) {
     switch (stage) {
-        case 0: return "MaskROM 2207:350b";
-        case 1: return "SRAM Loader 1209:0447";
-        case 2: return "DDR OS 2207:350b (自研协议)";
+        case 0: return "MaskROM " RK_USB_ROM_ID;
+        case 1: return "SRAM Loader " RK_USB_LOADER_ID;
+        case 2: return "DDR OS " RK_USB_OS_ID;
         case 3: return "SRAM Loader / DDR OS";
         default: return "未知阶段";
     }
@@ -726,7 +739,7 @@ static const char *usb_stage_name(int stage) {
 /* Keep the callback short: no USB open, transfer, or enumeration in it.
  * This CLI has one libusb event-handling thread (the calling thread). */
 struct usb_watch {
-    libusb_hotplug_callback_handle callbacks[2];
+    libusb_hotplug_callback_handle callbacks[3];
     unsigned registered;
     unsigned changed;
 };
@@ -744,10 +757,14 @@ static void usb_watch_stop(libusb_context *ctx, struct usb_watch *watch) {
         libusb_hotplug_deregister_callback(ctx, watch->callbacks[--watch->registered]);
 }
 static int usb_watch_start(libusb_context *ctx, struct usb_watch *watch) {
-    const int ids[2][2] = {{0x2207, 0x350b}, {0x1209, 0x0447}};
+    const int ids[][2] = {
+        {RK_USB_ROM_VID, RK_USB_ROM_PID},
+        {RK_USB_DEV_VID, RK_USB_LOADER_PID},
+        {RK_USB_DEV_VID, RK_USB_OS_PID}
+    };
     if (!libusb_has_capability(LIBUSB_CAP_HAS_HOTPLUG))
         return 0;
-    for (unsigned i = 0; i < 2; ++i) {
+    for (unsigned i = 0; i < sizeof ids / sizeof ids[0]; ++i) {
         int rc = libusb_hotplug_register_callback(
             ctx, LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED | LIBUSB_HOTPLUG_EVENT_DEVICE_LEFT,
             0, ids[i][0], ids[i][1], LIBUSB_HOTPLUG_MATCH_ANY,
@@ -822,12 +839,10 @@ static int find_stage(libusb_context *ctx, int stage, unsigned seconds,
             struct libusb_device_descriptor d;
             if (libusb_get_device_descriptor(list[i], &d))
                 continue;
-            int rock = d.idVendor == 0x2207 && d.idProduct == 0x350b;
-            int ep0 = d.idVendor == 0x1209 && d.idProduct == 0x0447;
-            int match = (stage == 0 && rock && !(d.bcdUSB & 1)) || (stage == 1 && ep0) ||
-                        ((stage == 2 || stage == 3) && own_loader(&d) && d.bcdDevice >= 0x1101) ||
-                        (stage == 3 && ep0);
-            if (!rock && !ep0)
+            int match = (stage == 0 && rom_device(&d)) ||
+                        ((stage == 1 || stage == 3) && loader_device(&d)) ||
+                        ((stage == 2 || stage == 3) && own_os(&d));
+            if (!related_device(&d))
                 continue;
             if (report && !match) {
                 usb_elapsed();
@@ -1248,14 +1263,22 @@ static int selftest(void) {
         return 1;
     d.bcdUSB = 0x0201;
     d.bcdDevice = 0x1101;
-    if (strcmp(device_mode(&d), "OS"))
+    if (strcmp(device_mode(&d), "UNKNOWN") || rom_device(&d) || own_os(&d))
+        return 1;
+    d.idVendor = RK_USB_DEV_VID;
+    d.idProduct = RK_USB_OS_PID;
+    if (strcmp(device_mode(&d), "OS") || !related_device(&d))
         return 1;
     d.bcdDevice = 0x0900;
     if (strcmp(device_mode(&d), "UNKNOWN"))
         return 1;
-    d.idVendor = 0x1209;
-    d.idProduct = 0x0447;
-    if (strcmp(device_mode(&d), "LOADER"))
+    d.idProduct = RK_USB_LOADER_PID;
+    d.bcdUSB = 0x0200;
+    d.bcdDevice = 0x0100;
+    if (strcmp(device_mode(&d), "LOADER") || !related_device(&d))
+        return 1;
+    d.idProduct = 0x0447; /* obsolete loader ID */
+    if (strcmp(device_mode(&d), "UNKNOWN") || related_device(&d))
         return 1;
     unsigned char p[31];
     cbw_make(p, 0x12345678u, 0x25, 0, 0, 0x11223344u, 32768, 10);

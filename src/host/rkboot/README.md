@@ -1,5 +1,7 @@
 # rkboot 自研主机工具（历史记录与当前入口）
 
+当前统一 Loader 的 USB 标识与操作流程以仓库根 README 为准：MASKROM `2207:350b`、LOADER `1209:000e`、OS `1209:000f`（后两组仅限私人测试）。以下旧 CODE471/CODE472 示例属于历史记录。
+
 当前统一 Loader 分支：`boot loader.bin`、`run os.bin`、`run-emmc` 都不等待执行后的 USB 枚举；使用 `ls` 独立查看 MASKROM / LOADER / OS，实际执行由 UART 或后续查询确认。`boot` 与 `run` 使用 KB/百分比下载进度。下文旧 CODE471/CODE472、双镜像及等待枚举内容是历史记录，当前启动流程以仓库根 README 为准。
 
 当前为 Linux / Windows C11/libusb-1.0 版本，独立编译，不依赖 rkdeveloptool 的源码、程序或 Python。只连接唯一的自研 V9+ Loader，检查 USB 描述符及接口。新增 MaskROM 下载、CODE472 热更新；新增应用上传、MIPI 入口与 USB Shell；Windows 使用 MSYS2 UCRT64 原生编译，USB 连接仍需实机验证；详见 [Windows开发与USB连接](../../../docs/使用手册/Windows开发与USB连接.md)。

@@ -1,3 +1,4 @@
+#include "../include/usb_identity.h"
 /* Unified SRAM loader: explicit host commands, never automatic OS boot. */
 #include <stdint.h>
 #include "loader_memory_map.h"
@@ -189,8 +190,10 @@ static int reject4(void) {
     return cmd4(0, 4, 0, 0, 0) && arm4();
 }
 
-static const unsigned char dev4[] = {18,   1,    0,    2, 0, 0, 0, 64, 0x09,
-                                     0x12, 0x47, 0x04, 0, 1, 0, 0, 0,  1};
+static const unsigned char dev4[] = {18, 1, 0, 2, 0, 0, 0, 64,
+                                     RK_USB_ID_BYTES(RK_USB_DEV_VID),
+                                     RK_USB_ID_BYTES(RK_USB_LOADER_PID),
+                                     0, 1, 0, 0, 0, 1};
 static const unsigned char cfg4[] = {9, 2, 18, 0, 1, 1, 0, 0x80, 50, 9, 4, 0, 0, 0, 0xff, 0, 0, 0};
 static const unsigned char qual4[] = {10, 6, 0, 2, 0, 0, 0, 64, 1, 0};
 static int reply4(const unsigned char *p, unsigned n, unsigned len, unsigned other) {
@@ -507,7 +510,7 @@ static int shell_service(void) {
                 "version    Loader version\n");
             break;
         case LS_INFO:
-            msg("SRAM Loader / USB 1209:0447\n");
+            msg("SRAM Loader / USB " RK_USB_LOADER_ID "\n");
 #if defined(LOADER_FLASH_WRITE) && LOADER_FLASH_WRITE
             msg("eMMC flash commands: enabled\n");
 #else
@@ -623,7 +626,7 @@ void direct_usb_main(void) {
         goto fail;
     msg("DDR EP0 TRB ARMED\n");
     wr(DCTL, rd(DCTL) | RUN);
-    msg("unified loader command mode 1209:0447\n");
+    msg("unified loader command mode " RK_USB_LOADER_ID "\n");
     loader_shell_start();
     for (;;) {
         int rc = poll_ep();

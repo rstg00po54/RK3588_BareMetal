@@ -15,9 +15,10 @@ BASE = 0x05000000
 
 
 def find_loader():
-    devices = [d for d in usb.core.find(find_all=True, idVendor=0x2207,
-                                       idProduct=0x350b)
-               if d.bcdUSB & 1 and d.bcdDevice >= 0x0900]
+    # Shared pid.codes private-test ID; not a unique production allocation.
+    devices = [d for d in usb.core.find(find_all=True, idVendor=0x1209,
+                                       idProduct=0x000f)
+               if d.bcdDevice >= 0x1101]
     if len(devices) != 1:
         raise RuntimeError(f"expected one V9+ loader, found {len(devices)}")
     dev = devices[0]

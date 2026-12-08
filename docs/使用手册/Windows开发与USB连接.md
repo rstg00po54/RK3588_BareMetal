@@ -33,7 +33,7 @@ ctest --test-dir build/windows --output-on-failure
 
 ## 连接 RK3588
 
-关闭 VMware 和原厂烧写工具，正常上电后连接板卡。当前 rockusb.sys 不是 libusb 的 WinUSB 后端。使用 https://zadig.akeo.ie/ 的 Zadig，Options → List All Devices，核对 USB ID 为 2207:350b 后，仅给该设备安装 WinUSB。不要修改 USB Hub 或其他外设。安装可能影响原厂 Windows 烧写工具；可通过设备管理器重新选择原厂驱动或原厂安装程序恢复。MaskROM 和自研 Loader 使用同一 VID/PID，但不同模式或接口实例仍需核对绑定；旧 EP0 路径 1209:0447 可能需要单独绑定。
+关闭 VMware 和原厂烧写工具，正常上电后连接板卡。当前 rockusb.sys 不是 libusb 的 WinUSB 后端。使用 https://zadig.akeo.ie/ 的 Zadig，Options → List All Devices，核对 USB ID 为 2207:350b 后，仅给该设备安装 WinUSB。不要修改 USB Hub 或其他外设。安装可能影响原厂 Windows 烧写工具；可通过设备管理器重新选择原厂驱动或原厂安装程序恢复。三个阶段使用独立 VID/PID：MASKROM `2207:350b`、LOADER `1209:000e`、OS `1209:000f`。在 Zadig 中对每个实际出现的 ID 单独绑定 WinUSB。后两组是 [pid.codes 私人测试 PID](https://pid.codes/1209/000E/)，不具有全局唯一性，不能用于对外分发或量产；正式发布前需要申请专用 PID。旧固件的 `1209:0447` 或 OS 的 `2207:350b` 不再作为新自研设备接受；请同步重建 Loader、OS 和 rkboot，并通过 MaskROM RAM 启动验证。OS 协议不变，但依赖原厂 VID/PID 的工具不再直接识别新 OS。
 
 先执行无写入验证：
 

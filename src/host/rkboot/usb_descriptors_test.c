@@ -13,7 +13,7 @@ int main(void) {
     struct usb_setup_packet s;
     usb_setup_decode(setup, &s);
     CHECK(s.bm == 0x80 && s.request == 6 && s.value == 0x0200 && s.index == 0 && s.length == 256);
-    const uint8_t dev[] = {18, 1, 1, 2, 0, 0, 0, 64, 7, 0x22, 0x0b, 0x35, 1, 0x11, 1, 2, 0, 1};
+    const uint8_t dev[] = {18, 1, 1, 2, 0, 0, 0, 64, 9, 0x12, 0x0f, 0x00, 1, 0x11, 1, 2, 0, 1};
     const uint8_t hs[] = {9, 2, 32, 0, 1, 1, 0, 0x80, 50, 9, 4, 0,    0, 2, 0xff, 6,
                           5, 0, 7,  5, 1, 2, 0, 2,    0,  7, 5, 0x81, 2, 0, 2,    0};
     const uint8_t fs[] = {9, 2, 32, 0, 1, 1, 0,  0x80, 50, 9, 4, 0,    0, 2,  0xff, 6,
@@ -39,7 +39,7 @@ int main(void) {
     const uint8_t lang[] = {4, 3, 9, 4};
     CHECK(usb_string_descriptor_lookup(0, 0, &v) && v.size == sizeof(lang) &&
           !memcmp(v.data, lang, sizeof(lang)) && !v.other_speed);
-    const char *names[] = {"RK3588 BareMetal", "Resident Loader"};
+    const char *names[] = {"RK3588 BareMetal", "RK3588 OS"};
     for (unsigned i = 0; i < 2; ++i) {
         unsigned n = (unsigned)strlen(names[i]);
         CHECK(usb_string_descriptor_lookup(i + 1, 0x0409, &v) && v.size == 2 + 2 * n &&
