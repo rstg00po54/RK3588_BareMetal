@@ -4,16 +4,19 @@
 
 ## WSL 中交叉编译 Windows 版（已有 MinGW-w64 和 libusb）
 
+Windows libusb 1.0.30 的可选热插拔后端存在设备列表缓存问题（[上游 #1920](https://github.com/libusb/libusb/issues/1920)），统一使用同版本非热插拔构建，实际扫描间隔 200ms；Linux 热插拔不变。已有热插拔库保留在原安装目录，新的轮询库独立安装。
+
 在仓库根目录执行：
 
 ```sh
+bash tools/build-libusb-win.sh
 cmake --preset rkboot-win
 cmake --build --preset rkboot-win -j
 cmake --install build/rkboot-win
 /mnt/c/rkboot/rkboot.exe selftest
 ```
 
-该预设只构建上位机，不构建 ARM64 固件；使用 x86_64-w64-mingw32-gcc 和 Windows x64 版 libusb 静态库，默认库目录为 `$HOME/.local/rkboot-win64-1.0.30`。如库安装在其他目录，可在配置时追加 `-DRKBOOT_LIBUSB_ROOT=/实际路径`。安装位置默认 `/mnt/c/rkboot`，编译本身不会覆盖现有安装，只有执行 install 才复制 exe。交叉编译得到的 Windows 测试程序不直接作为 Linux 原生测试运行。
+该预设只构建上位机，不构建 ARM64 固件；使用 x86_64-w64-mingw32-gcc 和 Windows x64 版 libusb 静态库，默认库目录为 `$HOME/.local/rkboot-win64-1.0.30-poll`。如库安装在其他目录，可在配置时追加 `-DRKBOOT_LIBUSB_ROOT=/实际路径`。安装位置默认 `/mnt/c/rkboot`，编译本身不会覆盖现有安装，只有执行 install 才复制 exe。交叉编译得到的 Windows 测试程序不直接作为 Linux 原生测试运行。等待命令启动时应显示 `200ms 轮询`；如果仍显示热插拔缓存警告，检查 CMake 的 RKBOOT_LIBUSB_ROOT 并重新链接。
 
 ## 安装及编译
 

@@ -26,7 +26,7 @@
         "RKBOOT_HOST_ONLY": "ON",
         "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/x86_64-mingw-toolchain.cmake",
         "CMAKE_BUILD_TYPE": "Release",
-        "RKBOOT_LIBUSB_ROOT": "$env{HOME}/.local/rkboot-win64-1.0.30",
+        "RKBOOT_LIBUSB_ROOT": "$env{HOME}/.local/rkboot-win64-1.0.30-poll",
         "CMAKE_INSTALL_PREFIX": "/mnt/c/rkboot"
       }
     }

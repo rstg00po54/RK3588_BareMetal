@@ -822,6 +822,16 @@ static int find_stage(libusb_context *ctx, int stage, unsigned seconds,
     unsigned scans = 0;
     int result = -1;
     int event_mode = usb_watch_start(ctx, &watch);
+#ifdef _WIN32
+    /* libusb 1.0.30 Windows hotplug builds return a cached device list.
+     * Repeated list calls do not force enumeration (upstream #1920).
+     * The supported WSL cross-build uses the non-hotplug backend. */
+    if (libusb_has_capability(LIBUSB_CAP_HAS_HOTPLUG)) {
+        usb_elapsed();
+        fputs("警告：当前 Windows libusb 使用热插拔缓存，可能漏掉设备切换。"
+              "建议使用 tools/build-libusb-win.sh 重建轮询版。\n", stderr);
+    }
+#endif
     usb_elapsed();
     fprintf(stderr, "等待 %s（%u 秒，%s）\n", usb_stage_name(stage), seconds,
             event_mode ? "热插拔事件 + 兜底扫描" : "200ms 轮询");
