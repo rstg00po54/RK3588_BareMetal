@@ -677,46 +677,108 @@ static int shell_loop(struct link *l) {
 #endif
     return rc < 0 ? -1 : 0;
 }
-/* 仅允许单个相关设备，避免枚举切换期间操作其他板卡。 */
+/* Use a monotonic clock on both native Windows and Linux/WSL. */
+static uint64_t usb_clock_ms(void) {
+#ifdef _WIN32
+    return (uint64_t)GetTickCount64();
+#else
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now))
+        return 0;
+    return (uint64_t)now.tv_sec * 1000u + (uint64_t)now.tv_nsec / 1000000u;
+#endif
+}
+static void usb_elapsed(uint64_t start) {
+    uint64_t now = usb_clock_ms();
+    uint64_t elapsed = now >= start ? now - start : 0;
+    fprintf(stderr, "[%" PRIu64 ".%03" PRIu64 "s] USB: ", elapsed / 1000u, elapsed % 1000u);
+}
+static const char *usb_stage_name(int stage) {
+    switch (stage) {
+        case 0: return "MaskROM 2207:350b";
+        case 1: return "SRAM Loader 1209:0447";
+        case 2: return "DDR OS 2207:350b (自研协议)";
+        case 3: return "SRAM Loader / DDR OS";
+        default: return "未知阶段";
+    }
+}
+/* 仅允许单个相关设备，避免枚举切换期间操作其他板卡。
+ * 保留原扫描次数、200ms 间隔和目标识别条件；日志只用于诊断。 */
 static int find_stage(libusb_context *ctx, int stage, unsigned seconds,
                       libusb_device_handle **handle) {
-    fprintf(stderr, "USB 阶段 %d: 开始扫描设备（目标等待 %u 秒）\n", stage, seconds);
+    uint64_t started = usb_clock_ms(), last_report = started;
+    usb_elapsed(started);
+    fprintf(stderr, "等待 %s（扫描预算 %u 秒）\n", usb_stage_name(stage), seconds);
     for (unsigned attempt = 0; attempt <= seconds * 5; ++attempt) {
         libusb_device **list = NULL, *found = NULL;
-        if (!attempt)
-            fputs("USB: libusb_get_device_list...\n", stderr);
+        if (!attempt) {
+            usb_elapsed(started);
+            fputs("libusb_get_device_list...\n", stderr);
+        }
         ssize_t n = libusb_get_device_list(ctx, &list);
         unsigned targets = 0;
         if (n < 0) {
-            fprintf(stderr, "USB 扫描失败: %s\n", libusb_error_name((int)n));
+            usb_elapsed(started);
+            fprintf(stderr, "扫描失败: %s\n", libusb_error_name((int)n));
             return -1;
         }
-        if (!attempt)
-            fprintf(stderr, "USB: 扫描完成，共 %zd 台设备\n", n);
+        uint64_t now = usb_clock_ms();
+        int report = !attempt || (now >= last_report && now - last_report >= 1000u) ||
+                     (!now && attempt % 5u == 0u);
+        if (report) {
+            last_report = now;
+            usb_elapsed(started);
+            fprintf(stderr, "扫描完成，共 %zd 台设备\n", n);
+        }
         for (ssize_t i = 0; i < n; ++i) {
             struct libusb_device_descriptor d;
-            if (libusb_get_device_descriptor(list[i], &d))
+            int desc_rc = libusb_get_device_descriptor(list[i], &d);
+            if (desc_rc) {
+                if (report)
+                    fprintf(stderr, "    %03u:%03u 描述符读取失败: %s\n",
+                            libusb_get_bus_number(list[i]), libusb_get_device_address(list[i]),
+                            libusb_error_name(desc_rc));
                 continue;
+            }
             int rock = d.idVendor == 0x2207 && d.idProduct == 0x350b;
             int ep0 = d.idVendor == 0x1209 && d.idProduct == 0x0447;
+            int match = (stage == 0 && rock && !(d.bcdUSB & 1)) || (stage == 1 && ep0) ||
+                        ((stage == 2 || stage == 3) && own_loader(&d) && d.bcdDevice >= 0x1101) ||
+                        (stage == 3 && ep0);
+            if (report) {
+                const char *kind = ep0 ? "SRAM Loader" : own_loader(&d) ? "自研 OS" :
+                                   rock && !(d.bcdUSB & 1) ? "MaskROM 候选" :
+                                   rock ? "其他 RockUSB" : "其他设备";
+                fprintf(stderr, "    %03u:%03u %04x:%04x USB=%04x DEV=%04x %s%s\n",
+                        libusb_get_bus_number(list[i]), libusb_get_device_address(list[i]),
+                        (unsigned)d.idVendor, (unsigned)d.idProduct,
+                        (unsigned)d.bcdUSB, (unsigned)d.bcdDevice, kind, match ? " [目标]" : "");
+            }
             if (!rock && !ep0)
                 continue;
             ++targets;
-            if ((stage == 0 && rock && !(d.bcdUSB & 1)) || (stage == 1 && ep0) ||
-                ((stage == 2 || stage == 3) && own_loader(&d) && d.bcdDevice >= 0x1101) ||
-                (stage == 3 && ep0))
+            if (match)
                 found = list[i];
         }
         int rc = -1;
         if (targets == 1 && found) {
-            fprintf(stderr, "USB 阶段 %d: 打开 %03u:%03u...\n", stage, libusb_get_bus_number(found),
-                    libusb_get_device_address(found));
+            usb_elapsed(started);
+            fprintf(stderr, "发现 %s，打开 %03u:%03u...\n", usb_stage_name(stage),
+                    libusb_get_bus_number(found), libusb_get_device_address(found));
             rc = libusb_open(found, handle);
+            usb_elapsed(started);
             if (rc)
-                fprintf(stderr, "USB 打开失败: %s\n", libusb_error_name(rc));
+                fprintf(stderr, "打开失败: %s\n", libusb_error_name(rc));
+            else
+                fputs("打开成功\n", stderr);
+        } else if (report && targets <= 1) {
+            usb_elapsed(started);
+            fputs(targets ? "发现 RK3588 相关设备，但不是目标阶段；继续等待\n" :
+                            "尚未发现 RK3588 相关设备；继续等待枚举/WSL attach\n", stderr);
         }
         libusb_free_device_list(list, 1);
         if (targets > 1) {
+            usb_elapsed(started);
             fputs("检测到多个相关 USB 设备，拒绝继续。\n", stderr);
             return -1;
         }
@@ -725,7 +787,8 @@ static int find_stage(libusb_context *ctx, int stage, unsigned seconds,
         if (attempt < seconds * 5)
             wait_200ms();
     }
-    fprintf(stderr, "等待 USB 阶段 %d 超时；检查串口。\n", stage);
+    usb_elapsed(started);
+    fprintf(stderr, "等待 %s 超时；检查串口、usbipd list 和 WSL lsusb。\n", usb_stage_name(stage));
     return -1;
 }
 static int control_exact(libusb_device_handle *dev, uint8_t type, uint8_t request, uint16_t value,
@@ -741,6 +804,9 @@ static int command_loader(libusb_context *ctx, libusb_device_handle **dev, unsig
     unsigned char sig[8];
     if (find_stage(ctx, 1, seconds, dev))
         return -1;
+    uint64_t started = usb_clock_ms();
+    usb_elapsed(started);
+    fputs("检查 SRAM Loader EP0 签名...\n", stderr);
     if (control_exact(*dev, 0xc0, 0x51, 0, 0, sig, sizeof sig) ||
         memcmp(sig, "DDRUSBN2", sizeof sig)) {
         fputs("统一 Loader V2 签名不符。\n", stderr);
@@ -748,6 +814,8 @@ static int command_loader(libusb_context *ctx, libusb_device_handle **dev, unsig
         *dev = NULL;
         return -1;
     }
+    usb_elapsed(started);
+    fputs("EP0 签名 DDRUSBN2 确认成功\n", stderr);
     return 0;
 }
 static int direct_boot(libusb_context *ctx, const char *first) {
