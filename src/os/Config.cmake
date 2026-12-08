@@ -1,6 +1,5 @@
 # 常驻 OS 配置；eMMC 运行模式及写擦窗口由 emmc_config 管理。
 option(LOADER_VERBOSE_LOG "Verbose register and USB protocol logs at boot" OFF)
-option(OS_ROCKUSB "Enable OS RockUSB service" ON)
 option(LOADER_DISPLAY "Experimental resident EBF410125 display" OFF)
 # Runtime storage and legacy self-update are always enabled.
 
@@ -22,8 +21,7 @@ target_compile_definitions(os_config INTERFACE
     LOADER_DDR_RESIDENT=1 LOADER_IRAM=0 LOADER_USB_LEGACY=0
     LOADER_USB_MST23=1 LOADER_USB_DMA_DDR=1
     LOADER_VERBOSE_LOG=$<BOOL:${LOADER_VERBOSE_LOG}>
-    LOADER_DISPLAY=$<BOOL:${LOADER_DISPLAY}>
-    OS_ROCKUSB=$<BOOL:${OS_ROCKUSB}>)
+    LOADER_DISPLAY=$<BOOL:${LOADER_DISPLAY}>)
 target_compile_definitions(os_config INTERFACE LOADER_SELF_UPDATE=1)
 target_compile_options(os_config INTERFACE ${loader_tag_flags})
 target_include_directories(os_config INTERFACE

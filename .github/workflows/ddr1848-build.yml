@@ -79,15 +79,6 @@ jobs:
           rm bin/{loader.bin,os.bin,loader.img,os.img}
           cmake --build . --target idb-image emmc-payload -j2
           sha256sum -c /tmp/firmware-before.sha
-      - name: OS without RockUSB
-        run: |
-          cmake -S . -B build/os-no-usb -DOS_ROCKUSB=OFF
-          cmake --build build/os-no-usb --target os-firmware -j2
-          aarch64-linux-gnu-nm build/os-no-usb/obj/os.elf > /tmp/os-no-usb-symbols
-          if grep -E ' [Tt] (poll_ep|bulk_event|rk3588_dwc3_read)$' /tmp/os-no-usb-symbols; then
-            echo "Unexpected USB implementation in OS without RockUSB"
-            exit 1
-          fi
       - name: 原厂指令对照测试
         run: python3 src/drivers/ddr/tests/test_vendor1848_tempmap.py
       - name: eMMC 主机模型测试

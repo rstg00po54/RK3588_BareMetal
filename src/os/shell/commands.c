@@ -91,21 +91,17 @@ void shell_command(const char *s) {
                  "load <trusted DAP1 file> | run app\r\n"
 #endif
                  "log info | log debug | log status | reboot\r\n"
-#if OS_ROCKUSB
                  "usb regs | usb probe\r\n"
-#endif
                  "cpu | mmu status | mmu test | cache test\r\n"
 #if EMMC_WL_TUNED_VERIFY
                  "cache emmc (read-only DMA verification experiment)\r\n"
 #endif
-#if OS_ROCKUSB
                  "usb fw (read-only DMA firewall snapshot)\r\n"
                  "usb retry8 | usb retry16 | usb retry8free | usb retry16free\r\n"
                  "usb retrybsp (16bit / no freeclk / GRF PIPE status)\r\n"
                  "USB retry only before configuration; free = bit30 set\r\n"
-#endif
                  "Ctrl-L: clear; Ctrl-C: cancel input\r\n"
-#if OS_ROCKUSB && EMMC_ADMA_FAST
+#if EMMC_ADMA_FAST
                  "perf | perf raw | perf clear\r\n"
 #if EMMC_WL_SECTORS
                  "perf write\r\n"
