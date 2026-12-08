@@ -1,18 +1,6 @@
 #include "internal.h"
 #include "usb_identity.h"
 
-#if EMMC_WL_SECTORS
-uint32_t wl_lba;
-unsigned wl_count;
-uint64_t wl_begin, wl_payload_done, wl_storage_done;
-unsigned wl_perf_bytes, wl_perf_pending;
-struct rockusb_write_stats write_perf;
-#endif
-#if defined(RK3588_EMMC_WRITE_TEST) && RK3588_EMMC_WRITE_TEST
-unsigned write_staged, write_offset;
-#endif
-unsigned hot_state, hot_size, hot_done, hot_jump;
-unsigned reboot_pending, app_pending;
 unsigned usb_service, usb_mmio_ok;
 unsigned usb_retry, usb_phy_width = 16, usb_freeclk = 0, usb_grf_phystatus;
 unsigned usb_events, usb_device_events;
@@ -23,48 +11,13 @@ uint32_t ep0_start_cmd[2];
 unsigned ep0_modify_count;
 unsigned bulk_out_resource, usb_recoveries;
 uint32_t usb_trace[16];
-uint32_t hot_crc;
-
-int hot_guards(void) {
-    for (unsigned i = 0; i < 16; ++i)
-        if (HOT_PRE[i] != MARK || HOT_POST[i] != MARK)
-            return 0;
-    return 1;
-}
-int hot_cpu_ok(void) {
-    return app_cpu_ok();
-}
-uint32_t hot_checksum(void) {
-    return loader_crc32((const volatile uint8_t *)HOT_BASE, hot_size);
-}
-
-int rock_csw(void) {
-    volatile unsigned char *p = rock_in();
-    usb_bot_encode_csw(p, S.tag, S.residue, (uint8_t)S.csw_status);
-    S.bulk_phase = 3;
-    S.in_len = USB_BOT_CSW_BYTES;
-    return bulk_xfer(3, USB_BOT_CSW_BYTES);
-}
-int rock_data(unsigned len) {
-    S.residue = 0;
-    S.csw_status = 0;
-    S.bulk_phase = 2;
-    S.in_len = len;
-    return bulk_xfer(3, len);
-}
-int app_install(unsigned id) {
-    if (id >= DDR_APP_COUNT || hot_state != 2 || hot_done != hot_size || !hot_cpu_ok() ||
-        !hot_guards() || hot_checksum() != hot_crc)
-        return 0;
-    return app_install_image(id, (const volatile uint8_t *)HOT_BASE, hot_size, hot_crc);
-}
 
 int rockusb_busy(void) {
     return usb_service && ((config_reported && S.bulk_phase != 1) ||
                            (rk3588_dwc3_read(CNT) & 0xfffcu));
 }
 int rockusb_active(void) { return usb_service != 0; }
-int rockusb_configured(void) { return config4 != 0 && usb_service; }
+int rockusb_configured(void) { return usb_config != 0 && usb_service; }
 int rockusb_can_reboot(void) {
     return !reboot_pending && !hot_jump && !app_pending && hot_state != 1;
 }
@@ -185,17 +138,17 @@ enum rockusb_result rockusb_start(void) {
         return ROCKUSB_FAULT;
     debug_msg("read buffer guard pass\n");
     debug_msg("hot slot 0x05000000; 64 kib\n");
-    if (!cmd4(0, 9, 0, 0, 0))
+    if (!endpoint_command(0, 9, 0, 0, 0))
         return ROCKUSB_FAULT;
     for (unsigned ep = 0; ep < 2; ++ep) {
-        if (!cmd4(ep, 1, 64 << 3, (ep << 25) | (1 << 8) | (1 << 10), 0) || !cmd4(ep, 2, 1, 0, 0))
+        if (!endpoint_command(ep, 1, 64 << 3, (ep << 25) | (1 << 8) | (1 << 10), 0) || !endpoint_command(ep, 2, 1, 0, 0))
             return ROCKUSB_FAULT;
     }
     for (unsigned ep = 2; ep <= 3; ++ep)
-        if (!cmd4(ep, 2, 1, 0, 0))
+        if (!endpoint_command(ep, 2, 1, 0, 0))
             return ROCKUSB_FAULT;
     rk3588_dwc3_write(0xc720, 3);
-    if (!arm4())
+    if (!ep0_receive_setup())
         return ROCKUSB_FAULT;
     debug_val("EP0 initial setup start result ", ep0_start_cmd[0]);
     usb_hw_debug_value("USB TXFIFO0 ", rk3588_dwc3_read(0xc300));

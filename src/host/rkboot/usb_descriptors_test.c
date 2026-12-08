@@ -1,6 +1,6 @@
 #include <stdio.h>
 #include <string.h>
-#include "usb_descriptors.h"
+#include "codec.h"
 #define CHECK(x)                                                                                   \
     do {                                                                                           \
         if (!(x)) {                                                                                \

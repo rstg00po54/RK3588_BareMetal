@@ -2,8 +2,7 @@
 #define ROCKUSB_INTERNAL_H
 #include <stdint.h>
 #include "rk3588_usb2_hw.h"
-#include "usb_bot.h"
-#include "usb_descriptors.h"
+#include "codec.h"
 #include "dwc3_ep.h"
 #include "rk3588_dwc3.h"
 #define USB 0xfc000000UL
@@ -16,7 +15,6 @@
 #include "kernel/system.h"
 #include "kernel/message.h"
 #include "rockusb/service.h"
-#include "rockusb/performance.h"
 #include "kernel/app_manager.h"
 #include "shell/shell.h"
 #if LOADER_DDR_RESIDENT
@@ -68,10 +66,18 @@
 #define HOT_POST ((volatile uint32_t *)(HOT_BASE + HOT_MAX))
 
 /* 保留 V2 的事件环，独立的固定 DDR TRB、SETUP、DATA 和状态区域。 */
-#define ring4 ((volatile uint32_t *)RING)
-#define trb4 ((volatile uint32_t *)USB_DMA_ADDR(0x200u))
-#define setup4 ((volatile unsigned char *)USB_DMA_ADDR(0x240u))
-#define data4 ((volatile unsigned char *)USB_DMA_ADDR(0x280u))
+#define event_ring ((volatile uint32_t *)RING)
+#define ep0_trb ((volatile uint32_t *)USB_DMA_ADDR(0x200u))
+#define ep0_setup_buffer ((volatile unsigned char *)USB_DMA_ADDR(0x240u))
+#define ep0_data_buffer ((volatile unsigned char *)USB_DMA_ADDR(0x280u))
+/* Values match the existing EP0 state machine and DMA state layout. */
+enum ep0_phase {
+    EP0_IDLE = 0,
+    EP0_SETUP = 1,
+    EP0_DATA = 2,
+    EP0_WAIT_STATUS = 3,
+    EP0_STATUS = 4
+};
 struct epstate {
     unsigned cursor, phase, config, reported, status_ep, three;
     unsigned setups, resets, connects, stalls;
@@ -80,16 +86,16 @@ struct epstate {
     unsigned in_len, csw_status, opcode;
 };
 #define S (*(volatile struct epstate *)USB_DMA_ADDR(0x300u))
-#define cursor4 S.cursor
-#define phase4 S.phase
-#define config4 S.config
+#define event_cursor S.cursor
+#define ep0_phase S.phase
+#define usb_config S.config
 #define config_reported S.reported
-#define status_ep4 S.status_ep
-#define three4 S.three
-#define setups4 S.setups
-#define resets4 S.resets
-#define connects4 S.connects
-#define stalls4 S.stalls
+#define ep0_status_endpoint S.status_ep
+#define ep0_has_data_stage S.three
+#define ep0_setup_count S.setups
+#define usb_reset_count S.resets
+#define usb_connect_count S.connects
+#define ep0_stall_count S.stalls
 /* EP1 OUT/IN 对应物理端点 2/3；各有独立 TRB 和缓冲区。 */
 #define BULK_LEN 512u
 #define BULK_OUT ((volatile uint32_t *)USB_DMA_ADDR(0x800u))
@@ -110,6 +116,18 @@ struct epstate {
 #define USB2_GRF 0xfd5d0000ul
 #define get_le usb_bot_get_le32
 #define put_le usb_bot_put_le32
+
+struct rockusb_read_stats {
+    uint64_t requests, bytes, dma, storage, usb_in, csw, total;
+    uint64_t first, last, max_dma;
+};
+struct rockusb_write_stats {
+    uint64_t requests, bytes, usb_out, prepare, program, ready, verify, storage, csw, total, first,
+        last;
+    uint64_t fill, readback, compare, policy_cached, policy, descriptor;
+    uint64_t fresh_policy, cached_policy, ext_prepare, ext_dma, ext_compare;
+    uint64_t policy_status, policy_cmd23, timing_reset, max_policy;
+};
 
 /* State owned by RockUSB; all accesses remain single-core. */
 #if EMMC_WL_SECTORS
@@ -152,10 +170,9 @@ int reset_device(void);
 void usb_hw_debug_value(const char *s, uint64_t v);
 
 /* Endpoint and transfer helpers; DMA layout is declared above. */
-void usb_diag(void);
-int end_transfer4(unsigned ep, unsigned resource);
-int cmd4(unsigned ep, unsigned cmd, uint32_t p0, uint32_t p1, uint32_t p2);
-int xfer4(unsigned ep, volatile unsigned char *buf, unsigned len, unsigned type);
+int endpoint_end_transfer(unsigned ep, unsigned resource);
+int endpoint_command(unsigned ep, unsigned cmd, uint32_t p0, uint32_t p1, uint32_t p2);
+int ep0_transfer(unsigned ep, volatile unsigned char *buf, unsigned len, unsigned type);
 int bulk_guards(void);
 int read_guards(void);
 int bulk_xfer(unsigned ep, unsigned len);
@@ -171,30 +188,17 @@ volatile unsigned char *rock_in(void);
 extern struct rockusb_read_stats read_perf;
 extern uint64_t perf_begin, perf_data, perf_csw, perf_dma;
 extern unsigned perf_bytes, perf_active;
-void perf_raw(void);
-void perf_show(void);
-#if EMMC_WL_SECTORS
-void perf_write_show(void);
-#endif
-void perf_clear(void);
 #endif
 
-/* Upload validation and command dispatch. */
+/* Upload validation and BOT responses. */
 #if LOADER_DDR_RESIDENT || LOADER_SELF_UPDATE
 unsigned boot_image_limit(void);
 #endif
 int hot_guards(void);
 int hot_cpu_ok(void);
 uint32_t hot_checksum(void);
-int app_install(unsigned id);
-int rock_csw(void);
-int rock_data(unsigned len);
-int hot_command(const volatile unsigned char *p, unsigned op);
-#if defined(RK3588_EMMC_WRITE_TEST) && RK3588_EMMC_WRITE_TEST
-int write_test_command(const volatile unsigned char *p, unsigned op);
-#endif
 int bulk_event(unsigned ep, unsigned type, unsigned st, uint32_t e);
-int arm4(void);
+int ep0_receive_setup(void);
 int poll_ep(void);
 
 #endif
