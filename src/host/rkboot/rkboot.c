@@ -688,9 +688,11 @@ static uint64_t usb_clock_ms(void) {
     return (uint64_t)now.tv_sec * 1000u + (uint64_t)now.tv_nsec / 1000000u;
 #endif
 }
-static void usb_elapsed(uint64_t start) {
+/* One origin for the entire invocation; phase-local clocks only throttle reports. */
+static uint64_t rkboot_started_ms;
+static void usb_elapsed(void) {
     uint64_t now = usb_clock_ms();
-    uint64_t elapsed = now >= start ? now - start : 0;
+    uint64_t elapsed = now >= rkboot_started_ms ? now - rkboot_started_ms : 0;
     fprintf(stderr, "[%" PRIu64 ".%03" PRIu64 "s] USB: ", elapsed / 1000u, elapsed % 1000u);
 }
 static const char *usb_stage_name(int stage) {
@@ -706,19 +708,19 @@ static const char *usb_stage_name(int stage) {
  * 保留原扫描次数、200ms 间隔和目标识别条件；日志只用于诊断。 */
 static int find_stage(libusb_context *ctx, int stage, unsigned seconds,
                       libusb_device_handle **handle) {
-    uint64_t started = usb_clock_ms(), last_report = started;
-    usb_elapsed(started);
+    uint64_t last_report = usb_clock_ms();
+    usb_elapsed();
     fprintf(stderr, "等待 %s（扫描预算 %u 秒）\n", usb_stage_name(stage), seconds);
     for (unsigned attempt = 0; attempt <= seconds * 5; ++attempt) {
         libusb_device **list = NULL, *found = NULL;
         if (!attempt) {
-            usb_elapsed(started);
+            usb_elapsed();
             fputs("libusb_get_device_list...\n", stderr);
         }
         ssize_t n = libusb_get_device_list(ctx, &list);
         unsigned targets = 0;
         if (n < 0) {
-            usb_elapsed(started);
+            usb_elapsed();
             fprintf(stderr, "扫描失败: %s\n", libusb_error_name((int)n));
             return -1;
         }
@@ -727,7 +729,7 @@ static int find_stage(libusb_context *ctx, int stage, unsigned seconds,
                      (!now && attempt % 5u == 0u);
         if (report) {
             last_report = now;
-            usb_elapsed(started);
+            usb_elapsed();
             fprintf(stderr, "扫描完成，共 %zd 台设备\n", n);
         }
         for (ssize_t i = 0; i < n; ++i) {
@@ -762,23 +764,23 @@ static int find_stage(libusb_context *ctx, int stage, unsigned seconds,
         }
         int rc = -1;
         if (targets == 1 && found) {
-            usb_elapsed(started);
+            usb_elapsed();
             fprintf(stderr, "发现 %s，打开 %03u:%03u...\n", usb_stage_name(stage),
                     libusb_get_bus_number(found), libusb_get_device_address(found));
             rc = libusb_open(found, handle);
-            usb_elapsed(started);
+            usb_elapsed();
             if (rc)
                 fprintf(stderr, "打开失败: %s\n", libusb_error_name(rc));
             else
                 fputs("打开成功\n", stderr);
         } else if (report && targets <= 1) {
-            usb_elapsed(started);
+            usb_elapsed();
             fputs(targets ? "发现 RK3588 相关设备，但不是目标阶段；继续等待\n" :
                             "尚未发现 RK3588 相关设备；继续等待枚举/WSL attach\n", stderr);
         }
         libusb_free_device_list(list, 1);
         if (targets > 1) {
-            usb_elapsed(started);
+            usb_elapsed();
             fputs("检测到多个相关 USB 设备，拒绝继续。\n", stderr);
             return -1;
         }
@@ -787,7 +789,7 @@ static int find_stage(libusb_context *ctx, int stage, unsigned seconds,
         if (attempt < seconds * 5)
             wait_200ms();
     }
-    usb_elapsed(started);
+    usb_elapsed();
     fprintf(stderr, "等待 %s 超时；检查串口、usbipd list 和 WSL lsusb。\n", usb_stage_name(stage));
     return -1;
 }
@@ -804,8 +806,7 @@ static int command_loader(libusb_context *ctx, libusb_device_handle **dev, unsig
     unsigned char sig[8];
     if (find_stage(ctx, 1, seconds, dev))
         return -1;
-    uint64_t started = usb_clock_ms();
-    usb_elapsed(started);
+    usb_elapsed();
     fputs("检查 SRAM Loader EP0 签名...\n", stderr);
     if (control_exact(*dev, 0xc0, 0x51, 0, 0, sig, sizeof sig) ||
         memcmp(sig, "DDRUSBN2", sizeof sig)) {
@@ -814,7 +815,7 @@ static int command_loader(libusb_context *ctx, libusb_device_handle **dev, unsig
         *dev = NULL;
         return -1;
     }
-    usb_elapsed(started);
+    usb_elapsed();
     fputs("EP0 签名 DDRUSBN2 确认成功\n", stderr);
     return 0;
 }
@@ -826,18 +827,20 @@ static int direct_boot(libusb_context *ctx, const char *first) {
     uint16_t crc = crc16(a, alen);
     a[alen] = (unsigned char)(crc >> 8);
     a[alen + 1] = (unsigned char)crc;
-    fprintf(stderr, "boot: 镜像检查完成，CRC16=%04x，等待 MaskROM\n", (unsigned)crc);
+    usb_elapsed();
+    fprintf(stderr, "镜像检查完成，CRC16=%04x，等待 MaskROM\n", (unsigned)crc);
     libusb_device_handle *dev = NULL;
     if (find_stage(ctx, 0, 3, &dev))
         return -1;
-    printf("发送 %s: %u bytes\n", "Loader", alen);
-    fflush(stdout);
+    usb_elapsed();
+    fprintf(stderr, "发送 Loader: %u bytes\n", alen);
     for (unsigned off = 0; off < alen + 2;) {
         unsigned n = alen + 2 - off > 4096 ? 4096 : alen + 2 - off;
         int rc = libusb_control_transfer(dev, 0x40, 0x0c, 0, 0x471, a + off, (uint16_t)n, 5000);
         if (rc != (int)n) {
             if (rc < 0 && off + n == alen + 2) {
-                puts("末包状态未确认；仅以自研设备枚举确认，不重发。");
+                usb_elapsed();
+                fputs("末包状态未确认；仅以自研设备枚举确认，不重发。\n", stderr);
             } else {
                 fprintf(stderr, "BootROM 下载失败: offset=%u len=%u rc=%d (%s)\n", off, n, rc,
                         rc < 0 ? libusb_error_name(rc) : "short transfer");
@@ -846,9 +849,12 @@ static int direct_boot(libusb_context *ctx, const char *first) {
             }
         }
         off += n;
-        if (!(off % 16384u) || off == alen + 2u)
+        if (!(off % 16384u) || off == alen + 2u) {
+            usb_elapsed();
             fprintf(stderr, "BootROM 下载进度: %u/%u bytes\n", off, alen + 2u);
+        }
     }
+    usb_elapsed();
     fputs("BootROM 下载阶段结束，等待新设备枚举\n", stderr);
     libusb_close(dev);
     dev = NULL;
@@ -856,7 +862,8 @@ static int direct_boot(libusb_context *ctx, const char *first) {
     if (command_loader(ctx, &dev, 60))
         return -1;
     libusb_close(dev);
-    puts("统一 Loader 已进入命令模式。");
+    usb_elapsed();
+    fputs("统一 Loader 已进入命令模式。\n", stderr);
     return 0;
 }
 static int loader_run(libusb_context *ctx, const char *path) {
@@ -1191,6 +1198,7 @@ static void usage(void) {
          "地址单位为512字节扇区；写擦仅允许已显式启用对应功能的自研 Loader。");
 }
 static int rkboot_main(int argc, char **argv) {
+    rkboot_started_ms = usb_clock_ms();
     if (argc < 2 || !strcmp(argv[1], "--help")) {
         usage();
         return argc < 2 ? 1 : 0;
@@ -1244,15 +1252,19 @@ static int rkboot_main(int argc, char **argv) {
         return 1;
     }
     libusb_context *ctx = NULL;
-    if (mode == 8)
-        fputs("boot: libusb_init...\n", stderr);
+    if (mode == 8) {
+        usb_elapsed();
+        fputs("libusb_init...\n", stderr);
+    }
     int usb_init_rc = libusb_init(&ctx);
     if (usb_init_rc) {
         fprintf(stderr, "libusb 初始化失败: %s\n", libusb_error_name(usb_init_rc));
         return 1;
     }
-    if (mode == 8)
-        fputs("boot: libusb_init OK\n", stderr);
+    if (mode == 8) {
+        usb_elapsed();
+        fputs("libusb_init OK\n", stderr);
+    }
     struct link l = {0};
     int rc = -1;
     if (mode == 1)
