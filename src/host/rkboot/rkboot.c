@@ -976,11 +976,10 @@ static int loader_run(libusb_context *ctx, const char *path) {
     }
 done:
     libusb_close(dev);
-    dev = NULL;
-    if (rc || find_stage(ctx, 2, 60, &dev))
+    if (rc)
         return -1;
-    libusb_close(dev);
-    puts("OS 已枚举；请检查 UART 和 info。");
+    usb_elapsed();
+    fputs(path ? "OS 下载完成。\n" : "eMMC 启动命令发送完成。\n", stderr);
     return 0;
 }
 /* Protocol extension: stage/verify without execute, then explicit image preflight.
