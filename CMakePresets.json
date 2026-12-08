@@ -18,6 +18,19 @@
         "RKBOOT_HOST": "ON"
       },
       "generator": "Unix Makefiles"
+    },
+    {
+      "name": "rkboot-win",
+      "displayName": "Windows x64 rkboot (MinGW-w64 from WSL)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/rkboot-win",
+      "cacheVariables": {
+        "RKBOOT_HOST_ONLY": "ON",
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/x86_64-mingw-toolchain.cmake",
+        "CMAKE_BUILD_TYPE": "Release",
+        "RKBOOT_LIBUSB_ROOT": "$env{HOME}/.local/rkboot-win64-1.0.30",
+        "CMAKE_INSTALL_PREFIX": "/mnt/c/rkboot"
+      }
     }
   ],
   "buildPresets": [
@@ -27,6 +40,13 @@
       "targets": [
         "emmc-payload",
         "idb-image",
+        "rkboot"
+      ]
+    },
+    {
+      "name": "rkboot-win",
+      "configurePreset": "rkboot-win",
+      "targets": [
         "rkboot"
       ]
     }

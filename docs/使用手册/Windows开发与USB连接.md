@@ -2,6 +2,19 @@
 
 推荐使用 MSYS2 UCRT64 的 Bash 终端，保留原有 Linux 风格操作，同时生成 Windows 原生 x64 rkboot.exe。USB 直接经过 Windows WinUSB/libusb，不经过虚拟机或 USB/IP。
 
+## WSL 中交叉编译 Windows 版（已有 MinGW-w64 和 libusb）
+
+在仓库根目录执行：
+
+```sh
+cmake --preset rkboot-win
+cmake --build --preset rkboot-win -j
+cmake --install build/rkboot-win
+/mnt/c/rkboot/rkboot.exe selftest
+```
+
+该预设只构建上位机，不构建 ARM64 固件；使用 x86_64-w64-mingw32-gcc 和 Windows x64 版 libusb 静态库，默认库目录为 `$HOME/.local/rkboot-win64-1.0.30`。如库安装在其他目录，可在配置时追加 `-DRKBOOT_LIBUSB_ROOT=/实际路径`。安装位置默认 `/mnt/c/rkboot`，编译本身不会覆盖现有安装，只有执行 install 才复制 exe。交叉编译得到的 Windows 测试程序不直接作为 Linux 原生测试运行。
+
 ## 安装及编译
 
 从 https://www.msys2.org/ 安装 MSYS2，打开 UCRT64 终端。执行 pacman -Syu 更新；如要求退出，重新打开 UCRT64 后再次更新。

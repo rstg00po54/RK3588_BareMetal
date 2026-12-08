@@ -1,5 +1,14 @@
 cmake_minimum_required(VERSION 3.20)
 
+# Host-only builds must select their toolchain before the firmware default.
+option(RKBOOT_HOST_ONLY "Build only the rkboot host program" OFF)
+if(RKBOOT_HOST_ONLY)
+    project(RK3588_Host LANGUAGES C)
+    enable_testing()
+    add_subdirectory(src/host/rkboot host/rkboot)
+    return()
+endif()
+
 set(CMAKE_TOOLCHAIN_FILE "${CMAKE_CURRENT_SOURCE_DIR}/cmake/aarch64-toolchain.cmake"
     CACHE FILEPATH "Firmware cross toolchain")
 project(RK3588_BareMetal LANGUAGES C ASM)
