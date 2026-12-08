@@ -1,5 +1,6 @@
 add_library(usb_driver OBJECT
     rk3588_usb2_hw.c
+    rk3588_dwc3.c
     usb_bot.c
     usb_descriptors.c
     dwc3_ep.c)

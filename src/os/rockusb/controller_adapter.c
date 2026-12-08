@@ -1,32 +1,13 @@
 #include "internal.h"
 
-uint32_t rd(unsigned off) {
-    return loader_mmio_read32(USB + off);
-}
-void wr(unsigned off, uint32_t v) {
-    loader_mmio_write32(USB + off, v);
-    barrier();
-}
+/* Service-specific timeout reporting; the hardware driver owns MMIO. */
 int wait(unsigned off, uint32_t mask, uint32_t want, unsigned ms) {
-    uint64_t t = ticks();
-    for (unsigned i = 0; i < 20000000u; ++i) {
-        if ((rd(off) & mask) == want)
-            return 1;
-        if (ticks() - t >= (uint64_t)ms * 24000)
-            break;
-    }
-    val("timeout reg ", off);
-    val("timeout val ", rd(off));
-    return 0;
+    return rk3588_dwc3_wait(off, mask, want, ms, val);
 }
-/* Shared GRF read helpers, used by snapshot and hardware module. */
-uint32_t soc_read(uintptr_t a) {
-    return *(volatile uint32_t *)a;
+int reset_device(void) {
+    return rk3588_dwc3_reset(val);
 }
-static void soc_mask(uintptr_t a, uint32_t mask, uint32_t value) {
-    *(volatile uint32_t *)a = (mask << 16) | (value & mask);
-    barrier();
-}
+
 /* Whitelist of documented/read-only configuration and status addresses.
  * Capture without UART output so enumeration timing is not changed by logs.
  * Entry is CODE472 entry, after CODE471 handoff, not raw BootROM state. */
@@ -143,25 +124,6 @@ void snapshot(void) {
     val("gevntsiz ", rd(0xc408));
     val("gevntcount ", rd(CNT));
 }
-int halt_device(void) {
-    wr(DCTL, rd(DCTL) & ~(RUN | RESET | (1u << 19)));
-    uint64_t t = ticks();
-    for (unsigned i = 0; i < 20000000u; ++i) {
-        if (rd(DSTS) & HALT)
-            return 1;
-        unsigned n = rd(CNT) & 0xfffcu;
-        if (n && n <= 256)
-            wr(CNT, n);
-        if (ticks() - t >= 12000000u)
-            break;
-    }
-    return 0;
-}
-int reset_device(void) {
-    wr(DCTL, RESET);
-    return wait(DCTL, RESET, 0, 500) && wait(DSTS, HALT, HALT, 500);
-}
-
 /* 保留寄存器读取动作，仅控制正常值的输出。失败值继续使用 val。 */
 void usb_hw_debug_value(const char *s, uint64_t v) {
     debug_val(s, v);
@@ -175,7 +137,7 @@ static void usb_hw_log(const char *s) {
 const struct rk3588_usb2_io usb_hw_io = {.read = rd,
                                          .write = wr,
                                          .soc_read = soc_read,
-                                         .soc_mask = soc_mask,
+                                         .soc_mask = rk3588_dwc3_soc_mask,
                                          .delay_ms = delay,
                                          .halt = halt_device,
                                          .device_reset = reset_device,

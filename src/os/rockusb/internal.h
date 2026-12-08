@@ -5,6 +5,7 @@
 #include "usb_bot.h"
 #include "usb_descriptors.h"
 #include "dwc3_ep.h"
+#include "rk3588_dwc3.h"
 #define USB 0xfc000000UL
 #ifndef LOADER_USB_LEGACY
 #define LOADER_USB_LEGACY 0
@@ -138,10 +139,10 @@ extern uint32_t hot_crc;
 extern uint32_t usb_reg_entry[], usb_reg_armed[];
 extern unsigned usb_entry_valid, usb_armed_valid;
 extern const struct rk3588_usb2_io usb_hw_io;
-uint32_t rd(unsigned off);
-void wr(unsigned off, uint32_t v);
+#define rd rk3588_dwc3_read
+#define wr rk3588_dwc3_write
 int wait(unsigned off, uint32_t mask, uint32_t want, unsigned ms);
-uint32_t soc_read(uintptr_t a);
+#define soc_read rk3588_dwc3_soc_read
 void usb_reg_capture(uint32_t *dst);
 void usb_reg_compare(void);
 #if LOADER_USB_MST23
@@ -149,7 +150,7 @@ int usb_mst23_policy(void);
 #endif
 void usb_dma_firewall(void);
 void snapshot(void);
-int halt_device(void);
+#define halt_device rk3588_dwc3_halt
 int reset_device(void);
 void usb_hw_debug_value(const char *s, uint64_t v);
 

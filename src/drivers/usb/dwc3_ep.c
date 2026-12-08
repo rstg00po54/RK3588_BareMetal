@@ -39,3 +39,13 @@ void dwc3_trb_prepare(volatile uint32_t *trb, uint64_t addr, unsigned len, unsig
     trb[2] = len;
     trb[3] = (type << 4) | (1u << 11) | (1u << 10) | 3u;
 }
+
+/* Caller owns and validates the buffer and supplies the hardware barrier. */
+int dwc3_ep_submit(const struct dwc3_ep_io *io, unsigned legacy, unsigned ep,
+                   volatile uint32_t *trb, uint64_t addr, unsigned len, unsigned type,
+                   void (*sync)(void), uint32_t *result) {
+    uint64_t t = (uintptr_t)trb;
+    dwc3_trb_prepare(trb, addr, len, type);
+    sync();
+    return dwc3_ep_command(io, legacy, ep, 6, (uint32_t)(t >> 32), (uint32_t)t, 0, result);
+}

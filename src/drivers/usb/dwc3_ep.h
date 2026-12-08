@@ -17,4 +17,8 @@ int dwc3_ep_end_transfer(const struct dwc3_ep_io *io, unsigned legacy, unsigned 
                          unsigned resource);
 /* 填写单个16字节 TRB，最后写 HWO；调用方必须在 STARTTRANSFER 前执行 DSB。 */
 void dwc3_trb_prepare(volatile uint32_t *trb, uint64_t addr, unsigned len, unsigned type);
+/* Prepare a TRB, synchronize DMA visibility, then issue STARTTRANSFER. */
+int dwc3_ep_submit(const struct dwc3_ep_io *io, unsigned legacy, unsigned ep,
+                   volatile uint32_t *trb, uint64_t addr, unsigned len, unsigned type,
+                   void (*sync)(void), uint32_t *result);
 #endif

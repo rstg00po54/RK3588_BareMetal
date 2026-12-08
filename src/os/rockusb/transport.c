@@ -52,18 +52,31 @@ int cmd4(unsigned ep, unsigned cmd, uint32_t p0, uint32_t p1, uint32_t p2) {
     uint32_t result;
     if (!dwc3_ep_command(&ep_io, LOADER_USB_LEGACY, ep, cmd, p0, p1, p2, &result))
         return 0;
-    if (ep < 2 && cmd == 6)
+    if (cmd == 6) {
+        if (ep < 2)
+            ep0_start_cmd[ep] = result;
+        if (ep == 2)
+            bulk_out_resource = (result >> 16) & 127u;
+    }
+    return 1;
+}
+
+/* The driver owns TRB submission; the service tracks its endpoint resources. */
+static int submit4(unsigned ep, volatile uint32_t *trb, uintptr_t addr,
+                   unsigned len, unsigned type) {
+    uint32_t result;
+    if (!dwc3_ep_submit(&ep_io, LOADER_USB_LEGACY, ep, trb, addr, len, type,
+                        barrier, &result))
+        return 0;
+    if (ep < 2)
         ep0_start_cmd[ep] = result;
-    if (ep == 2 && cmd == 6)
+    if (ep == 2)
         bulk_out_resource = (result >> 16) & 127u;
     return 1;
 }
 
 int xfer4(unsigned ep, volatile unsigned char *buf, unsigned len, unsigned type) {
-    uint64_t a = (uintptr_t)buf, t = (uintptr_t)trb4;
-    dwc3_trb_prepare(trb4, a, len, type);
-    __asm__ volatile("dsb sy" ::: "memory");
-    return cmd4(ep, 6, (uint32_t)(t >> 32), (uint32_t)t, 0);
+    return submit4(ep, trb4, (uintptr_t)buf, len, type);
 }
 
 int bulk_guards(void) {
@@ -115,10 +128,7 @@ int bulk_xfer(unsigned ep, unsigned len) {
         a = USB_LARGE_BUF;
     }
 #endif
-    uintptr_t t = (uintptr_t)trb;
-    dwc3_trb_prepare(trb, a, len, 1);
-    barrier();
-    return cmd4(ep, 6, (uint32_t)(t >> 32), (uint32_t)t, 0);
+    return submit4(ep, trb, a, len, 1);
 }
 #if EMMC_WL_SECTORS
 /* 仅 phase 7 的完整 WRITE_LBA payload 使用共享缓冲，包含单扇区。 */
@@ -126,10 +136,7 @@ int wl_out(unsigned len) {
     if (S.bulk_phase != 7 || !len || len > READ_MAX_SECTORS * 512u || len != wl_count * 512u ||
         !read_guards())
         return 0;
-    dwc3_trb_prepare(OUT_TRB, READ_BUF_ADDR, len, 1);
-    barrier();
-    uintptr_t t = (uintptr_t)OUT_TRB;
-    return cmd4(2, 6, (uint32_t)(t >> 32), (uint32_t)t, 0);
+    return submit4(2, OUT_TRB, READ_BUF_ADDR, len, 1);
 }
 #endif
 void storage_summary(void) {

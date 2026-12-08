@@ -41,6 +41,8 @@ static void reset(void) {
     n = waits = fail_wait = errors = invalid = 0;
     completion = 0x00060000u;
 }
+static unsigned syncs;
+static void sync_trb(void) { ++syncs; }
 int main(void) {
     const struct dwc3_ep_io io = {rd, wr, wait_reg, error};
     uint32_t result = 0;
@@ -88,6 +90,14 @@ int main(void) {
     CHECK(trb[0] == 0xa5 && trb[5] == 0xa5);
     dwc3_trb_prepare(trb + 1, 0x02002240u, 0, 4);
     CHECK(trb[1] == 0x02002240u && trb[2] == 0 && trb[3] == 0 && trb[4] == 0xc43);
+    reset();
+    syncs = 0;
+    result = 0;
+    CHECK(dwc3_ep_submit(&io, 0, 2, trb + 1, 0x12345000u, 512, 1, sync_trb, &result));
+    CHECK(!invalid && n == 5 && waits == 2 && syncs == 1 && result == completion);
+    CHECK(vals[1] == 0 && vals[2] == (uint32_t)(uintptr_t)(trb + 1));
+    CHECK(vals[3] == (uint32_t)((uint64_t)(uintptr_t)(trb + 1) >> 32) && vals[4] == 0x406);
+    CHECK(trb[1] == 0x12345000u && trb[2] == 0 && trb[3] == 512 && trb[4] == 0xc13);
     puts("DWC3 endpoint model PASS");
     return 0;
 }
