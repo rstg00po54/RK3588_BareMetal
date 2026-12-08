@@ -732,8 +732,14 @@ static const char *usb_stage_name(int stage) {
         case 1: return "SRAM Loader " RK_USB_LOADER_ID;
         case 2: return "DDR OS " RK_USB_OS_ID;
         case 3: return "SRAM Loader / DDR OS";
+        case 4: return "MaskROM / SRAM Loader / DDR OS";
         default: return "未知阶段";
     }
+}
+static int stage_matches(int stage, const struct libusb_device_descriptor *d) {
+    return ((stage == 0 || stage == 4) && rom_device(d)) ||
+           ((stage == 1 || stage == 3 || stage == 4) && loader_device(d)) ||
+           ((stage == 2 || stage == 3 || stage == 4) && own_os(d));
 }
 /* Keep the callback short: no USB open, transfer, or enumeration in it.
  * This CLI has one libusb event-handling thread (the calling thread). */
@@ -838,9 +844,7 @@ static int find_stage(libusb_context *ctx, int stage, unsigned seconds,
             struct libusb_device_descriptor d;
             if (libusb_get_device_descriptor(list[i], &d))
                 continue;
-            int match = (stage == 0 && rom_device(&d)) ||
-                        ((stage == 1 || stage == 3) && loader_device(&d)) ||
-                        ((stage == 2 || stage == 3) && own_os(&d));
+            int match = stage_matches(stage, &d);
             if (!related_device(&d))
                 continue;
             if (report && !match) {
@@ -886,7 +890,7 @@ static int find_stage(libusb_context *ctx, int stage, unsigned seconds,
         now = usb_clock_ms();
         uint64_t elapsed = now >= start ? now - start : 0;
         uint64_t budget = (uint64_t)seconds * 1000u;
-        if (elapsed >= budget || (!start && !now && scans > seconds * 5u))
+        if (elapsed >= budget || (!start && !now && (uint64_t)scans > (uint64_t)seconds * 5u))
             break;
         if (event_mode) {
             unsigned wait_ms = retry_open ? 200u : 1000u;
@@ -1078,6 +1082,41 @@ static int number(const char *s, uint32_t *out) {
         return -1;
     *out = (uint32_t)v;
     return 0;
+}
+/* Explicit wait never sends a protocol request or modifies storage. */
+static int wait_stage_arg(const char *s) {
+    if (!strcmp(s, "maskrom") || !strcmp(s, "MASKROM")) return 0;
+    if (!strcmp(s, "loader") || !strcmp(s, "LOADER")) return 1;
+    if (!strcmp(s, "os") || !strcmp(s, "OS")) return 2;
+    if (!strcmp(s, "any") || !strcmp(s, "ANY")) return 4;
+    return -1;
+}
+static int wait_args(int argc, char **argv, int *stage, uint32_t *seconds) {
+    *stage = 4;
+    *seconds = 60;
+    if (argc == 2)
+        return 0;
+    if (argc < 2 || argc > 4)
+        return -1;
+    *stage = wait_stage_arg(argv[2]);
+    if (*stage < 0)
+        return -1;
+    if (argc == 4 && (number(argv[3], seconds) || !*seconds))
+        return -1;
+    return 0;
+}
+static int wait_device(libusb_context *ctx, int stage, unsigned seconds) {
+    libusb_device_handle *dev = NULL;
+    if (find_stage(ctx, stage, seconds, &dev))
+        return -1;
+    libusb_device *device = libusb_get_device(dev);
+    struct libusb_device_descriptor d;
+    int rc = libusb_get_device_descriptor(device, &d);
+    if (!rc)
+        printf("%03u:%03u %04x:%04x %s\n", libusb_get_bus_number(device),
+               libusb_get_device_address(device), d.idVendor, d.idProduct, device_mode(&d));
+    libusb_close(dev);
+    return rc;
 }
 static void progress(uint32_t done, uint32_t total) {
     if (done == total || !(done % 2048u)) {
@@ -1318,7 +1357,8 @@ static int selftest(void) {
     struct libusb_device_descriptor d = {
         .idVendor = 0x2207, .idProduct = 0x350b, .bcdUSB = 0x0200, .bcdDevice = 0x0100
     };
-    if (strcmp(device_mode(&d), "MASKROM"))
+    if (strcmp(device_mode(&d), "MASKROM") ||
+        !stage_matches(0, &d) || !stage_matches(4, &d) || stage_matches(3, &d))
         return 1;
     d.bcdUSB = 0x0201;
     d.bcdDevice = 0x1101;
@@ -1326,7 +1366,9 @@ static int selftest(void) {
         return 1;
     d.idVendor = RK_USB_DEV_VID;
     d.idProduct = RK_USB_OS_PID;
-    if (strcmp(device_mode(&d), "OS") || !related_device(&d))
+    if (strcmp(device_mode(&d), "OS") || !related_device(&d) ||
+        !stage_matches(2, &d) || !stage_matches(3, &d) || !stage_matches(4, &d) ||
+        stage_matches(1, &d))
         return 1;
     d.bcdDevice = 0x0900;
     if (strcmp(device_mode(&d), "UNKNOWN"))
@@ -1334,10 +1376,23 @@ static int selftest(void) {
     d.idProduct = RK_USB_LOADER_PID;
     d.bcdUSB = 0x0200;
     d.bcdDevice = 0x0100;
-    if (strcmp(device_mode(&d), "LOADER") || !related_device(&d))
+    if (strcmp(device_mode(&d), "LOADER") || !related_device(&d) ||
+        !stage_matches(1, &d) || !stage_matches(3, &d) || !stage_matches(4, &d) ||
+        stage_matches(2, &d))
         return 1;
     d.idProduct = 0x0447; /* obsolete loader ID */
-    if (strcmp(device_mode(&d), "UNKNOWN") || related_device(&d))
+    if (strcmp(device_mode(&d), "UNKNOWN") || related_device(&d) || stage_matches(4, &d))
+        return 1;
+    int stage;
+    uint32_t seconds;
+    char *wait_default[] = {"rkboot", "wait"};
+    char *wait_os[] = {"rkboot", "wait", "OS", "10"};
+    char *wait_bad[] = {"rkboot", "wait", "os", "0"};
+    char *wait_unknown[] = {"rkboot", "wait", "unknown"};
+    if (wait_args(2, wait_default, &stage, &seconds) || stage != 4 || seconds != 60 ||
+        wait_args(4, wait_os, &stage, &seconds) || stage != 2 || seconds != 10 ||
+        !wait_args(4, wait_bad, &stage, &seconds) ||
+        !wait_args(3, wait_unknown, &stage, &seconds))
         return 1;
     unsigned char p[31];
     cbw_make(p, 0x12345678u, 0x25, 0, 0, 0x11223344u, 32768, 10);
@@ -1372,6 +1427,7 @@ static int selftest(void) {
 }
 static void usage(void) {
     puts("rkboot ls | info | selftest\n"
+         "rkboot wait [maskrom|loader|os|any] [秒，默认60]\n"
          "rkboot boot loader.bin\n"
          "rkboot run os.bin\n"
          "rkboot run-emmc\n"
@@ -1401,8 +1457,11 @@ static int rkboot_main(int argc, char **argv) {
         return selftest();
     const char *op = argv[1];
     uint32_t lba = 0, count = 0;
-    int mode = 0;
-    if (argc == 2 && !strcmp(op, "ls"))
+    int mode = 0, wait_stage = 4;
+    uint32_t wait_seconds = 60;
+    if (!strcmp(op, "wait") && !wait_args(argc, argv, &wait_stage, &wait_seconds))
+        mode = 18;
+    else if (argc == 2 && !strcmp(op, "ls"))
         mode = 1;
     else if (argc == 2 && !strcmp(op, "info"))
         mode = 2;
@@ -1463,6 +1522,8 @@ static int rkboot_main(int argc, char **argv) {
     int rc = -1;
     if (mode == 1)
         rc = list_devices(ctx);
+    else if (mode == 18)
+        rc = wait_device(ctx, wait_stage, wait_seconds);
     else if (mode == 8)
         rc = direct_boot(ctx, argv[2]);
     else if (mode == 15)
@@ -1524,7 +1585,7 @@ static int rkboot_main(int argc, char **argv) {
         libusb_close(l.dev);
     }
     libusb_exit(ctx);
-    if (rc)
+    if (rc && mode != 18)
         fputs("\n操作失败或范围/参数不合法；不自动重试。部分数据可能已改变。\n", stderr);
     return rc ? 1 : 0;
 }

@@ -40,7 +40,7 @@ sudo build/preset-ddr/host/rkboot/rkboot run build/preset-ddr/bin/os.bin
 sudo build/preset-ddr/host/rkboot/rkboot run-emmc
 ```
 
-`boot`、`run` 和 `run-emmc` 在传输或启动请求结束后退出，不等待下一阶段 USB 枚举。`ls` 独立显示 MASKROM / LOADER / OS（无法匹配则 UNKNOWN），实际运行结果由 UART 或后续查询确认。启动前的设备连接、协议 ACK 和写盘读回验证仍保留。
+`boot`、`run` 和 `run-emmc` 在传输或启动请求结束后退出，不等待下一阶段 USB 枚举。`ls` 独立显示 MASKROM / LOADER / OS（无法匹配则 UNKNOWN）；`wait [maskrom|loader|os|any] [秒]` 独立等待唯一设备枚举并可打开（默认 any、60 秒，成功返回 0，超时或错误返回 1，不发送协议请求），实际运行结果由 UART 或后续查询确认。启动前的设备连接、协议 ACK 和写盘读回验证仍保留。
 
 当前 USB 身份：MASKROM `2207:350b`、LOADER `1209:000e`、OS `1209:000f`。后两组是 pid.codes 私人测试 PID（非全局唯一，不用于对外分发或量产），统一定义在 `src/include/usb_identity.h`。升级时同时重建 Loader、OS 和 rkboot，按各自 ID 绑定 WinUSB；旧的 `tools/direct-boot.py` 等历史 DDRUSBN1 救援流程仍针对旧固件，不用于当前统一 Loader。新身份不兼容依赖原厂 VID/PID 的工具。
 
