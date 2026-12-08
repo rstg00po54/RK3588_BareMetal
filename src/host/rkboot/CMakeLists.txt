@@ -60,3 +60,10 @@ set_target_properties(fat32_ro_test PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED
 target_compile_options(fat32_ro_test PRIVATE -Wall -Wextra -Werror)
 add_test(NAME fat32_ro_model COMMAND fat32_ro_test)
 add_dependencies(rkboot fat32_ro_test)
+
+add_executable(loader_flash_image_test loader_flash_image_test.c)
+target_include_directories(loader_flash_image_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../include")
+set_target_properties(loader_flash_image_test PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES)
+target_compile_options(loader_flash_image_test PRIVATE -Wall -Wextra -Werror)
+add_test(NAME loader_flash_image_model COMMAND loader_flash_image_test)
+add_dependencies(rkboot loader_flash_image_test)

@@ -25,7 +25,7 @@
 
 ## 正式构建与 RAM 救援
 
-统一 Loader 开发分支（未实机验证）：SRAM Loader 与 DDR OS 独立编译，不自动运行 OS。两种 BootROM 来源都执行相同 loader.bin。只在显式命令后运行 OS。
+统一 Loader 开发分支（2026-12-08，ef4f183 已通过 MaskROM → 独立 Loader → USB RAM OS 实机验证）：SRAM Loader 与 DDR OS 独立编译，不自动运行 OS。两种 BootROM 来源都执行相同 loader.bin。只在显式命令后运行 OS。
 
 ```bash
 sudo apt install libusb-1.0-0-dev libreadline-dev pkg-config
@@ -41,7 +41,13 @@ sudo build/preset-ddr/host/rkboot/rkboot run-emmc
 ```
 
 四个核心产物：loader.bin、os.bin、loader.img（RKNS，LBA64）、os.img（RLB1，LBA2048）。
-当前 EP0 V2 采用 DDR staging 上限，保留原 512B 分块协议；Bulk 及 Loader 专用固化命令尚未实现。禁止把生成镜像直接写盘作为首次测试。旧版 host 与旧版 Loader 不兼容；旧历史命令和工具不作为此分支运行入口。先在 MaskROM 仅 RAM 启动验证，再验证 eMMC 冷启动 USB 初始化及存储权限。
+当前 EP0 V2 采用 DDR staging 上限，保留原 512B 分块协议；新增 ULF3 扩展。Bulk 尚未实现。固化仅在命令模式，默认只读预检：
+```bash
+sudo host/rkboot/rkboot verify-ram bin/os.bin
+sudo host/rkboot/rkboot flash-loader bin/loader.img
+sudo host/rkboot/rkboot flash-os bin/os.img
+```
+预检校验完整镜像、RKNS 双 SHA256 或 RLB1 CRC、eMMC 用户区和容量，并读取目标首尾扇区；不修改存储。实际写入必须独立配置 `-DLOADER_FLASH_WRITE=ON`、重新下载该 Loader，并在命令后追加 `--yes`。仅限已备份且确认预留的实验布局。Loader LBA64 起最大 1028 扇区，OS LBA2048 起最大 129 扇区（含头）。逐扇区 CMD24 和 CMD17 比较，头部魔数扇区最后提交；掉电不是原子更新，失败不自动重试。PIO 写入和 eMMC 冷启动仍需实机验证。先用默认只读构建通过预检，禁止直接首次写盘。
 
 ## 工程目录
 
@@ -51,7 +57,7 @@ sudo build/preset-ddr/host/rkboot/rkboot run-emmc
 - `src/loader/`：一级启动程序（原 CODE471），负责 SRAM 入口、DDR 训练、加载 OS；`usb_download.c` 处理启动下载。
 - `src/os/`：裸机运行环境（原 CODE472），包含常驻入口、eMMC 包装、Shell 与应用管理；`rockusb.c` 处理运行期 RockUSB 服务。尚不是完整的通用操作系统。
 
-目录重构不改变 `code471.bin`、`code472.bin`、`loader.bin` 等兼容产物。完成配置后可用 `cmake --build <构建目录> --target loader-firmware` 或 `os-firmware` 单独构建对应阶段。
+当前正式构建使用 `loader.bin`、`os.bin`、`loader.img`、`os.img`，不再生成旧版 code471/code472 名称。完成配置后可用 `cmake --build <构建目录> --target loader-firmware` 或 `os-firmware` 单独构建对应阶段。
 - `src/drivers/usb/`：公共 USB PHY、DWC3、BOT 与描述符驱动。
 - `src/drivers/storage/emmc/`：eMMC 主控及卡协议。
 - `src/drivers/display/mipi/`：MIPI-DSI、VOP 显示驱动与诊断。

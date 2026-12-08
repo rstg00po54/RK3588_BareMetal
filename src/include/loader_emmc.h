@@ -19,4 +19,7 @@ int emmc_probe_write_lba(uint32_t lba, unsigned count);
 int emmc_probe_write_test(uint32_t lba, unsigned count);
 int emmc_probe_install_loader(const volatile uint8_t *image, unsigned size, uint32_t crc);
 int emmc_probe_cache_test(void);
+#if defined(LOADER_FLASH_WRITE) && LOADER_FLASH_WRITE
+int emmc_probe_write_boot_sector(uint32_t lba,const uint8_t data[512]);
+#endif
 #endif

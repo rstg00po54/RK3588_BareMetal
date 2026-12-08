@@ -606,3 +606,57 @@ int rk3588_sdhci_erase(const struct rk3588_sdhci_io *io, uint32_t start, uint32_
     return -2;
 }
 #endif
+
+#if defined(LOADER_FLASH_WRITE) && LOADER_FLASH_WRITE
+/* CMD24, single block PIO, no DMA or automatic retry. */
+int rk3588_sdhci_write_single(const struct rk3588_sdhci_io *io,uint32_t lba,
+                             const uint8_t data[512],uint32_t *status,unsigned polls) {
+    if(!valid(io)||!data||!status||!polls)return -1;
+    *status=0;
+    unsigned i;
+    for(i=0;i<polls;++i){
+        if(!(io->read32(io->ctx,PRESENT)&3u))break;
+        io->delay_us(io->ctx,1);
+    }
+    if(i==polls)return -2;
+    io->write32(io->ctx,IRQ_STATUS,0xffffffffu);
+    io->write8(io->ctx,TIMEOUT_CONTROL,0x0e);
+    io->write16(io->ctx,BLOCK_SIZE,512);
+    io->write16(io->ctx,BLOCK_COUNT,1);
+    io->write16(io->ctx,TRANSFER_MODE,0);
+    io->write32(io->ctx,ARGUMENT,lba);
+    io->write16(io->ctx,COMMAND,0x183au);
+    int cmd_done=0, data_sent=0;
+    for(i=0;i<polls;++i){
+        uint32_t irq=io->read32(io->ctx,IRQ_STATUS);
+        if(irq&0xffff8000u)return -3;
+        if(irq&1u){
+            *status=io->read32(io->ctx,RESPONSE);
+            io->write32(io->ctx,IRQ_STATUS,1u);
+            if((*status&0xfdf94080u)||(*status&0x1f00u)!=0x900u)return -4;
+            cmd_done=1;
+        }
+        if(cmd_done&&!data_sent&&(irq&0x10u)){
+            io->write32(io->ctx,IRQ_STATUS,0x10u);
+            for(unsigned w=0;w<128;++w){
+                const uint8_t *p=data+4*w;
+                io->write32(io->ctx,DATA_PORT,(uint32_t)p[0]|(uint32_t)p[1]<<8|
+                                              (uint32_t)p[2]<<16|(uint32_t)p[3]<<24);
+            }
+            data_sent=1;
+        }
+        if(irq&2u){
+            if(!cmd_done||!data_sent)return -3;
+            io->write32(io->ctx,IRQ_STATUS,2u);
+            for(unsigned j=0;j<polls;++j){
+                if(io->read32(io->ctx,IRQ_STATUS)&0xffff8000u)return -3;
+                if(!(io->read32(io->ctx,PRESENT)&3u))return 0;
+                io->delay_us(io->ctx,1);
+            }
+            return -2;
+        }
+        io->delay_us(io->ctx,1);
+    }
+    return -2;
+}
+#endif

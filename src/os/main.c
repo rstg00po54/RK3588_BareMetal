@@ -9,6 +9,9 @@
 #include "emmc_write_perf.h"
 #include "loader_platform.h"
 #include "loader_crc32.h"
+#if defined(LOADER_FLASH_WRITE) && LOADER_FLASH_WRITE
+#include "loader_flash_image.h"
+#endif
 #define HOST RK3588_EMMC_BASE
 #define POLLS 1000000u
 
@@ -268,6 +271,26 @@ int emmc_probe_read_lba(uint32_t lba, uint8_t data[512]) {
     }
     return rc;
 }
+
+#if defined(LOADER_FLASH_WRITE) && LOADER_FLASH_WRITE
+int emmc_probe_write_boot_sector(uint32_t lba,const uint8_t data[512]) {
+    if(!data || card.stage!=RK_CARD_COMPLETE || !(card.ocr&0x40000000u) ||
+       (card.ext_csd[179]&7u) || (card.ext_csd[33]&1u) || lba>=card.sectors ||
+       !((lba>=LF_IDB_LBA && lba-LF_IDB_LBA<LF_IDB_MAX/512u) ||
+         (lba>=LF_OS_LBA && lba-LF_OS_LBA<LF_OS_MAX/512u)))
+        return -1;
+    int rc=rk3588_sdhci_write_single(&host,lba,data,&card.status,POLLS);
+    if(rc)return rc;
+    for(unsigned i=0;i<2000u;++i){
+        struct rk3588_mmc_cmd cmd={.index=13,.argument=(uint32_t)card.rca<<16,.response_type=RK_MMC_R1};
+        rc=rk3588_sdhci_command(&host,&cmd,POLLS);
+        if(rc||(cmd.response[0]&0xfdf94080u))return -1;
+        if((cmd.response[0]&0x1f00u)==0x900u)return 0;
+        delay(0,1000);
+    }
+    return -2;
+}
+#endif
 
 #ifndef EMMC_HS200
 #define EMMC_HS200 0

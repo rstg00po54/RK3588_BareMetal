@@ -2,6 +2,9 @@
 #include <stdint.h>
 #include "loader_memory_map.h"
 #include "rk3588_usb2_hw.h"
+#include "loader_flash_image.h"
+extern int loader_flash_prepare(unsigned,const volatile uint8_t *,unsigned);
+extern int loader_flash_step(unsigned,const volatile uint8_t *,unsigned,unsigned);
 extern void flash_boot_try(void);
 #define USB 0xfc000000UL
 #define UART 0xfeb50000UL
@@ -22,6 +25,10 @@ _Static_assert(LOAD_MAX / 512u <= 65535u, "EP0 block count overflow");
 #define PRE_GUARD ((volatile uint32_t *)(LOAD_BASE - 64))
 #define POST_GUARD ((volatile uint32_t *)(LOAD_BASE + LOAD_MAX))
 static unsigned blocks, received, executing;
+static unsigned staged_verified, flash_kind, flash_done, flash_failed;
+static void clear_flash(void) {
+    staged_verified=flash_kind=flash_done=flash_failed=0;
+}
 static uint32_t checksum(void) {
     uint32_t crc = ~0u;
     for (unsigned i = 0; i < blocks * CHUNK; ++i) {
@@ -205,8 +212,58 @@ static int handle4(void) {
         static const unsigned char pong[] = {'D', 'D', 'R', 'U', 'S', 'B', 'N', '2'};
         return reply4(pong, sizeof(pong), len, 0);
     }
+    if (bm == 0xc0 && req == 0x58 && !v && !idx && len == 8 && config4) {
+        static const unsigned char caps[]={0x55,0x4c,0x46,0x33,
+#if defined(LOADER_FLASH_WRITE) && LOADER_FLASH_WRITE
+          1,0,0,0
+#else
+          0,0,0,0
+#endif
+        };
+        return reply4(caps,sizeof caps,len,0);
+    }
     if (bm == 0x40 && config4 && !executing) {
+        /* Fail closed on an interrupted write; reset/power cycle before retry. */
+        if (flash_failed) return reject4();
+        if (req == 0x59 && idx == LF_CONFIRM && !len && flash_kind &&
+            staged_verified && flash_done < blocks && v == flash_done && guards()) {
+            if (loader_flash_step(flash_kind,LOAD_BUF,blocks*CHUNK,flash_done)) {
+                flash_failed=1;
+                msg("FLASH STEP FAILED; stop, do not retry\n");
+                return reject4();
+            }
+            ++flash_done;
+            if(flash_done==blocks) {
+                msg("FLASH readback PASS; header committed\n");
+                clear_flash();
+                blocks=received=0;
+            }
+            phase4=3;status_ep4=1;three4=0;
+            return 1;
+        }
+        if (flash_done) return reject4();
+        if (req == 0x56 && !len && blocks && received==blocks && guards() &&
+            checksum()==((uint32_t)v|((uint32_t)idx<<16))) {
+            staged_verified=1;
+            flash_kind=0;
+            msg("RAM staging CRC32 PASS (no execute, no write)\n");
+            phase4=3;status_ep4=1;three4=0;
+            return 1;
+        }
+        if (req == 0x57 && !idx && !len && staged_verified && guards() &&
+            (v==LF_LOADER||v==LF_OS)) {
+            flash_kind=0;
+            if(loader_flash_prepare(v,LOAD_BUF,blocks*CHUNK)) {
+                msg("FLASH preflight FAILED; no writes\n");
+                return reject4();
+            }
+            flash_kind=v;
+            msg("FLASH preflight PASS; no writes\n");
+            phase4=3;status_ep4=1;three4=0;
+            return 1;
+        }
         if (req == 0x55 && !v && !idx && !len) {
+            clear_flash();
             executing = 2;
             blocks = received = 0;
             phase4 = 3;
@@ -215,6 +272,7 @@ static int handle4(void) {
             return 1;
         }
         if (req == 0x52 && v && v <= LOAD_MAX / CHUNK && !idx && !len) {
+            clear_flash();
             blocks = v;
             received = 0;
             for (unsigned i = 0; i < 16; ++i)
@@ -316,6 +374,7 @@ static int poll_ep(void) {
             if (type == 1) {
                 ++resets4;
                 config_reported = config4 = 0;
+                if(flash_done || flash_failed) { flash_failed=1; flash_kind=0; } else clear_flash();
                 blocks = received = executing = 0;
                 wr(0xc700, rd(0xc700) & ~(127u << 3));
                 msg("USB BUS RESET\n");
@@ -329,6 +388,7 @@ static int poll_ep(void) {
                     ok = 0;
             } else if (type == 0) {
                 config_reported = config4 = 0;
+                if(flash_done || flash_failed) { flash_failed=1; flash_kind=0; } else clear_flash();
                 blocks = received = executing = 0;
                 msg("USB DISCONNECT\n");
                 if (phase4 != 1)
@@ -430,6 +490,7 @@ static int loader_usb_dma_policy(void) {
 void direct_usb_main(void) {
     volatile uint32_t *ring = (volatile uint32_t *)RING;
     msg("\nself usb handoff v1\n");
+    clear_flash();
     blocks = received = executing = 0;
     if (!rk3588_usb2_hw_init(&loader_usb_io, 16, 0, 0)) {
         msg("USB HW init failed\n");

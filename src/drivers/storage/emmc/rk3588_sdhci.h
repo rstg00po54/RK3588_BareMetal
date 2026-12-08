@@ -62,4 +62,8 @@ int rk3588_sdhci_tune_hs200(const struct rk3588_sdhci_io *, unsigned polls, unsi
 int rk3588_sdhci_adma_write(const struct rk3588_sdhci_io *, uint32_t lba, unsigned count,
                             uint32_t table, uint32_t *status, unsigned polls);
 #endif
+#if defined(LOADER_FLASH_WRITE) && LOADER_FLASH_WRITE
+int rk3588_sdhci_write_single(const struct rk3588_sdhci_io *,uint32_t lba,
+                             const uint8_t data[512],uint32_t *status,unsigned polls);
+#endif
 #endif
