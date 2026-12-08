@@ -390,16 +390,23 @@ int bulk_event(unsigned ep, unsigned type, unsigned st, uint32_t e) {
                 if (loader_log_verbose || S.csw_status)
                     val("rockusb csw complete ", S.rounds);
             if (reboot_pending == 1) {
-                reboot_pending = 2; /* CSW 已完成，不再接收新命令。 */
-                return 0;
+                reboot_pending = 2;
+                if (S.csw_status || !kernel_post_message(KERNEL_MSG_REBOOT, KERNEL_SOURCE_USB, 0))
+                    reboot_pending = 0;
+                return 0; /* Yield, never arm a new CBW before the kernel acts. */
             }
             if (hot_jump) {
-                hot_jump = 2; /* host has received CSW; no new OUT DMA */
+                hot_jump = 2;
+                if (S.csw_status || !kernel_post_message(KERNEL_MSG_OS_UPDATE, KERNEL_SOURCE_USB, 0))
+                    hot_jump = 0;
                 return 0;
             }
             if (app_pending) {
-                S.bulk_phase = 5;
-                return 1;
+                unsigned id = app_pending - 1;
+                app_pending = 0;
+                if (!S.csw_status && kernel_post_message(KERNEL_MSG_APP_RUN, KERNEL_SOURCE_USB, id))
+                    S.bulk_phase = 5;
+                return 0;
             }
             S.bulk_phase = 1;
             return bulk_xfer(2, BULK_LEN);

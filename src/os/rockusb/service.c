@@ -1,7 +1,6 @@
 #include "internal.h"
 #include "usb_identity.h"
 
-unsigned storage_ready;
 #if EMMC_WL_SECTORS
 uint32_t wl_lba;
 unsigned wl_count;
@@ -11,18 +10,6 @@ struct rockusb_write_stats write_perf;
 #endif
 #if defined(RK3588_EMMC_WRITE_TEST) && RK3588_EMMC_WRITE_TEST
 unsigned write_staged, write_offset;
-#endif
-#if LOADER_DDR_RESIDENT
-uint32_t loader_boot_cookie, loader_boot_limit;
-unsigned boot_image_limit(void) {
-    return loader_boot_cookie == LM_BOOT_COOKIE && loader_boot_limit == LM_DDR_IMAGE_MAX
-               ? loader_boot_limit
-               : LM_LOADER_LEGACY_MAX;
-}
-#elif LOADER_SELF_UPDATE
-unsigned boot_image_limit(void) {
-    return LM_LOADER_LEGACY_MAX;
-}
 #endif
 unsigned hot_state, hot_size, hot_done, hot_jump;
 unsigned reboot_pending, app_pending;
@@ -72,90 +59,26 @@ int app_install(unsigned id) {
     return app_install_image(id, (const volatile uint8_t *)HOT_BASE, hot_size, hot_crc);
 }
 
-int reboot_prepare(void) {
-    if (!hot_cpu_ok() || reboot_pending || hot_jump || app_pending || hot_state == 1)
-        return -1;
-#if LOADER_DISPLAY
-    if (app_display_state() == 1 && resident_display_off()) {
-        msg("reboot refused: display shutdown failed; power cycle required\n");
-        return -1;
-    }
-    if (app_display_state() == 3)
-        return -1;
-#endif
-    return 0;
+int rockusb_busy(void) {
+    return usb_service && ((config_reported && S.bulk_phase != 1) ||
+                           (rk3588_dwc3_read(CNT) & 0xfffcu));
 }
-
-int shell_usb_busy(void) {
-    return usb_service && ((config_reported && S.bulk_phase != 1) || (rk3588_dwc3_read(CNT) & 0xfffcu));
+int rockusb_active(void) { return usb_service != 0; }
+int rockusb_configured(void) { return config4 != 0 && usb_service; }
+int rockusb_can_reboot(void) {
+    return !reboot_pending && !hot_jump && !app_pending && hot_state != 1;
 }
+int rockusb_storage_available(void) {
+    return !rockusb_busy() && hot_state != 1 && !hot_jump && !app_pending &&
+           !reboot_pending && !usb_probe_pending && !usb_probe_deadline;
+}
+int rockusb_mmu_available(void) {
+    return rockusb_storage_available() && !hot_state && !usb_retry;
+}
+int rockusb_buffers_ok(void) { return read_guards() && hot_guards(); }
 
-void usb_main(void) {
-    volatile uint32_t *ring = (volatile uint32_t *)RING;
-    uint64_t hz, pc;
-    __asm__ volatile("mrs %0,cntfrq_el0" : "=r"(hz));
-    extern const unsigned char _start[];
-    pc = (uintptr_t)_start;
-    raw_text("\r\n================= RK3588 OS =================\r\n");
-    os_log_reset();
-#ifdef LOADER_BUILD_TAG
-    msg("Build tag: " LOADER_BUILD_TAG "\n");
-#endif
-#if LOADER_IRAM
-    val("CODE472 entry ", pc);
-#if LOADER_USB_DMA_IRAM
-    msg("IRAM resident / USB DMA (eMMC ADMA stays DDR)\n");
-    val("USB IRAM event ring ", RING);
-    val("USB IRAM EP0 TRB ", USB_DMA_ADDR(0x200u));
-    val("USB IRAM large buffer ", USB_LARGE_BUF);
-#else
-    msg("IRAM resident / DDR USB DMA (shared eMMC buffer)\n");
-    val("USB DDR event ring ", RING);
-    val("USB DDR EP0 TRB ", USB_DMA_ADDR(0x200u));
-    val("USB DDR large buffer ", READ_BUF_ADDR);
-#endif
-#elif LOADER_DDR_RESIDENT
-    debug_val("CODE472 entry ", pc);
-    msg("OS: started in DDR\n");
-    if (loader_log_verbose) {
-        dec("Image upload capacity: ", HOT_MAX, " bytes");
-        dec("Persistent boot capacity: ", boot_image_limit(), " bytes");
-    }
-#else
-    debug_val("code472 base ", pc);
-#endif
-    debug_val("cntfrq before ", hz);
+int rockusb_capture_entry(void) {
     debug_val("gsnpsid ", rk3588_dwc3_read(0xc120));
-    /* BootROM 交接后可能清除 CNTFRQ_EL0；先恢复频率，不重置运行中的计数器。 */
-    hz = 24000000u;
-    __asm__ volatile("msr cntfrq_el0,%0; isb" ::"r"(hz) : "memory");
-    __asm__ volatile("mrs %0,cntfrq_el0" : "=r"(hz));
-    debug_val("cntfrq after ", hz);
-    if (hz != 24000000u) {
-        msg("cntfrq write fail\n");
-        return;
-    }
-    uint64_t t = ticks();
-    for (unsigned i = 0; i < 10000u && ticks() == t; ++i) {
-    }
-    if (ticks() == t) {
-        /* 复用已通过的 DDR CODE471 系统计数器启动序列。 */
-        msg("counter stopped; init\n");
-        static const unsigned off[] = {4, 0x14, 0x18, 8, 4};
-        static const uint32_t v[] = {0, ~0u, ~0u, 0, 1};
-        for (unsigned i = 0; i < 5; ++i) {
-            *(volatile uint32_t *)(0xfd8c8000UL + off[i]) = v[i];
-            barrier();
-        }
-        t = ticks();
-        for (unsigned i = 0; i < 10000u && ticks() == t; ++i) {
-        }
-        if (ticks() == t) {
-            msg("timer fail\n");
-            return;
-        }
-    }
-    msg("Timer: 24 MHz [OK]\n");
     if (rk3588_dwc3_read(0xc120) == 0x5533300au) {
         usb_reg_capture(usb_reg_entry);
         usb_entry_valid = 1;
@@ -166,21 +89,14 @@ void usb_main(void) {
             delay(300);
         if (!reset_device()) {
             msg("legacy reset failed\n");
-            goto fail;
+            return 0;
         }
     }
-    /* UART Shell、存储与应用的初始化不依赖 USB 主机。 */
-    msg("OS eMMC initialization begin\n");
-    storage_ready = emmc_probe_identify() == 0;
-    if (storage_ready)
-        storage_ready = emmc_probe_bus8() == 0;
-    if (!storage_ready)
-        msg("emmc init or bus width failed\n");
-    else
-        msg("OS eMMC initialization complete\n");
-    app_init_guards();
-    barrier();
-usb_start:
+    return 1;
+}
+
+enum rockusb_result rockusb_start(void) {
+    volatile uint32_t *ring = (volatile uint32_t *)RING;
     usb_service = 0;
     usb_events = usb_device_events = usb_sof_events = 0;
     usb_probe_pending = 0;
@@ -191,7 +107,7 @@ usb_start:
     S.config = S.reported = S.bulk_phase = 0;
     if (rk3588_dwc3_read(0xc120) != 0x5533300au) {
         msg("usb id guard fail; UART only\n");
-        goto shell_only;
+        return ROCKUSB_OFFLINE;
     }
     usb_mmio_ok = 1;
     if (LOADER_USB_LEGACY) {
@@ -206,24 +122,24 @@ usb_start:
         rk3588_dwc3_write(0xc720, 0);
     } else if (!rk3588_usb2_hw_init(&usb_hw_io, usb_phy_width, usb_freeclk, usb_grf_phystatus)) {
         msg("USB HW init failed\n");
-        goto fail;
+        return ROCKUSB_FAULT;
     }
 #if LOADER_USB_MST23
     if (!usb_mst23_policy())
-        goto fail;
+        return ROCKUSB_FAULT;
 #endif
     debug_val("USB2 UTMI width ", usb_phy_width);
     usb_hw_debug_value("GUSB2PHYCFG awake ", rk3588_dwc3_read(0xc200));
     unsigned pending = rk3588_dwc3_read(CNT) & 0xfffcu;
     if (pending > 256) {
         msg("old count invalid\n");
-        goto fail;
+        return ROCKUSB_FAULT;
     }
     if (pending)
         rk3588_dwc3_write(CNT, pending);
     if (rk3588_dwc3_read(CNT) & 0xfffcu) {
         msg("old count not zero\n");
-        goto fail;
+        return ROCKUSB_FAULT;
     }
     for (int i = -16; i < 80; ++i)
         ring[i] = MARK;
@@ -231,7 +147,7 @@ usb_start:
     for (int i = -16; i < 80; ++i) {
         if (ring[i] != MARK) {
             msg("USB ring CPU test fail\n");
-            goto fail;
+            return ROCKUSB_FAULT;
         }
     }
     debug_msg("USB ring CPU test PASS\n");
@@ -242,7 +158,7 @@ usb_start:
     rk3588_dwc3_write(0xc708, LOADER_USB_LEGACY ? 7u : 0x1e1fu);
     if (rk3588_dwc3_read(0xc400) != RING || rk3588_dwc3_read(0xc404) || (rk3588_dwc3_read(0xc408) & 0xffffu) != 256u) {
         msg("ring reg readback fail\n");
-        goto fail;
+        return ROCKUSB_FAULT;
     }
     debug_msg("USB ring register test pass\n");
     /* 在控制器仍停止时初始化 DMA 工作区。 */
@@ -266,21 +182,21 @@ usb_start:
     }
     barrier();
     if (!read_guards() || !hot_guards())
-        goto fail;
+        return ROCKUSB_FAULT;
     debug_msg("read buffer guard pass\n");
     debug_msg("hot slot 0x05000000; 64 kib\n");
     if (!cmd4(0, 9, 0, 0, 0))
-        goto fail;
+        return ROCKUSB_FAULT;
     for (unsigned ep = 0; ep < 2; ++ep) {
         if (!cmd4(ep, 1, 64 << 3, (ep << 25) | (1 << 8) | (1 << 10), 0) || !cmd4(ep, 2, 1, 0, 0))
-            goto fail;
+            return ROCKUSB_FAULT;
     }
     for (unsigned ep = 2; ep <= 3; ++ep)
         if (!cmd4(ep, 2, 1, 0, 0))
-            goto fail;
+            return ROCKUSB_FAULT;
     rk3588_dwc3_write(0xc720, 3);
     if (!arm4())
-        goto fail;
+        return ROCKUSB_FAULT;
     debug_val("EP0 initial setup start result ", ep0_start_cmd[0]);
     usb_hw_debug_value("USB TXFIFO0 ", rk3588_dwc3_read(0xc300));
     usb_hw_debug_value("USB RXFIFO0 ", rk3588_dwc3_read(0xc380));
@@ -289,134 +205,133 @@ usb_start:
     usb_armed_valid = 1;
     rk3588_dwc3_write(DCTL, rk3588_dwc3_read(DCTL) | RUN);
     if (!LOADER_USB_LEGACY && !wait(DSTS, HALT, 0, 500))
-        goto fail;
+        return ROCKUSB_FAULT;
     usb_service = 1;
     msg("USB: waiting for host (" RK_USB_OS_ID ")\n");
-    while (poll_ep()) {
-        /* Short optional SOF event test. The normal event consumer
-         * remains in charge of all DMA and EP0 traffic. */
-        if (usb_probe_deadline && ticks() >= usb_probe_deadline) {
-            rk3588_dwc3_write(0xc708, usb_probe_saved_mask);
-            usb_probe_deadline = 0;
-            val("USB probe SOF delta ", usb_sof_events - usb_probe_sof);
-            val("USB probe all events delta ", usb_events - usb_probe_count);
-            val("USB probe frame before ", usb_probe_frames);
-            val("USB probe frame after ", (rk3588_dwc3_read(DSTS) >> 3) & 0x3fffu);
-            val("USB probe bus error low ", rk3588_dwc3_read(0xc130));
-            val("USB probe bus error high ", rk3588_dwc3_read(0xc134));
-        }
-        if (usb_probe_pending) {
-            usb_probe_pending = 0;
-            usb_probe_frames = (rk3588_dwc3_read(DSTS) >> 3) & 0x3fffu;
-            usb_probe_count = usb_events;
-            usb_probe_sof = usb_sof_events;
-            usb_probe_saved_mask = rk3588_dwc3_read(0xc708);
-            rk3588_dwc3_write(0xc708, usb_probe_saved_mask | (1u << 7));
-            val("USB probe DEVTEN ", rk3588_dwc3_read(0xc708));
-            usb_probe_deadline = ticks() + 2400000u;
-        }
-        if (app_pending && S.bulk_phase == 5) {
-            unsigned id = app_pending - 1;
-            app_pending = 0;
-            app_run(id, &storage_ready);
-            if (!hot_cpu_ok())
-                goto fail;
-            S.bulk_phase = 1;
-            if (!bulk_xfer(2, BULK_LEN))
-                goto fail;
-            shell_prompt();
-        }
-        shell_poll(shell_usb_busy(), shell_command);
-        if (reboot_pending == 2 || usb_retry)
-            break;
-    }
+    return ROCKUSB_OK;
+}
+
+static void cancel_probe(void) {
     if (usb_probe_deadline) {
         rk3588_dwc3_write(0xc708, usb_probe_saved_mask);
         usb_probe_deadline = 0;
     }
-    if (usb_retry) {
-        /* Only pre-configuration retries are allowed; stop DMA first. */
-        if (!rk3588_dwc3_halt() && !reset_device()) {
-            usb_retry = 0;
-            goto fail;
-        }
-        rk3588_dwc3_write(0xc720, 0);
-        rk3588_dwc3_write(0xc408, 0x80000000u);
-        rk3588_dwc3_write(0xc400, 0);
-        rk3588_dwc3_write(0xc404, 0);
-        usb_phy_width = usb_retry & 255u;
-        usb_freeclk = !!(usb_retry & 256u);
-        usb_grf_phystatus = !!(usb_retry & 512u);
-        usb_retry = 0;
-        delay(300);
-        goto usb_start;
-    }
-    if (reboot_pending == 2) {
-        reboot_pending = 0;
-        delay(50);
-        if (!rk3588_dwc3_halt()) {
-            msg("reboot: USB halt not confirmed; refusing reset\n");
-            goto fail;
-        }
-        system_reboot();
-        goto fail;
-    }
-    if (hot_jump == 2 && hot_state == 2 && hot_cpu_ok() && hot_guards() &&
-        hot_checksum() == hot_crc) {
-        /* ACK/CSW 已完成；确认 USB 停止后清除旧 DMA 配置，再跳转。
-         * 新 CODE472 的位置无关入口从 HOT_BASE 复制自身至链接地址，
-         * 清 BSS 并重新枚举，不调用 DDR CODE471。 */
-        debug_msg("hot run: stopping usb\n");
-        delay(50);
-        if (rk3588_dwc3_halt() && reset_device()) {
-            rk3588_dwc3_write(0xc720, 0);
-            rk3588_dwc3_write(0xc408, 0x80000000u);
-            rk3588_dwc3_write(0xc400, 0);
-            rk3588_dwc3_write(0xc404, 0);
-            delay(300);
-            debug_msg("hot run: usb halted; jumping\n");
-            debug_val("hot entry ", HOT_BASE);
-            debug_msg("hot ========== old loader end / jump to new code472 ==========\n");
-            msg("hot update: starting new loader\n");
-            uint64_t entry = HOT_BASE;
-            __asm__ volatile(
-                "dsb sy; ic iallu; dsb sy; isb; mov x0,xzr; mov x1,xzr; br %0" ::"r"(entry)
-                : "x0", "x1", "memory");
-            __builtin_unreachable();
-        }
-        msg("hot run halt failed; no jump\n");
-    }
-fail:
-#if LOADER_DISPLAY
-    if (app_display_state() == 1 && hot_cpu_ok())
-        (void)resident_display_off();
-#endif
-    if (!rk3588_dwc3_halt() && !reset_device()) {
-        msg("final halt failed; DMA state unsafe; power cycle required\n");
-        return;
-    }
-    msg("final halt pass\n");
-    snapshot();
-    val("rockusb rounds ", S.rounds);
+}
+
+static void clear_dma_registers(void) {
     rk3588_dwc3_write(0xc720, 0);
     rk3588_dwc3_write(0xc408, 0x80000000u);
     rk3588_dwc3_write(0xc400, 0);
     rk3588_dwc3_write(0xc404, 0);
+}
+
+static enum rockusb_result retry_service(void) {
+    cancel_probe();
+    if (usb_service) {
+        if (!rk3588_dwc3_halt() && !reset_device()) {
+            usb_retry = 0;
+            return ROCKUSB_FAULT;
+        }
+        clear_dma_registers();
+    }
+    unsigned was_active = usb_service;
+    usb_phy_width = usb_retry & 255u;
+    usb_freeclk = !!(usb_retry & 256u);
+    usb_grf_phystatus = !!(usb_retry & 512u);
+    usb_retry = 0;
+    if (was_active)
+        delay(300);
+    return rockusb_start();
+}
+
+enum rockusb_result rockusb_poll(void) {
+    if (usb_retry)
+        return retry_service();
+    if (!usb_service)
+        return ROCKUSB_OK;
+    /* The CSW handler posts a kernel message before yielding the service. */
+    if (!poll_ep())
+        return kernel_message_pending_from(KERNEL_SOURCE_USB) ? ROCKUSB_OK : ROCKUSB_FAULT;
+    /* Short optional SOF event test. The normal event consumer
+     * remains in charge of all DMA and EP0 traffic. */
+    if (usb_probe_deadline && ticks() >= usb_probe_deadline) {
+        rk3588_dwc3_write(0xc708, usb_probe_saved_mask);
+        usb_probe_deadline = 0;
+        val("USB probe SOF delta ", usb_sof_events - usb_probe_sof);
+        val("USB probe all events delta ", usb_events - usb_probe_count);
+        val("USB probe frame before ", usb_probe_frames);
+        val("USB probe frame after ", (rk3588_dwc3_read(DSTS) >> 3) & 0x3fffu);
+        val("USB probe bus error low ", rk3588_dwc3_read(0xc130));
+        val("USB probe bus error high ", rk3588_dwc3_read(0xc134));
+    }
+    if (usb_probe_pending) {
+        usb_probe_pending = 0;
+        usb_probe_frames = (rk3588_dwc3_read(DSTS) >> 3) & 0x3fffu;
+        usb_probe_count = usb_events;
+        usb_probe_sof = usb_sof_events;
+        usb_probe_saved_mask = rk3588_dwc3_read(0xc708);
+        rk3588_dwc3_write(0xc708, usb_probe_saved_mask | (1u << 7));
+        val("USB probe DEVTEN ", rk3588_dwc3_read(0xc708));
+        usb_probe_deadline = ticks() + 2400000u;
+    }
+    return ROCKUSB_OK;
+}
+
+int rockusb_finish_app(void) {
+    if (!usb_service || S.bulk_phase != 5 || !hot_cpu_ok())
+        return 0;
+    S.bulk_phase = 1;
+    return bulk_xfer(2, BULK_LEN);
+}
+
+int rockusb_stop_for_reboot(void) {
+    if (!usb_service)
+        return 1;
+    reboot_pending = 0;
+    cancel_probe();
+    delay(50);
+    if (!rk3588_dwc3_halt()) {
+        msg("reboot: USB halt not confirmed; refusing reset\n");
+        return 0;
+    }
+    return 1;
+}
+
+/* Only the kernel may jump to the new image. The service validates its
+ * staged bytes and releases all USB DMA ownership before handing it over. */
+uintptr_t rockusb_prepare_update(void) {
+    cancel_probe();
+    if (hot_jump != 2 || hot_state != 2 || !hot_cpu_ok() || !hot_guards() ||
+        hot_checksum() != hot_crc)
+        return 0;
+    debug_msg("hot run: stopping usb\n");
+    delay(50);
+    if (!rk3588_dwc3_halt() || !reset_device()) {
+        msg("hot run halt failed; no jump\n");
+        return 0;
+    }
+    clear_dma_registers();
+    delay(300);
+    usb_service = 0;
+    debug_msg("hot run: usb halted; jumping\n");
+    debug_val("hot entry ", HOT_BASE);
+    return HOT_BASE;
+}
+
+/* A protocol/controller fault is not a kernel fault if DMA can be stopped. */
+int rockusb_stop_after_fault(void) {
+    cancel_probe();
+    if (!rk3588_dwc3_halt() && !reset_device()) {
+        msg("final halt failed; DMA state unsafe; power cycle required\n");
+        return 0;
+    }
+    msg("final halt pass\n");
+    snapshot();
+    val("rockusb rounds ", S.rounds);
+    clear_dma_registers();
     usb_service = 0;
     S.config = S.reported = S.bulk_phase = 0;
-    hot_state = hot_jump = app_pending = 0;
-shell_only:
-    msg("USB unavailable; UART shell active\n");
-    storage_summary();
-    while (reboot_pending != 2 && !usb_retry)
-        shell_poll(shell_usb_busy(), shell_command);
-    if (usb_retry) {
-        usb_phy_width = usb_retry & 255u;
-        usb_freeclk = !!(usb_retry & 256u);
-        usb_grf_phystatus = !!(usb_retry & 512u);
-        usb_retry = 0;
-        goto usb_start;
-    }
-    reboot_pending = 0;
-    system_reboot();
+    hot_state = hot_jump = app_pending = reboot_pending = 0;
+    usb_retry = 0;
+    return 1;
 }

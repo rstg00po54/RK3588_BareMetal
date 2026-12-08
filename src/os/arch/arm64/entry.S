@@ -47,7 +47,7 @@ enter:
     str w19, [x0]
     ldr x0, =loader_boot_limit
     str w20, [x0]
-    bl emmc_probe_main
+    bl os_main
 idle:
     wfe
     b idle

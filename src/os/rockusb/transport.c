@@ -139,46 +139,6 @@ int wl_out(unsigned len) {
     return submit4(2, OUT_TRB, READ_BUF_ADDR, len, 1);
 }
 #endif
-void storage_summary(void) {
-    if (!storage_ready || !emmc_probe_card()) {
-        msg("eMMC: unavailable; hotload only\n");
-        return;
-    }
-#if EMMC_ERASE_TEST
-    unsigned group = emmc_probe_erase_group();
-    const struct rk3588_mmc_card *ec = emmc_probe_card();
-    if (emmc_erase_user_ok(ec->sectors, group, 0, group)) {
-        msg("Erase: full user area (aligned requests)\n");
-        dec("Erase group: ", group, " sectors");
-    } else
-        msg("Erase unavailable: unsupported group geometry\n");
-#endif
-#if EMMC_WL_SECTORS
-    msg("eMMC: full user-area read/write enabled\n");
-    dec("Write max sectors/request: ", 128, "");
-#if EMMC_WL_DMA_EXT_CSD
-    msg("Write policy: ADMA2 EXT_CSD\n");
-#endif
-#if EMMC_WL_FAST_VERIFY
-#if EMMC_WL_TUNED_VERIFY
-#if EMMC_WL_CACHE_VERIFY
-    msg("Write verification: batch ADMA2 + scoped DCache\n");
-#else
-    msg("Write verification: batch ADMA2 + paired memory\n");
-#endif
-#else
-    msg("Write verification: batch ADMA2\n");
-#endif
-#else
-    msg("Write verification: sector-by-sector PIO\n");
-#endif
-#elif defined(RK3588_EMMC_WRITE_TEST) && RK3588_EMMC_WRITE_TEST
-    msg("eMMC: rl enabled; private 4-sector write test only\n");
-    dec("Test start LBA: ", EMMC_WRITE_TEST_LBA, "");
-#else
-    msg("eMMC: read-only (rl)\n");
-#endif
-}
 int bulk_start(void) {
     unsigned mps = S.speed == 0 ? 512 : 64;
     uint32_t fifo = rk3588_dwc3_read(0xc304);

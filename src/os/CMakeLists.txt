@@ -1,6 +1,4 @@
-add_executable(os arch/arm64/entry.S)
-set_source_files_properties(arch/arm64/entry.S PROPERTIES
-    COMPILE_DEFINITIONS emmc_probe_main=usb_main)
+add_executable(os main.c arch/arm64/entry.S arch/arm64/timer.c)
 
 target_link_libraries(os PRIVATE os_config
     emmc_runtime usb_driver os_memops)

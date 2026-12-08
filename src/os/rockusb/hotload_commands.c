@@ -75,7 +75,7 @@ int hot_command(const volatile unsigned char *p, unsigned op) {
     }
 #endif
     if (op == 0xde) {
-        if (!reboot_prepare()) {
+        if (rockusb_can_reboot() && !kernel_reboot_prepare()) {
             reboot_pending = 1;
             S.csw_status = 0;
         }

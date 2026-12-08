@@ -13,7 +13,9 @@
 #include "loader_platform.h"
 #include "arch/arm64/cpu.h"
 #include "log/log.h"
-#include "kernel/reboot.h"
+#include "kernel/system.h"
+#include "kernel/message.h"
+#include "rockusb/service.h"
 #include "rockusb/performance.h"
 #include "kernel/app_manager.h"
 #include "shell/shell.h"
@@ -109,8 +111,7 @@ struct epstate {
 #define get_le usb_bot_get_le32
 #define put_le usb_bot_put_le32
 
-/* State owned by the runtime entry; all accesses remain single-core. */
-extern unsigned storage_ready;
+/* State owned by RockUSB; all accesses remain single-core. */
 #if EMMC_WL_SECTORS
 extern uint32_t wl_lba;
 extern unsigned wl_count;
@@ -195,7 +196,5 @@ int write_test_command(const volatile unsigned char *p, unsigned op);
 int bulk_event(unsigned ep, unsigned type, unsigned st, uint32_t e);
 int arm4(void);
 int poll_ep(void);
-int reboot_prepare(void);
-int shell_usb_busy(void);
 
 #endif

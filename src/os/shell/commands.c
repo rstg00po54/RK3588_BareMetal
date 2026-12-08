@@ -1,4 +1,18 @@
-#include "rockusb/internal.h"
+#include "shell.h"
+#include "arch/arm64/cpu.h"
+#include "kernel/system.h"
+#include "kernel/message.h"
+#include "kernel/app_manager.h"
+#include "rockusb/service.h"
+#include "loader_emmc.h"
+#include "loader_log.h"
+#include "log/log.h"
+#include "fs/fat32_service.h"
+
+#define raw_text shell_raw_text
+#define msg os_log_msg
+#define val os_log_val
+#define dec os_log_dec
 #include "mmu/diagnostics.h"
 
 /* Primary-core service command dispatch; UART transport and FAT32 are independent. */
@@ -23,9 +37,8 @@ static void shell_apps(void) {
 /* Manual short MMU-only probe; production runtime still requires M=C=0. */
 static void shell_mmu_test(unsigned cache) {
     uint64_t sctlr;
-    if (!hot_cpu_ok() || shell_usb_busy() || !storage_ready || hot_state || hot_jump ||
-        app_pending || app_display_touched() || reboot_pending || usb_probe_pending ||
-        usb_probe_deadline || usb_retry) {
+    if (!app_cpu_ok() || !storage_ready || app_display_touched() ||
+        kernel_message_pending() || !rockusb_mmu_available()) {
         raw_text("MMU test refused: busy or incompatible state\r\n");
         return;
     }
@@ -38,8 +51,7 @@ static void shell_mmu_test(unsigned cache) {
         return;
 #if EMMC_WL_TUNED_VERIFY
     if (cache == 2) {
-        if (!read_guards() || !hot_guards() || emmc_probe_cache_test() || !read_guards() ||
-            !hot_guards()) {
+        if (!rockusb_buffers_ok() || emmc_probe_cache_test() || !rockusb_buffers_ok()) {
             storage_ready = 0;
             raw_text("Cache eMMC FAIL; reboot before storage access\r\n");
         } else
@@ -53,8 +65,8 @@ static void shell_mmu_test(unsigned cache) {
 
 #if LOADER_DDR_RESIDENT
 static int shell_fs_available(void) {
-    if (!storage_ready || !hot_cpu_ok() || shell_usb_busy() || hot_state == 1 || hot_jump ||
-        app_pending || reboot_pending || usb_probe_pending || usb_probe_deadline) {
+    if (!storage_ready || !app_cpu_ok() || kernel_message_pending() ||
+        !rockusb_storage_available()) {
         raw_text("FAT32: storage unavailable or busy\r\n");
         return 0;
     }
@@ -69,6 +81,8 @@ void shell_command(const char *s) {
     if (fs_command(s, &storage_ready, shell_fs_available))
         return;
 #endif
+    if (rockusb_shell_command(s))
+        return;
     if (same(s, "help")) {
         raw_text("help | clear | cls | version | status | apps | usb | emmc\r\n"
                  "run app | run emmc | run mipi | mipi | echo <text>\r\n"
@@ -102,10 +116,9 @@ void shell_command(const char *s) {
         raw_text("rk3588 resident loader; app abi 1\r\n");
 #endif
     } else if (same(s, "reboot")) {
-        if (shell_usb_busy() || reboot_prepare())
+        if (rockusb_busy() || !rockusb_can_reboot() || kernel_reboot_prepare() ||
+            !kernel_post_message(KERNEL_MSG_REBOOT, KERNEL_SOURCE_SHELL, 0))
             raw_text("reboot refused; USB busy or display error\r\n");
-        else
-            reboot_pending = 2;
     } else if (same(s, "cpu") || same(s, "mmu status"))
         mmu_cpu_status();
     else if (same(s, "mmu test"))
@@ -118,44 +131,7 @@ void shell_command(const char *s) {
 #endif
     else if (same(s, "apps"))
         shell_apps();
-    else if (same(s, "usb")) {
-        if (usb_mmio_ok)
-            usb_diag();
-        else
-            raw_text("USB registers unavailable\r\n");
-    } else if (same(s, "usb probe")) {
-        if (!usb_service || usb_probe_pending || usb_probe_deadline || shell_usb_busy() ||
-            hot_state || app_pending || reboot_pending)
-            raw_text("USB probe unavailable/busy\r\n");
-        else {
-            usb_probe_pending = 1;
-            raw_text("USB SOF probe requested (100 ms)\r\n");
-        }
-    } else if (same(s, "usb fw")) {
-        if (!usb_mmio_ok || !hot_cpu_ok() || shell_usb_busy())
-            raw_text("USB firewall snapshot unavailable/busy\r\n");
-        else
-            usb_dma_firewall();
-    } else if (same(s, "usb regs")) {
-        if (usb_mmio_ok)
-            usb_reg_compare();
-        else
-            raw_text("USB registers unavailable\r\n");
-    } else if (same(s, "usb retry8") || same(s, "usb retry16") || same(s, "usb retry8free") ||
-               same(s, "usb retry16free") || same(s, "usb retrybsp")) {
-        if (LOADER_USB_LEGACY || !usb_mmio_ok || config4 || config_reported || S.bulk_phase ||
-            hot_state || hot_jump || app_pending || app_display_touched() || reboot_pending)
-            raw_text(
-                "USB retry refused: configured/busy or display attempted; cold boot required\r\n");
-        else {
-            usb_retry = (same(s, "usb retry8") || same(s, "usb retry8free")) ? 8u : 16u;
-            if (same(s, "usb retry8free") || same(s, "usb retry16free"))
-                usb_retry |= 256u;
-            if (same(s, "usb retrybsp"))
-                usb_retry |= 512u;
-            raw_text("USB pre-configuration retry requested\r\n");
-        }
-    } else if (same(s, "log info")) {
+    else if (same(s, "log info")) {
         loader_log_verbose = 0;
         raw_text("Log: info\r\n");
     } else if (same(s, "log debug")) {
@@ -163,20 +139,8 @@ void shell_command(const char *s) {
         raw_text("Log: debug\r\n");
     } else if (same(s, "log status"))
         raw_text(loader_log_verbose ? "Log: debug\r\n" : "Log: info\r\n");
-#if EMMC_ADMA_FAST
-    else if (same(s, "perf"))
-        perf_show();
-    else if (same(s, "perf raw"))
-        perf_raw();
-#if EMMC_WL_SECTORS
-    else if (same(s, "perf write"))
-        perf_write_show();
-#endif
-    else if (same(s, "perf clear"))
-        perf_clear();
-#endif
     else if (same(s, "status") || same(s, "emmc")) {
-        msg(config4 ? "USB: configured\n" : "USB: not configured\n");
+        msg(rockusb_configured() ? "USB: configured\n" : "USB: not configured\n");
         storage_summary();
         const struct rk3588_mmc_card *card = emmc_probe_card();
         if (storage_ready && card) {
@@ -185,12 +149,13 @@ void shell_command(const char *s) {
         }
     } else if (same(s, "run app") || same(s, "run emmc") || same(s, "run mipi") ||
                same(s, "mipi")) {
-        if (shell_usb_busy()) {
+        if (rockusb_busy()) {
             raw_text("usb busy; retry when idle\r\n");
             return;
         }
         unsigned id = same(s, "run app") ? 0 : same(s, "run emmc") ? 2 : 1;
-        app_run(id, &storage_ready);
+        if (!kernel_post_message(KERNEL_MSG_APP_RUN, KERNEL_SOURCE_SHELL, id))
+            raw_text("kernel busy; retry\r\n");
     } else if (s[0] == 'e' && s[1] == 'c' && s[2] == 'h' && s[3] == 'o' && s[4] == ' ') {
         raw_text(s + 5);
         raw_text("\r\n");
