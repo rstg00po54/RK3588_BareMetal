@@ -704,31 +704,104 @@ static const char *usb_stage_name(int stage) {
         default: return "未知阶段";
     }
 }
-/* 仅允许单个相关设备，避免枚举切换期间操作其他板卡。
- * 保留原扫描次数、200ms 间隔和目标识别条件；日志只用于诊断。 */
+/* Keep the callback short: no USB open, transfer, or enumeration in it.
+ * This CLI has one libusb event-handling thread (the calling thread). */
+struct usb_watch {
+    libusb_hotplug_callback_handle callbacks[2];
+    unsigned registered;
+    unsigned changed;
+};
+static int LIBUSB_CALL usb_changed(libusb_context *ctx, libusb_device *dev,
+                                  libusb_hotplug_event event, void *user) {
+    (void)ctx;
+    (void)dev;
+    (void)event;
+    struct usb_watch *watch = user;
+    watch->changed = 1;
+    return 0;
+}
+static void usb_watch_stop(libusb_context *ctx, struct usb_watch *watch) {
+    while (watch->registered)
+        libusb_hotplug_deregister_callback(ctx, watch->callbacks[--watch->registered]);
+}
+static int usb_watch_start(libusb_context *ctx, struct usb_watch *watch) {
+    const int ids[2][2] = {{0x2207, 0x350b}, {0x1209, 0x0447}};
+    if (!libusb_has_capability(LIBUSB_CAP_HAS_HOTPLUG))
+        return 0;
+    for (unsigned i = 0; i < 2; ++i) {
+        int rc = libusb_hotplug_register_callback(
+            ctx, LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED | LIBUSB_HOTPLUG_EVENT_DEVICE_LEFT,
+            0, ids[i][0], ids[i][1], LIBUSB_HOTPLUG_MATCH_ANY,
+            usb_changed, watch, &watch->callbacks[i]);
+        if (rc) {
+            usb_elapsed();
+            fprintf(stderr, "热插拔回调注册失败: %s；使用轮询\n", libusb_error_name(rc));
+            usb_watch_stop(ctx, watch);
+            return 0;
+        }
+        ++watch->registered;
+    }
+    return 1;
+}
+/* Wake on a relevant notification or a bounded retry deadline.
+ * A driver may not be ready yet when its arrival is reported. */
+static int usb_watch_wait(libusb_context *ctx, struct usb_watch *watch, unsigned ms) {
+    uint64_t start = usb_clock_ms();
+    for (;;) {
+        if (watch->changed) {
+            watch->changed = 0;
+            usb_elapsed();
+            fputs("收到 RK3588 热插拔事件，立即检查设备\n", stderr);
+            return 0;
+        }
+        uint64_t now = usb_clock_ms();
+        uint64_t elapsed = now >= start ? now - start : 0;
+        if (elapsed >= ms)
+            return 0;
+        unsigned left = ms - (unsigned)elapsed;
+        struct timeval tv = {(long)(left / 1000u), (long)(left % 1000u) * 1000L};
+        int rc = libusb_handle_events_timeout_completed(ctx, &tv, NULL);
+        if (rc && rc != LIBUSB_ERROR_INTERRUPTED) {
+            usb_elapsed();
+            fprintf(stderr, "USB 事件等待失败: %s；降级为轮询\n", libusb_error_name(rc));
+            return -1;
+        }
+        /* Avoid depending on a working clock for an event timeout. */
+        if (!start && !usb_clock_ms() && !watch->changed)
+            return 0;
+    }
+}
+/* Register before the initial scan so arrivals between scan and wait are
+ * not lost. Always re-scan before opening: preserve the single-board guard.
+ * Hotplug mode uses a 1s fallback scan, or 200ms if opening needs a retry. */
 static int find_stage(libusb_context *ctx, int stage, unsigned seconds,
                       libusb_device_handle **handle) {
-    uint64_t last_report = usb_clock_ms();
+    struct usb_watch watch = {0};
+    uint64_t start = usb_clock_ms(), last_report = start;
+    unsigned scans = 0;
+    int result = -1;
+    int event_mode = usb_watch_start(ctx, &watch);
     usb_elapsed();
-    fprintf(stderr, "等待 %s（扫描预算 %u 秒）\n", usb_stage_name(stage), seconds);
-    for (unsigned attempt = 0; attempt <= seconds * 5; ++attempt) {
+    fprintf(stderr, "等待 %s（%u 秒，%s）\n", usb_stage_name(stage), seconds,
+            event_mode ? "热插拔事件 + 兜底扫描" : "200ms 轮询");
+    for (;;) {
         libusb_device **list = NULL, *found = NULL;
         ssize_t n = libusb_get_device_list(ctx, &list);
         unsigned targets = 0;
         if (n < 0) {
             usb_elapsed();
             fprintf(stderr, "扫描失败: %s\n", libusb_error_name((int)n));
-            return -1;
+            goto done;
         }
         uint64_t now = usb_clock_ms();
-        int report = !attempt || (now >= last_report && now - last_report >= 1000u) ||
-                     (!now && attempt % 5u == 0u);
+        int report = !scans || (now >= last_report && now - last_report >= 1000u) ||
+                     (!now && scans % 5u == 0u);
+        ++scans;
         if (report)
             last_report = now;
         for (ssize_t i = 0; i < n; ++i) {
             struct libusb_device_descriptor d;
-            int desc_rc = libusb_get_device_descriptor(list[i], &d);
-            if (desc_rc)
+            if (libusb_get_device_descriptor(list[i], &d))
                 continue;
             int rock = d.idVendor == 0x2207 && d.idProduct == 0x350b;
             int ep0 = d.idVendor == 0x1209 && d.idProduct == 0x0447;
@@ -748,33 +821,51 @@ static int find_stage(libusb_context *ctx, int stage, unsigned seconds,
                 found = list[i];
         }
         int rc = -1;
-        if (targets == 1 && found) {
-            usb_elapsed();
-            fprintf(stderr, "发现 %s，打开 %03u:%03u...\n", usb_stage_name(stage),
-                    libusb_get_bus_number(found), libusb_get_device_address(found));
+        int retry_open = targets == 1 && found != NULL;
+        if (retry_open) {
+            if (report) {
+                usb_elapsed();
+                fprintf(stderr, "发现 %s，打开 %03u:%03u...\n", usb_stage_name(stage),
+                        libusb_get_bus_number(found), libusb_get_device_address(found));
+            }
             rc = libusb_open(found, handle);
-            usb_elapsed();
-            if (rc)
-                fprintf(stderr, "打开失败: %s\n", libusb_error_name(rc));
-            else
-                fputs("打开成功\n", stderr);
+            if (!rc || report) {
+                usb_elapsed();
+                if (rc)
+                    fprintf(stderr, "打开失败: %s\n", libusb_error_name(rc));
+                else
+                    fputs("打开成功\n", stderr);
+            }
         } else if (report && targets <= 1) {
             usb_elapsed();
-            if (targets)
-                fputs("等待目标阶段...\n", stderr);
-            else
-                fputs("等待目标设备枚举...\n", stderr);
+            fputs(targets ? "等待目标阶段...\n" : "等待目标设备枚举...\n", stderr);
         }
         libusb_free_device_list(list, 1);
         if (targets > 1) {
             usb_elapsed();
             fputs("检测到多个相关 USB 设备，拒绝继续。\n", stderr);
-            return -1;
+            goto done;
         }
-        if (!rc)
-            return 0;
-        if (attempt < seconds * 5)
+        if (!rc) {
+            result = 0;
+            goto done;
+        }
+        now = usb_clock_ms();
+        uint64_t elapsed = now >= start ? now - start : 0;
+        uint64_t budget = (uint64_t)seconds * 1000u;
+        if (elapsed >= budget || (!start && !now && scans > seconds * 5u))
+            break;
+        if (event_mode) {
+            unsigned wait_ms = retry_open ? 200u : 1000u;
+            if (budget - elapsed < wait_ms)
+                wait_ms = (unsigned)(budget - elapsed);
+            if (usb_watch_wait(ctx, &watch, wait_ms)) {
+                usb_watch_stop(ctx, &watch);
+                event_mode = 0;
+            }
+        } else {
             wait_200ms();
+        }
     }
     usb_elapsed();
 #ifdef _WIN32
@@ -782,7 +873,9 @@ static int find_stage(libusb_context *ctx, int stage, unsigned seconds,
 #else
     fprintf(stderr, "等待 %s 超时；检查串口和 lsusb（WSL 下检查 usbipd）。\n", usb_stage_name(stage));
 #endif
-    return -1;
+done:
+    usb_watch_stop(ctx, &watch);
+    return result;
 }
 static int control_exact(libusb_device_handle *dev, uint8_t type, uint8_t request, uint16_t value,
                          uint16_t index, unsigned char *data, uint16_t len) {
