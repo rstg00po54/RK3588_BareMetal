@@ -1,5 +1,6 @@
 #include <stdint.h>
 #include "loader_log_stamp.h"
+#include "loader_log.h"
 #include "vendor1848_main.h"
 #include "vendor1848_tempmap.h"
 #include "access.h"
@@ -55,18 +56,19 @@ static void val(const char *s, uint64_t v) {
         put("0123456789abcdef"[(v >> i) & 15]);
     msg("\n");
 }
-/* Keep the validated UART log sequence. */
-#define boot_trace msg
+/* Keep detailed training checkpoints available without flooding normal boot. */
+#define boot_trace(s) do { if (loader_log_verbose) msg(s); } while (0)
+#define boot_debug_val(s,v) do { if (loader_log_verbose) val(s,v); } while (0)
 static void boot_log_start(void) {
-    msg("ddr1848 gcc direct v6\n");
-    msg("timer(): 24 mhz\n");
+    boot_trace("ddr1848 gcc direct v6\n");
+    boot_trace("timer(): 24 mhz\n");
 }
 static void boot_log_trained(void) {
-    msg("vendor1848_prefix(): pass\nvendor1848_vref_gates(): pass\n"
+    boot_trace("vendor1848_prefix(): pass\nvendor1848_vref_gates(): pass\n"
         "vendor1848_50bc(): pass\nvendor1848_walk(): pass\n"
         "vendor1848_late_channel(): pass\n");
-    val("trained channels ", result.trained);
-    msg("main_map_lp4_native(): pass\n");
+    boot_debug_val("trained channels ", result.trained);
+    boot_trace("main_map_lp4_native(): pass\n");
 }
 
 static _Noreturn void halt(void) {
@@ -185,7 +187,7 @@ static void timer(void) {
     }
     if (!moves())
         stop("TIMER STOP", -1);
-    msg("TIMER PASS\n");
+    boot_trace("TIMER PASS\n");
 }
 static void delay(void *x, uint32_t us) {
     (void)x;
@@ -240,7 +242,7 @@ static int approve(void *x, uint64_t h, uint64_t r, const struct vendor1848_50bc
         }
     }
     approved = 1;
-    msg("TEMP MAP READBACK PASS\n");
+    boot_trace("TEMP MAP READBACK PASS\n");
     return 0;
 }
 static void cold(void) {
@@ -258,7 +260,7 @@ static void cold(void) {
         if (dsu_saved[j] != 0xffff)
             stop("NOT COLD DSU", -1);
     }
-    msg("COLD PASS\n");
+    boot_trace("COLD PASS\n");
     for (unsigned j = 0; j < 4; j++) {
         pending |= 1u << j;
         raw_write(0xfe0100f0ull + 4 * j, 0);
@@ -266,7 +268,7 @@ static void cold(void) {
     for (unsigned j = 0; j < 4; j++)
         if (raw_read(0xfe0100f0ull + 4 * j))
             stop("DSU READBACK FAIL", -1);
-    msg("DSU PASS\n");
+    boot_trace("DSU PASS\n");
 }
 /* Validate the measured DDR and firewall state before handing off. */
 static void exec_test(void) {
@@ -286,17 +288,17 @@ static void exec_test(void) {
     raw_write(0x02000000ull, 0x1848c047u);
     if (raw_read(0x02000000ull) != 0x1848c047u)
         stop("ROM DDR TEST FAIL", -1);
-    msg("REFERENCE POLICY PASS\n");
+    boot_trace("REFERENCE POLICY PASS\n");
 }
 static void boot_check_sram(void) {
     extern const uint32_t __sram_image_probe[];
     static const uint32_t expected[] = {0x534c3238u, 0x13579bdfu, 0x2468ace0u, 0x8badf00du};
-    val("SRAM IMAGE PROBE ADDRESS ", (uintptr_t)__sram_image_probe);
+    boot_debug_val("SRAM IMAGE PROBE ADDRESS ", (uintptr_t)__sram_image_probe);
     for (unsigned i = 0; i < 4; i++)
         if (raw_read((uintptr_t)&__sram_image_probe[i]) != expected[i])
             stop("SRAM LARGE IMAGE PROBE FAIL", -1);
-    msg("SRAM LARGE IMAGE PROBE PASS\n");
-    val("SRAM WORKSPACE ", WS);
+    boot_trace("SRAM LARGE IMAGE PROBE PASS\n");
+    boot_debug_val("SRAM WORKSPACE ", WS);
 }
 
 /* The selected image supplies its handoff; failure never returns to ROM. */
@@ -323,23 +325,25 @@ void boot_main(void) {
     boot_check_sram();
     timer();
     log_timer_ready = 1;
-    boot_trace("timer ready: 24 mhz physical counter\n");
+    msg("Timer ready: 24 MHz\n");
     boot_trace("cold(): pll / dsu\n");
     cold();
     native = (dfs_native){&io, delay, 0, 24000000, POLLS, 0};
+    msg("DDR: training LPDDR4 at 1848 MHz...\n");
     boot_trace("vendor1848_main(): start\n");
     int rc = vendor1848_main(&native, WS, sizeof workspace, &dram, approve, 0, &result);
     if (rc)
         stop("DDR1848 INIT FAIL", rc);
     approved = 0;
     boot_log_trained();
-    val("CAPACITY FROM GEOMETRY ", result.map.capacity);
+    boot_debug_val("CAPACITY FROM GEOMETRY ", result.map.capacity);
     boot_trace("main_final_registers(): start\n");
     rc = main_final_registers(&native, H);
     if (rc)
         stop("CE24 FAIL", rc);
-    msg("CE24 PASS\n"); /* V2 showed restore revokes DRAM access. Test first; restore before halt, never hand off this temporary state. */
+    boot_trace("CE24 PASS\n"); /* V2 showed restore revokes DRAM access. Test first; restore before halt, never hand off this temporary state. */
     boot_trace("exec_test(): verify rom handoff\n");
     exec_test();
+    msg("DDR: ready\n");
     stop(boot_handoff(), -1);
 }

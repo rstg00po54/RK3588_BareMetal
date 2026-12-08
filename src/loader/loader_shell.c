@@ -30,6 +30,9 @@ static enum loader_shell_action parse(void) {
     if(same(s,"boot")||same(s,"run-emmc"))return LS_BOOT;
     if(same(s,"cancel"))return LS_CANCEL;
     if(same(s,"version"))return LS_VERSION;
+    if(same(s,"log info"))return LS_LOG_INFO;
+    if(same(s,"log debug"))return LS_LOG_DEBUG;
+    if(same(s,"log status"))return LS_LOG_STATUS;
     return LS_UNKNOWN;
 }
 enum loader_shell_action loader_shell_poll(void) {

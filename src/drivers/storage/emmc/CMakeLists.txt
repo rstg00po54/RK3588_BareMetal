@@ -6,7 +6,7 @@ target_link_libraries(emmc_pio_config INTERFACE
 target_include_directories(emmc_pio_config INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}" "${SRC}/os")
 target_compile_definitions(emmc_pio_config INTERFACE
-    DDR_EMMC_BOOT LOADER_DDR_RESIDENT=1 LOADER_VERBOSE_LOG=0
+    DDR_EMMC_BOOT LOADER_DDR_RESIDENT=1 LOADER_VERBOSE_LOG=$<BOOL:${LOADER_VERBOSE_LOG}>
     EMMC_SPEED_TEST=0 EMMC_MULTI_READ=0 EMMC_ADMA2=0 EMMC_ADMA_FAST=0 EMMC_HS200=0)
 
 # Boot PIO always supports verified firmware installation.

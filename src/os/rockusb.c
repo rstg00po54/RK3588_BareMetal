@@ -78,7 +78,7 @@ void usb_main(void) {
     __asm__ volatile("mrs %0,cntfrq_el0" : "=r"(hz));
     extern const unsigned char _start[];
     pc = (uintptr_t)_start;
-    raw_text("\r\n=================RK3588 CODE472 LOADER======================\r\n");
+    raw_text("\r\n================= RK3588 OS =================\r\n");
     rockusb_log_reset();
 #ifdef LOADER_BUILD_TAG
     msg("Build tag: " LOADER_BUILD_TAG "\n");
@@ -97,10 +97,12 @@ void usb_main(void) {
     val("USB DDR large buffer ", READ_BUF_ADDR);
 #endif
 #elif LOADER_DDR_RESIDENT
-    val("CODE472 entry ", pc);
-    msg("DDR resident / DDR USB DMA\n");
-    dec("Image upload capacity: ", HOT_MAX, " bytes");
-    dec("Persistent boot capacity: ", boot_image_limit(), " bytes");
+    debug_val("CODE472 entry ", pc);
+    msg("OS: started in DDR\n");
+    if (loader_log_verbose) {
+        dec("Image upload capacity: ", HOT_MAX, " bytes");
+        dec("Persistent boot capacity: ", boot_image_limit(), " bytes");
+    }
 #else
     debug_val("code472 base ", pc);
 #endif
@@ -214,7 +216,7 @@ usb_start:
             goto fail;
         }
     }
-    msg("USB ring CPU test PASS\n");
+    debug_msg("USB ring CPU test PASS\n");
     wr(0xc400, RING);
     wr(0xc404, 0);
     wr(0xc408, 0x80000100u);

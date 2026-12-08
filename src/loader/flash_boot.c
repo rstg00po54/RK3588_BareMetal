@@ -78,7 +78,7 @@ void flash_boot_try(void) {
             goto fail;
     if (le32(image) != 0xd5034fdfu || crc32(image, size) != expected)
         goto fail;
-    log("[flashboot] CODE472 CRC32 PASS; direct jump\r\n");
+    log("[flashboot] OS CRC32 PASS; starting OS\r\n");
     if (direct_usb_quiesce())
         goto fail;
     /* Only actual persistent eMMC handoff advertises expanded boot support. */

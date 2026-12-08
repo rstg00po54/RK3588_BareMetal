@@ -571,9 +571,11 @@ static int emmc_enable_erase_group(void) {
     int rc = rk3588_sdhci_ext_csd(&host, ext, &card.status, POLLS);
     if (rc)
         return rc;
-    dec("ERASE_GROUP_DEF: ", ext[175], "");
-    dec("HC_ERASE_GRP_SIZE: ", ext[224], " x 512 KiB");
-    dec("ERASE_TIMEOUT_MULT: ", ext[223], "");
+    if (loader_log_verbose) {
+        dec("ERASE_GROUP_DEF: ", ext[175], "");
+        dec("HC_ERASE_GRP_SIZE: ", ext[224], " x 512 KiB");
+        dec("ERASE_TIMEOUT_MULT: ", ext[223], "");
+    }
     if ((ext[179] & 7u) || ext[192] < 3u || !ext[224] || !ext[223]) {
         puts("Erase unavailable: unsupported geometry\r\n");
         return 0;
@@ -601,7 +603,7 @@ static int emmc_enable_erase_group(void) {
     card.ext_csd[175] = ext[175];
     card.ext_csd[224] = ext[224];
     card.ext_csd[223] = ext[223];
-    puts("ERASE_GROUP_DEF: enabled and verified\r\n");
+    debug_puts("ERASE_GROUP_DEF: enabled and verified\r\n");
     return 0;
 }
 #endif

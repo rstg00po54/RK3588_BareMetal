@@ -94,3 +94,5 @@ rkboot 通过独立的原生 CMake 子构建生成，仍位于 `build/<配置>/h
 ### 串口启动计时
 
 Loader 的计数器初始化成功后，以及 eMMC、USB、OS 的运行日志，使用同一 24 MHz 物理计数器输出 `[秒.毫秒]` 前缀。它表示计数器时间而非真实日期，也不保证从上电精确归零；计数器在 Loader→OS 交接时不人为清零。最早的启动 banner、异常汇编输出、Shell 提示符及输入回显不添加前缀。可对照 USB RUN / CONFIGURED、eMMC 读取开始/完成、OS 存储初始化和主机 wait 日志定位耗时。主机和板端的时间原点不同，应比较时间差或用同一台电脑给串口接收打时间戳。
+
+默认 UART 日志为 info：显示 DDR、USB 等待主机/总线复位/配置、eMMC 读取及 OS 就绪等关键节点，保留时间戳与故障诊断。Loader 和 OS 串口 Shell 均支持 `log info` / `log debug` / `log status`；若需从最早启动就显示寄存器、训练步骤和 USB SETUP 调试日志，配置 `-DLOADER_VERBOSE_LOG=ON` 后重新构建固件（默认 OFF）。不改变 USB 或存储协议、校验及初始化延时。

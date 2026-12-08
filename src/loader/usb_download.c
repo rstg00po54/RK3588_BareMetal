@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include "loader_memory_map.h"
 #include "loader_log_stamp.h"
+#include "loader_log.h"
 #include "rk3588_usb2_hw.h"
 #include "loader_flash_image.h"
 #include "loader_shell.h"
@@ -96,6 +97,17 @@ static void val(const char *s, uint64_t v) {
     for (int i = 60; i >= 0; i -= 4)
         put("0123456789abcdef"[(v >> i) & 15]);
     msg("\n");
+}
+static void debug_value(const char *s, uint64_t v) {
+    if (loader_log_verbose)
+        val(s, v);
+}
+static void hw_log(const char *s) {
+    /* Normal hardware step traces are debug-only; warnings still appear. */
+    if (loader_log_verbose || !(s[0]=='U' && s[1]=='S' && s[2]=='B' &&
+        s[3]==' ' && s[4]=='H' && s[5]=='W' && s[6]==' ' &&
+        s[7]>='1' && s[7]<='5' && s[8]=='/'))
+        msg(s);
 }
 static int wait(unsigned off, uint32_t mask, uint32_t want, unsigned ms) {
     uint64_t t = ticks();
@@ -319,7 +331,7 @@ static int handle4(void) {
         }
         return reject4();
     }
-    if (setups4 <= 16)
+    if (loader_log_verbose && setups4 <= 16)
         val("SETUP ", ((uint64_t)bm << 56) | ((uint64_t)req << 48) | ((uint64_t)v << 32) |
                           ((uint64_t)idx << 16) | len);
     if (bm == 0x80 && req == 6 && (v & 255) == 0 && idx == 0 && len) {
@@ -369,7 +381,7 @@ static int handle4(void) {
         return 1;
     }
     ++stalls4;
-    if (stalls4 <= 8)
+    if (loader_log_verbose && stalls4 <= 8)
         val("STALL REQ ", ((uint64_t)bm << 8) | req);
     return reject4();
 }
@@ -396,13 +408,16 @@ static int poll_ep(void) {
                 if(flash_done || flash_failed) { flash_failed=1; flash_kind=0; } else clear_flash();
                 blocks = received = executing = 0;
                 wr(0xc700, rd(0xc700) & ~(127u << 3));
-                msg("USB BUS RESET\n");
+                msg("\nUSB: bus reset received\n");
                 if (phase4 != 1)
                     ok = 0;
             } else if (type == 2) {
                 ++connects4;
                 unsigned speed = rd(DSTS) & 7;
-                val("USB CONNECT SPEED ", speed);
+                if (speed <= 1)
+                    msg(speed == 0 ? "USB: High Speed (480 Mbps)\n" : "USB: Full Speed (12 Mbps)\n");
+                else
+                    val("USB unsupported speed ", speed);
                 if (speed > 1)
                     ok = 0;
             } else if (type == 0) {
@@ -436,7 +451,7 @@ static int poll_ep(void) {
                 } else if (phase4 == 4 && ep == status_ep4) {
                     if (config4 && !config_reported) {
                         config_reported = 1;
-                        msg("DDR USB EP0 CONFIGURED PASS\n");
+                        msg("USB: configured, Loader ready\n");
                     }
                     if (executing)
                         return 2; /* 状态 IN 完成后才接管。 */
@@ -481,7 +496,7 @@ static void soc_mask(uintptr_t addr, uint32_t mask, uint32_t value) {
 static const struct rk3588_usb2_io loader_usb_io = {
     .read = rd, .write = wr, .soc_read = soc_read, .soc_mask = soc_mask,
     .delay_ms = delay, .halt = halt_device, .device_reset = reset_device,
-    .log = msg, .value = val
+    .log = hw_log, .value = val, .debug_value = debug_value
 };
 static int loader_usb_dma_policy(void) {
     static const uintptr_t a[] = {0xfe03009cu, 0xfe03809cu};
@@ -521,7 +536,10 @@ static int shell_service(void) {
                 "emmc       Identify eMMC (read-only)\n"
                 "boot       Run OS from eMMC (run-emmc)\n"
                 "cancel     Discard staged RAM image (never a partial write)\n"
-                "version    Loader version\n");
+                "version    Loader version\n"
+                "log info   Concise logs\n"
+                "log debug  Detailed logs\n"
+                "log status Show log level\n");
             break;
         case LS_INFO:
             msg("SRAM Loader / USB " RK_USB_LOADER_ID "\n");
@@ -541,6 +559,17 @@ static int shell_service(void) {
             break;
         case LS_VERSION:
             msg("Unified SRAM Loader V2 / ULF3 / UART shell v1\n");
+            break;
+        case LS_LOG_INFO:
+            loader_log_verbose = 0;
+            msg("Log: info\n");
+            break;
+        case LS_LOG_DEBUG:
+            loader_log_verbose = 1;
+            msg("Log: debug\n");
+            break;
+        case LS_LOG_STATUS:
+            msg(loader_log_verbose ? "Log: debug\n" : "Log: info\n");
             break;
         case LS_UNKNOWN:
             msg("Unknown or too long command; type help\n");
@@ -584,7 +613,7 @@ static int shell_service(void) {
 
 void direct_usb_main(void) {
     volatile uint32_t *ring = (volatile uint32_t *)RING;
-    msg("\nself usb handoff v1\n");
+    if (loader_log_verbose) msg("\nself usb handoff v1\n");
     clear_flash();
     blocks = received = executing = 0;
     if (!rk3588_usb2_hw_init(&loader_usb_io, 16, 0, 0)) {
@@ -616,7 +645,7 @@ void direct_usb_main(void) {
             return;
         }
     }
-    msg("DDR RING CPU TEST PASS\n");
+    if (loader_log_verbose) msg("DDR RING CPU TEST PASS\n");
     wr(0xc400, RING);
     wr(0xc404, 0);
     wr(0xc408, 0x80000100u);
@@ -625,7 +654,7 @@ void direct_usb_main(void) {
         msg("RING REG READBACK FAIL\n");
         return;
     }
-    msg("DDR RING REG PASS\n");
+    if (loader_log_verbose) msg("DDR RING REG PASS\n");
     /* 在控制器仍停止时初始化 DMA 工作区。 */
     for (unsigned i = 0; i < 0x200 / 4; ++i)
         ((volatile uint32_t *)0x02002200UL)[i] = 0;
@@ -639,9 +668,9 @@ void direct_usb_main(void) {
     wr(0xc720, 3);
     if (!arm4())
         goto fail;
-    msg("DDR EP0 TRB ARMED\n");
+    if (loader_log_verbose) msg("DDR EP0 TRB ARMED\n");
     wr(DCTL, rd(DCTL) | RUN);
-    msg("unified loader command mode " RK_USB_LOADER_ID "\n");
+    msg("USB: waiting for host (" RK_USB_LOADER_ID ")\n");
     loader_shell_start();
     for (;;) {
         int rc = poll_ep();

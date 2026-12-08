@@ -193,7 +193,7 @@ int poll_ep(void) {
                 ++resets4;
                 config_reported = config4 = 0;
                 wr(0xc700, rd(0xc700) & ~(127u << 3));
-                debug_msg("usb bus reset\n");
+                msg("\nUSB: bus reset received\n");
                 ok = usb_idle_recover();
             } else if (type == 2) {
                 ++connects4;
@@ -231,7 +231,7 @@ int poll_ep(void) {
                 else if (phase4 == 4 && ep == status_ep4) {
                     if (config4 && !config_reported) {
                         config_reported = 1;
-                        debug_msg("ddr usb ep0 configured pass\n");
+                        debug_msg("USB: configured\n");
                         if (!bulk_start())
                             return 0;
                     }

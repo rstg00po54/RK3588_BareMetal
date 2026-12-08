@@ -107,7 +107,7 @@ int usb_mst23_policy(void) {
             return 0;
         }
     }
-    msg("USB MST23 policy PASS\n");
+    debug_msg("USB MST23 policy PASS\n");
     return 1;
 }
 #endif
@@ -166,6 +166,12 @@ int reset_device(void) {
 void usb_hw_debug_value(const char *s, uint64_t v) {
     debug_val(s, v);
 }
+static void usb_hw_log(const char *s) {
+    if (loader_log_verbose || !(s[0]=='U' && s[1]=='S' && s[2]=='B' &&
+        s[3]==' ' && s[4]=='H' && s[5]=='W' && s[6]==' ' &&
+        s[7]>='1' && s[7]<='5' && s[8]=='/'))
+        msg(s);
+}
 const struct rk3588_usb2_io usb_hw_io = {.read = rd,
                                          .write = wr,
                                          .soc_read = soc_read,
@@ -173,6 +179,6 @@ const struct rk3588_usb2_io usb_hw_io = {.read = rd,
                                          .delay_ms = delay,
                                          .halt = halt_device,
                                          .device_reset = reset_device,
-                                         .log = msg,
+                                         .log = usb_hw_log,
                                          .value = val,
                                          .debug_value = usb_hw_debug_value};
