@@ -1,15 +1,26 @@
 # RockUSB 常驻服务
 
+硬件层位于 `src/drivers/usb/`，不依赖 RockUSB 私有状态、BOT、eMMC 或 OS 日志。
+- rk3588_usb2_hw.c/h：USB2 时钟、PHY、控制器初始化序列。
+- rk3588_dwc3.c/h：OTG0 寄存器访问、屏障、超时等待、控制器停止及复位。
+- dwc3_ep.c/h：端点命令、TRB 编码、STARTTRANSFER 提交及 ENDTRANSFER。
+
+服务层位于本目录：
+
 | 文件 | 职责 |
 |---|---|
 | service.c | usb_main、运行状态、USB 服务循环与资源占用检查 |
-| hardware.c | USB MMIO、接管、硬件诊断 |
-| endpoints.c | 端点、TRB、DMA、存储能力回复 |
-| control_events.c | EP0、连接、复位与事件轮询 |
-| bulk_protocol.c | CBW/CSW 与 Bulk 命令 |
+| controller_adapter.c | 驱动回调适配、日志与硬件快照、板级 DMA 权限实验 |
+| transport.c | 端点资源跟踪、协议缓冲区分配/保护、Bulk 传输策略 |
+| control_events.c | EP0、枚举、连接、复位与事件分发 |
+| usb_descriptors.c/h | OS 专属 VID/PID、接口及 USB 描述符 |
+| usb_bot.c/h | CBW/CSW 线格式编解码 |
+| bulk_protocol.c | BOT 状态机与 RockUSB 命令 |
 | hotload_commands.c | 应用上传及自更新 |
 | statistics.c / performance.c | RockUSB 读写统计 |
 | write_test.c | RockUSB 专属写入测试 |
 | internal.h | 私有状态及接口 |
 
-通用日志、CPU 基础操作、硬件复位、MMU 测试和 Shell 分发已移出。本轮仍使用单核轮询；Shell 的 USB 命令与资源保护暂时通过 internal.h 访问服务状态。不改变协议、DMA 布局、存储保护、启动地址或初始化时序。需要实机回归。
+底层驱动不解释 CBW/CSW，不访问 eMMC 或应用管理状态。服务层保留固定 DMA 缓冲区所有权、协议检查和事件环消费策略。TRB 提交通过驱动 API，屏障与 STARTTRANSFER 的顺序保持不变。
+
+本轮没有将 usb_main 迁出，也没有实现内核消息队列或无 USB 构建；硬件启动顺序、VID/PID、协议状态机、传输尺寸和保护条件保持原设计。需要编译和实机回归。主机模型的 BOT、描述符、DWC3 测试路径已更新。
