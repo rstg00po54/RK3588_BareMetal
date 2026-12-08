@@ -53,7 +53,7 @@ sudo host/rkboot/rkboot verify-ram bin/os.bin
 sudo host/rkboot/rkboot flash-loader bin/loader.img
 sudo host/rkboot/rkboot flash-os bin/os.img
 ```
-预检校验完整镜像、RKNS 双 SHA256 或 RLB1 CRC、eMMC 用户区和容量，并读取目标首尾扇区；不修改存储。实际固化直接在命令后追加 `--yes`；无需任何编译权限选项。两个固件镜像使用固定布局；普通 OS read/write/erase 支持整个 eMMC 用户区，保留容量、对齐、硬件保护和读回校验。Loader LBA64 起最大 1028 扇区，OS LBA2048 起最大 129 扇区（含头）。逐扇区 CMD24 和 CMD17 比较，头部魔数扇区最后提交；掉电不是原子更新，失败不自动重试。PIO 写入和 eMMC 冷启动仍需实机验证。新存储路径仍需实机回归；不要把 RAM 原始 .bin 当成固化 .img。
+预检校验完整镜像、RKNS 双 SHA256 或 RLB1 CRC、eMMC 用户区和容量，并读取目标首尾扇区；不修改存储。实际固化直接在命令后追加 `--yes`；无需任何编译权限选项。两个固件镜像使用固定布局；普通 OS read/write/erase 支持整个 eMMC 用户区，保留容量、对齐、硬件保护和读回校验。Loader LBA64 起最大 1028 扇区，OS 从 LBA2048 开始，最大镜像为 512 字节 RLB1 头 + LM_DDR_IMAGE_MAX（由 DDR 运行、暂存及存储布局共同决定）。不再采用历史 64 KiB 固化限制。Loader 逐扇区 CMD24/CMD17 写入读回，OS 使用 Bulk 分批写入并读回；两者均最后提交头部魔数扇区；掉电不是原子更新，失败不自动重试。PIO 写入和 eMMC 冷启动仍需实机验证。新存储路径仍需实机回归；不要把 RAM 原始 .bin 当成固化 .img。
 
 ## 工程目录
 

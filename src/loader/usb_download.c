@@ -21,12 +21,17 @@ extern void flash_boot_try(void);
 #define MARK 0xa5a5a5a5u
 #define LOAD_BASE 0x05000000UL
 #define LOAD_MAX LM_DDR_IMAGE_MAX
-_Static_assert(LOAD_MAX / 512u <= 65535u, "EP0 block count overflow");
+/* Staging also accepts the one-sector RLB1 header. The raw execution
+ * limit remains LOAD_MAX, independently of the packed image length. */
+#define STAGE_MAX LF_OS_MAX
+_Static_assert(STAGE_MAX >= LF_IDB_MAX, "IDB staging capacity");
+_Static_assert(STAGE_MAX <= LM_STAGE_SPAN, "Packed image exceeds DDR staging");
+_Static_assert(STAGE_MAX / 512u <= 65535u, "EP0 block count overflow");
 #define CHUNK 512u
 #define LOAD_BUF ((volatile uint8_t *)LOAD_BASE)
 #define OUT_BUF ((volatile unsigned char *)0x02002800UL)
 #define PRE_GUARD ((volatile uint32_t *)(LOAD_BASE - 64))
-#define POST_GUARD ((volatile uint32_t *)(LOAD_BASE + LOAD_MAX))
+#define POST_GUARD ((volatile uint32_t *)(LOAD_BASE + STAGE_MAX))
 static unsigned blocks, received, executing;
 static unsigned staged_verified, flash_kind, flash_done, flash_failed;
 static void clear_flash(void) {
@@ -276,7 +281,7 @@ static int handle4(void) {
             three4 = 0;
             return 1;
         }
-        if (req == 0x52 && v && v <= LOAD_MAX / CHUNK && !idx && !len) {
+        if (req == 0x52 && v && v <= STAGE_MAX / CHUNK && !idx && !len) {
             clear_flash();
             blocks = v;
             received = 0;
@@ -294,7 +299,8 @@ static int handle4(void) {
             three4 = 1;
             return xfer4(0, OUT_BUF, CHUNK, 5);
         }
-        if (req == 0x54 && !len && blocks && received == blocks && guards() &&
+        if (req == 0x54 && !len && blocks && blocks <= LOAD_MAX / CHUNK &&
+            received == blocks && guards() &&
             checksum() == ((uint32_t)v | ((uint32_t)idx << 16)) &&
             *(volatile uint32_t *)LOAD_BASE == 0xd5034fdfu) {
             executing = 1;
@@ -516,7 +522,8 @@ static int shell_service(void) {
 #else
             msg("eMMC flash commands: read-only\n");
 #endif
-            val("RAM upload limit (bytes): ",LOAD_MAX);
+            val("Raw OS limit (bytes): ",LOAD_MAX);
+            val("Packed image staging limit (bytes): ",STAGE_MAX);
             val("OS slot LBA: ",LM_LOADER_SLOT_LBA);
             val("USB configured: ",config4);
             val("Staged blocks: ",blocks);

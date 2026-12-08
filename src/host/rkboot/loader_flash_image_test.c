@@ -22,5 +22,20 @@ int main(void){
        lf_sector_order(LF_LOADER,6,2)!=3||lf_sector_order(LF_LOADER,6,5)!=0||
        lf_sector_order(LF_OS,3,0)!=1||lf_sector_order(LF_OS,3,2)!=0||
        lf_sector_order(LF_OS,3,3)!=UINT32_MAX)return 7;
+    /* Regression: normal OS images larger than the old 64 KiB limit,
+     * including the extra RLB1 header sector, must validate. */
+    enum { payload = 72 * 1024 + 512 };
+    static uint8_t large[payload + 512];
+    put32(large,0x31424c52u);put32(large+4,1);put32(large+8,payload);
+    put32(large+16,0xd5034fdfu);put32(large+512,0xd5034fdfu);
+    put32(large+12,loader_crc32(large+512,payload));
+    put32(large+20,loader_crc32(large,20));
+    if(!lf_image_valid(LF_OS,large,sizeof large))return 8;
+    large[sizeof large-1]^=1;
+    if(lf_image_valid(LF_OS,large,sizeof large))return 9;
+    if(LF_OS_MAX!=LM_DDR_IMAGE_MAX+512u ||
+       LF_OS_MAX>LM_STAGE_SPAN ||
+       LF_OS_LBA+LF_OS_MAX/512u>LM_LOADER_SLOT_END ||
+       lf_image_valid(LF_OS,large,LF_OS_MAX+512u))return 10;
     puts("FLASH IMAGE MODEL PASS");return 0;
 }

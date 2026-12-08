@@ -272,7 +272,7 @@ static int raw_image_limit(const char *path, unsigned char *buf, unsigned *len, 
     int invalid = ferror(f) || fgetc(f) != EOF || ferror(f);
     fclose(f);
     if (invalid || n < 4 || n % 4 || (code472 && le32(buf) != 0xd5034fdfu)) {
-        fprintf(stderr, "镜像格式不符：%s（要求原始镜像、4字节对齐、最多%u KiB）\n", path,
+        fprintf(stderr, "镜像格式不符：%s（要求4字节对齐、最多%u KiB；执行命令须为原始镜像）\n", path,
                 limit / 1024u);
         return -1;
     }
@@ -1008,9 +1008,9 @@ done:
 /* Protocol extension: stage/verify without execute, then explicit image preflight.
  * Each write is a separate host request. Never retry an uncertain write. */
 static int loader_stage_command(libusb_context *ctx,const char *path,unsigned kind,int write) {
-    static unsigned char image[LM_DDR_IMAGE_MAX];
+    static unsigned char image[LF_IDB_MAX > LF_OS_MAX ? LF_IDB_MAX : LF_OS_MAX];
     unsigned len=0;
-    unsigned limit=kind==LF_LOADER?LF_IDB_MAX:kind==LF_OS?LF_OS_MAX:sizeof image;
+    unsigned limit=kind==LF_LOADER?LF_IDB_MAX:kind==LF_OS?LF_OS_MAX:LM_DDR_IMAGE_MAX;
     if(raw_image_limit(path,image,&len,kind==0,limit))return -1;
     if(kind && !lf_image_valid(kind,image,len)){
         fputs("镜像格式、长度或摘要不正确；拒绝上传。\n",stderr);

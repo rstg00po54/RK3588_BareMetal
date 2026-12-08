@@ -4,11 +4,11 @@
 #include "loader_crc32.h"
 #include "loader_memory_map.h"
 
-/* Fixed laboratory slots. Expansion is deliberately not implemented. */
+/* Fixed boot layout; the OS payload limit follows the common DDR/media layout. */
 #define LF_IDB_LBA 64u
 #define LF_IDB_MAX (2048u + 512u * 1024u)
 #define LF_OS_LBA LM_LOADER_SLOT_LBA
-#define LF_OS_MAX (512u + LM_LOADER_LEGACY_MAX)
+#define LF_OS_MAX (512u + LM_DDR_IMAGE_MAX)
 #define LF_CONFIRM 0x4653u
 #define LF_LOADER 1u
 #define LF_OS 2u
