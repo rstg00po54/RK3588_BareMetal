@@ -356,7 +356,7 @@ static int hotload(struct link *l, const char *path, int run) {
     if (run) {
         if (command(l, 0xd3, 0, NULL, 0, 0, 0, 16))
             return -1;
-        puts("RUN 已确认；等待 USB 重新枚举，再运行 info 检查。");
+        puts("RUN 命令发送完成。");
     }
     return 0;
 }
@@ -440,7 +440,7 @@ static int reboot_board(struct link *l) {
     l->timeout_override = 0;
     if (rc)
         return -1;
-    puts("reboot 已确认；等待 USB 断开并重新枚举，使用 ls/info 和 UART 确认启动。");
+    puts("reboot 命令发送完成。");
     return 0;
 }
 static int shell_command(struct link *l, const char *cmd) {
@@ -705,6 +705,15 @@ static void usb_elapsed(void) {
     uint64_t elapsed = now >= rkboot_started_ms ? now - rkboot_started_ms : 0;
     fprintf(stderr, "[%" PRIu64 ".%03" PRIu64 "s] USB: ", elapsed / 1000u, elapsed % 1000u);
 }
+/* Download progress is transport progress, not a claim about execution. */
+static void download_progress(const char *name, unsigned done, unsigned total) {
+    if (done != total && (done % 16384u || total - done <= 2u))
+        return;
+    unsigned tenths = (unsigned)((uint64_t)done * 1000u / total);
+    usb_elapsed();
+    fprintf(stderr, "%s 下载进度: %.2f/%.2f KB (%u.%u%%)\n",
+            name, done / 1024.0, total / 1024.0, tenths / 10u, tenths % 10u);
+}
 static const char *usb_stage_name(int stage) {
     switch (stage) {
         case 0: return "MaskROM 2207:350b";
@@ -927,7 +936,7 @@ static int direct_boot(libusb_context *ctx, const char *first) {
     if (find_stage(ctx, 0, 3, &dev))
         return -1;
     usb_elapsed();
-    fprintf(stderr, "发送 Loader: %u bytes\n", alen);
+    fprintf(stderr, "发送 Loader: %.2f KB\n", alen / 1024.0);
     for (unsigned off = 0; off < alen + 2;) {
         unsigned n = alen + 2 - off > 4096 ? 4096 : alen + 2 - off;
         int rc = libusb_control_transfer(dev, 0x40, 0x0c, 0, 0x471, a + off, (uint16_t)n, 5000);
@@ -943,11 +952,7 @@ static int direct_boot(libusb_context *ctx, const char *first) {
             }
         }
         off += n;
-        if (!(off % 16384u) || off == alen + 2u) {
-            usb_elapsed();
-            fprintf(stderr, "BootROM 下载进度: %.2f/%.2f KB (%.1f%%)\n",
-                    off / 1024.0, (alen + 2u) / 1024.0, 100.0 * off / (alen + 2u));
-        }
+        download_progress("BootROM", off, alen + 2u);
     }
     libusb_close(dev);
     usb_elapsed();
@@ -968,9 +973,13 @@ static int loader_run(libusb_context *ctx, const char *path) {
     } else {
         if (control_exact(dev, 0x40, 0x52, (uint16_t)(len / 512u), 0, NULL, 0))
             goto done;
-        for (unsigned off = 0; off < len; off += 512u)
+        usb_elapsed();
+        fprintf(stderr, "发送 OS: %.2f KB\n", len / 1024.0);
+        for (unsigned off = 0; off < len; off += 512u) {
             if (control_exact(dev, 0x40, 0x53, (uint16_t)(off / 512u), 0, image + off, 512))
                 goto done;
+            download_progress("OS", off + 512u, len);
+        }
         uint32_t c = crc32(image, len);
         rc = control_exact(dev, 0x40, 0x54, (uint16_t)c, (uint16_t)(c >> 16), NULL, 0);
     }

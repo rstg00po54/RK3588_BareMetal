@@ -32,13 +32,15 @@ sudo apt install libusb-1.0-0-dev libreadline-dev pkg-config
 cmake --preset ddr
 cmake --build build/preset-ddr -j
 ctest --test-dir build/preset-ddr --output-on-failure
-# MaskROM：仅下载 Loader，等待 V2 命令模式
+# MaskROM：仅下载 Loader，不等待重新枚举
 sudo build/preset-ddr/host/rkboot/rkboot boot build/preset-ddr/bin/loader.bin
-# 另行发送 OS，不写 eMMC
+# 另行发送 OS，不写 eMMC；不等待 OS 重新枚举
 sudo build/preset-ddr/host/rkboot/rkboot run build/preset-ddr/bin/os.bin
 # 或在命令模式手动从 eMMC LBA2048 启动已有 RLB1
 sudo build/preset-ddr/host/rkboot/rkboot run-emmc
 ```
+
+`boot`、`run` 和 `run-emmc` 在传输或启动请求结束后退出，不等待下一阶段 USB 枚举。`ls` 独立显示 MASKROM / LOADER / OS（无法匹配则 UNKNOWN），实际运行结果由 UART 或后续查询确认。启动前的设备连接、协议 ACK 和写盘读回验证仍保留。
 
 四个核心产物：loader.bin、os.bin、loader.img（RKNS，LBA64）、os.img（RLB1，LBA2048）。
 
