@@ -924,7 +924,7 @@ static int direct_boot(libusb_context *ctx, const char *first) {
         if (rc != (int)n) {
             if (rc < 0 && off + n == alen + 2) {
                 usb_elapsed();
-                fputs("末包状态未确认；仅以自研设备枚举确认，不重发。\n", stderr);
+                fputs("警告：末包状态未确认，不重发。\n", stderr);
             } else {
                 fprintf(stderr, "BootROM 下载失败: offset=%u len=%u rc=%d (%s)\n", off, n, rc,
                         rc < 0 ? libusb_error_name(rc) : "short transfer");
@@ -935,19 +935,13 @@ static int direct_boot(libusb_context *ctx, const char *first) {
         off += n;
         if (!(off % 16384u) || off == alen + 2u) {
             usb_elapsed();
-            fprintf(stderr, "BootROM 下载进度: %u/%u bytes\n", off, alen + 2u);
+            fprintf(stderr, "BootROM 下载进度: %.2f/%.2f KB (%.1f%%)\n",
+                    off / 1024.0, (alen + 2u) / 1024.0, 100.0 * off / (alen + 2u));
         }
     }
-    usb_elapsed();
-    fputs("BootROM 下载阶段结束，等待新设备枚举\n", stderr);
-    libusb_close(dev);
-    dev = NULL;
-
-    if (command_loader(ctx, &dev, 60))
-        return -1;
     libusb_close(dev);
     usb_elapsed();
-    fputs("统一 Loader 已进入命令模式。\n", stderr);
+    fputs("BootROM 下载完成。\n", stderr);
     return 0;
 }
 static int loader_run(libusb_context *ctx, const char *path) {
