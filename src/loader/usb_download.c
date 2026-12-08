@@ -3,6 +3,8 @@
 #include "loader_memory_map.h"
 #include "rk3588_usb2_hw.h"
 #include "loader_flash_image.h"
+#include "loader_shell.h"
+#include "loader_emmc.h"
 extern int loader_flash_prepare(unsigned,const volatile uint8_t *,unsigned);
 extern int loader_flash_step(unsigned,const volatile uint8_t *,unsigned,unsigned);
 extern void flash_boot_try(void);
@@ -487,6 +489,81 @@ static int loader_usb_dma_policy(void) {
     }
     return 1;
 }
+/* USB owns staging until completed or explicitly cancelled. UART inspection
+ * is harmless; storage commands run only while EP0 is waiting for SETUP. */
+static int shell_usb_idle(void) {
+    return phase4==1 && !(rd(CNT)&0xfffcu) && !executing;
+}
+static int shell_service(void) {
+    enum loader_shell_action action=loader_shell_poll();
+    if(action==LS_NONE)return 1;
+    switch(action){
+        case LS_HELP:
+            msg("help       List commands\n"
+                "info       Loader / USB state\n"
+                "emmc       Identify eMMC (read-only)\n"
+                "boot       Run OS from eMMC (run-emmc)\n"
+                "cancel     Discard staged RAM image (never a partial write)\n"
+                "version    Loader version\n");
+            break;
+        case LS_INFO:
+            msg("SRAM Loader / USB 1209:0447\n");
+#if defined(LOADER_FLASH_WRITE) && LOADER_FLASH_WRITE
+            msg("eMMC flash commands: enabled\n");
+#else
+            msg("eMMC flash commands: read-only\n");
+#endif
+            val("RAM upload limit (bytes): ",LOAD_MAX);
+            val("OS slot LBA: ",LM_LOADER_SLOT_LBA);
+            val("USB configured: ",config4);
+            val("Staged blocks: ",blocks);
+            val("Received blocks: ",received);
+            val("Flash sectors written: ",flash_done);
+            if(flash_failed)msg("Flash failed; power cycle before storage access\n");
+            break;
+        case LS_VERSION:
+            msg("Unified SRAM Loader V2 / ULF3 / UART shell v1\n");
+            break;
+        case LS_UNKNOWN:
+            msg("Unknown or too long command; type help\n");
+            break;
+        case LS_CANCEL:
+        case LS_EMMC:
+        case LS_BOOT:
+            if(!shell_usb_idle()||flash_failed||flash_done){
+                msg("Refused: USB busy or incomplete flash; do not interrupt writes\n");
+                break;
+            }
+            if(action==LS_CANCEL){
+                clear_flash();blocks=received=0;
+                msg("RAM staging discarded; no eMMC writes\n");
+                break;
+            }
+            if(blocks){
+                msg("RAM staging reserved by USB; finish upload or type cancel first\n");
+                break;
+            }
+            if(action==LS_EMMC){
+                if(emmc_probe_identify())msg("eMMC identify failed\n");
+                else{
+                    const struct rk3588_mmc_card *card=emmc_probe_card();
+                    if(card)val("User sectors: ",card->sectors);
+                }
+                break;
+            }
+            /* Unlike USB request 0x55, no status stage needs to be armed.
+             * The existing SETUP TRB stays armed on a read/CRC failure. */
+            msg("Booting OS from eMMC...\n");
+            flash_boot_try();
+            if(!(rd(DCTL)&RUN))return 0;
+            msg("OS boot failed; still in Loader\n");
+            break;
+        default: break;
+    }
+    loader_shell_prompt();
+    return 1;
+}
+
 void direct_usb_main(void) {
     volatile uint32_t *ring = (volatile uint32_t *)RING;
     msg("\nself usb handoff v1\n");
@@ -547,6 +624,7 @@ void direct_usb_main(void) {
     msg("DDR EP0 TRB ARMED\n");
     wr(DCTL, rd(DCTL) | RUN);
     msg("unified loader command mode 1209:0447\n");
+    loader_shell_start();
     for (;;) {
         int rc = poll_ep();
         if (!rc)
@@ -566,6 +644,8 @@ void direct_usb_main(void) {
                              : "x0", "x1", "memory");
             __builtin_unreachable();
         }
+        if (!shell_service())
+            break;
     }
 fail:
     if (!halt_device() && !reset_device())

@@ -1,5 +1,5 @@
 # One SRAM executable for both BootROM download and eMMC IDB.
-add_executable(loader entry.S boot.c usb_download.c flash_boot.c flash_storage.c handoff.c
+add_executable(loader entry.S boot.c usb_download.c flash_boot.c flash_storage.c loader_shell.c handoff.c
     "${SRC}/drivers/usb/rk3588_usb2_hw.c")
 target_include_directories(loader PRIVATE "${SRC}/drivers/usb")
 target_link_libraries(loader PRIVATE ddr_config emmc_pio_config

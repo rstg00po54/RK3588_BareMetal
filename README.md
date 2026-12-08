@@ -41,6 +41,8 @@ sudo build/preset-ddr/host/rkboot/rkboot run-emmc
 ```
 
 四个核心产物：loader.bin、os.bin、loader.img（RKNS，LBA64）、os.img（RLB1，LBA2048）。
+
+SRAM Loader 增加 UART2 Shell（沿用现有串口 1500000 8N1 配置）。进入命令模式后显示 `loader> `，支持 `help`、`info`、`emmc`、`boot` / `run-emmc`、`cancel`、`version`。USB 命令协议保持不变；串口 `boot` 显式读取并校验 LBA2048 的 OS，成功才进入 OS Shell。USB 暂存镜像必须先完成或显式 cancel；部分写入或错误时拒绝串口存储操作。串口不提供写盘命令。UART Shell 代码待编译及实机验证。
 当前 EP0 V2 采用 DDR staging 上限，保留原 512B 分块协议；新增 ULF3 扩展。Bulk 尚未实现。固化仅在命令模式，默认只读预检：
 ```bash
 sudo host/rkboot/rkboot verify-ram bin/os.bin
