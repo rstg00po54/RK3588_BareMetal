@@ -87,7 +87,7 @@ int reboot_prepare(void) {
 }
 
 int shell_usb_busy(void) {
-    return usb_service && ((config_reported && S.bulk_phase != 1) || (rd(CNT) & 0xfffcu));
+    return usb_service && ((config_reported && S.bulk_phase != 1) || (rk3588_dwc3_read(CNT) & 0xfffcu));
 }
 
 void usb_main(void) {
@@ -125,7 +125,7 @@ void usb_main(void) {
     debug_val("code472 base ", pc);
 #endif
     debug_val("cntfrq before ", hz);
-    debug_val("gsnpsid ", rd(0xc120));
+    debug_val("gsnpsid ", rk3588_dwc3_read(0xc120));
     /* BootROM 交接后可能清除 CNTFRQ_EL0；先恢复频率，不重置运行中的计数器。 */
     hz = 24000000u;
     __asm__ volatile("msr cntfrq_el0,%0; isb" ::"r"(hz) : "memory");
@@ -156,13 +156,13 @@ void usb_main(void) {
         }
     }
     msg("Timer: 24 MHz [OK]\n");
-    if (rd(0xc120) == 0x5533300au) {
+    if (rk3588_dwc3_read(0xc120) == 0x5533300au) {
         usb_reg_capture(usb_reg_entry);
         usb_entry_valid = 1;
     }
     if (LOADER_USB_LEGACY && usb_entry_valid) {
         msg("USB legacy takeover reference\n");
-        if (halt_device())
+        if (rk3588_dwc3_halt())
             delay(300);
         if (!reset_device()) {
             msg("legacy reset failed\n");
@@ -189,7 +189,7 @@ usb_start:
     ep0_modify_count = 0;
     bulk_out_resource = usb_recoveries = 0;
     S.config = S.reported = S.bulk_phase = 0;
-    if (rd(0xc120) != 0x5533300au) {
+    if (rk3588_dwc3_read(0xc120) != 0x5533300au) {
         msg("usb id guard fail; UART only\n");
         goto shell_only;
     }
@@ -197,13 +197,13 @@ usb_start:
     if (LOADER_USB_LEGACY) {
         /* Preserve the verified MaskROM takeover path. */
         delay(300);
-        wr(0xc110, (rd(0xc110) & ~((3u << 12) | (1u << 11))) | (2u << 12));
-        wr(0xc200, rd(0xc200) & ~((1u << 6) | (1u << 31)));
-        usb_phy_width = (rd(0xc200) & (1u << 3)) ? 16u : 8u;
-        usb_freeclk = !!(rd(0xc200) & (1u << 30));
+        rk3588_dwc3_write(0xc110, (rk3588_dwc3_read(0xc110) & ~((3u << 12) | (1u << 11))) | (2u << 12));
+        rk3588_dwc3_write(0xc200, rk3588_dwc3_read(0xc200) & ~((1u << 6) | (1u << 31)));
+        usb_phy_width = (rk3588_dwc3_read(0xc200) & (1u << 3)) ? 16u : 8u;
+        usb_freeclk = !!(rk3588_dwc3_read(0xc200) & (1u << 30));
         delay(2);
-        wr(0xc700, rd(0xc700) & ~((127u << 3) | 7u | (1u << 22)));
-        wr(0xc720, 0);
+        rk3588_dwc3_write(0xc700, rk3588_dwc3_read(0xc700) & ~((127u << 3) | 7u | (1u << 22)));
+        rk3588_dwc3_write(0xc720, 0);
     } else if (!rk3588_usb2_hw_init(&usb_hw_io, usb_phy_width, usb_freeclk, usb_grf_phystatus)) {
         msg("USB HW init failed\n");
         goto fail;
@@ -213,15 +213,15 @@ usb_start:
         goto fail;
 #endif
     debug_val("USB2 UTMI width ", usb_phy_width);
-    usb_hw_debug_value("GUSB2PHYCFG awake ", rd(0xc200));
-    unsigned pending = rd(CNT) & 0xfffcu;
+    usb_hw_debug_value("GUSB2PHYCFG awake ", rk3588_dwc3_read(0xc200));
+    unsigned pending = rk3588_dwc3_read(CNT) & 0xfffcu;
     if (pending > 256) {
         msg("old count invalid\n");
         goto fail;
     }
     if (pending)
-        wr(CNT, pending);
-    if (rd(CNT) & 0xfffcu) {
+        rk3588_dwc3_write(CNT, pending);
+    if (rk3588_dwc3_read(CNT) & 0xfffcu) {
         msg("old count not zero\n");
         goto fail;
     }
@@ -235,12 +235,12 @@ usb_start:
         }
     }
     debug_msg("USB ring CPU test PASS\n");
-    wr(0xc400, RING);
-    wr(0xc404, 0);
-    wr(0xc408, 0x80000100u);
+    rk3588_dwc3_write(0xc400, RING);
+    rk3588_dwc3_write(0xc404, 0);
+    rk3588_dwc3_write(0xc408, 0x80000100u);
     /* Vendor gadget event mask (no SOF/EOPF flood); legacy stays unchanged. */
-    wr(0xc708, LOADER_USB_LEGACY ? 7u : 0x1e1fu);
-    if (rd(0xc400) != RING || rd(0xc404) || (rd(0xc408) & 0xffffu) != 256u) {
+    rk3588_dwc3_write(0xc708, LOADER_USB_LEGACY ? 7u : 0x1e1fu);
+    if (rk3588_dwc3_read(0xc400) != RING || rk3588_dwc3_read(0xc404) || (rk3588_dwc3_read(0xc408) & 0xffffu) != 256u) {
         msg("ring reg readback fail\n");
         goto fail;
     }
@@ -278,16 +278,16 @@ usb_start:
     for (unsigned ep = 2; ep <= 3; ++ep)
         if (!cmd4(ep, 2, 1, 0, 0))
             goto fail;
-    wr(0xc720, 3);
+    rk3588_dwc3_write(0xc720, 3);
     if (!arm4())
         goto fail;
     debug_val("EP0 initial setup start result ", ep0_start_cmd[0]);
-    usb_hw_debug_value("USB TXFIFO0 ", rd(0xc300));
-    usb_hw_debug_value("USB RXFIFO0 ", rd(0xc380));
+    usb_hw_debug_value("USB TXFIFO0 ", rk3588_dwc3_read(0xc300));
+    usb_hw_debug_value("USB RXFIFO0 ", rk3588_dwc3_read(0xc380));
     debug_msg("USB EP0 TRB armed\n");
     usb_reg_capture(usb_reg_armed);
     usb_armed_valid = 1;
-    wr(DCTL, rd(DCTL) | RUN);
+    rk3588_dwc3_write(DCTL, rk3588_dwc3_read(DCTL) | RUN);
     if (!LOADER_USB_LEGACY && !wait(DSTS, HALT, 0, 500))
         goto fail;
     usb_service = 1;
@@ -296,23 +296,23 @@ usb_start:
         /* Short optional SOF event test. The normal event consumer
          * remains in charge of all DMA and EP0 traffic. */
         if (usb_probe_deadline && ticks() >= usb_probe_deadline) {
-            wr(0xc708, usb_probe_saved_mask);
+            rk3588_dwc3_write(0xc708, usb_probe_saved_mask);
             usb_probe_deadline = 0;
             val("USB probe SOF delta ", usb_sof_events - usb_probe_sof);
             val("USB probe all events delta ", usb_events - usb_probe_count);
             val("USB probe frame before ", usb_probe_frames);
-            val("USB probe frame after ", (rd(DSTS) >> 3) & 0x3fffu);
-            val("USB probe bus error low ", rd(0xc130));
-            val("USB probe bus error high ", rd(0xc134));
+            val("USB probe frame after ", (rk3588_dwc3_read(DSTS) >> 3) & 0x3fffu);
+            val("USB probe bus error low ", rk3588_dwc3_read(0xc130));
+            val("USB probe bus error high ", rk3588_dwc3_read(0xc134));
         }
         if (usb_probe_pending) {
             usb_probe_pending = 0;
-            usb_probe_frames = (rd(DSTS) >> 3) & 0x3fffu;
+            usb_probe_frames = (rk3588_dwc3_read(DSTS) >> 3) & 0x3fffu;
             usb_probe_count = usb_events;
             usb_probe_sof = usb_sof_events;
-            usb_probe_saved_mask = rd(0xc708);
-            wr(0xc708, usb_probe_saved_mask | (1u << 7));
-            val("USB probe DEVTEN ", rd(0xc708));
+            usb_probe_saved_mask = rk3588_dwc3_read(0xc708);
+            rk3588_dwc3_write(0xc708, usb_probe_saved_mask | (1u << 7));
+            val("USB probe DEVTEN ", rk3588_dwc3_read(0xc708));
             usb_probe_deadline = ticks() + 2400000u;
         }
         if (app_pending && S.bulk_phase == 5) {
@@ -331,19 +331,19 @@ usb_start:
             break;
     }
     if (usb_probe_deadline) {
-        wr(0xc708, usb_probe_saved_mask);
+        rk3588_dwc3_write(0xc708, usb_probe_saved_mask);
         usb_probe_deadline = 0;
     }
     if (usb_retry) {
         /* Only pre-configuration retries are allowed; stop DMA first. */
-        if (!halt_device() && !reset_device()) {
+        if (!rk3588_dwc3_halt() && !reset_device()) {
             usb_retry = 0;
             goto fail;
         }
-        wr(0xc720, 0);
-        wr(0xc408, 0x80000000u);
-        wr(0xc400, 0);
-        wr(0xc404, 0);
+        rk3588_dwc3_write(0xc720, 0);
+        rk3588_dwc3_write(0xc408, 0x80000000u);
+        rk3588_dwc3_write(0xc400, 0);
+        rk3588_dwc3_write(0xc404, 0);
         usb_phy_width = usb_retry & 255u;
         usb_freeclk = !!(usb_retry & 256u);
         usb_grf_phystatus = !!(usb_retry & 512u);
@@ -354,7 +354,7 @@ usb_start:
     if (reboot_pending == 2) {
         reboot_pending = 0;
         delay(50);
-        if (!halt_device()) {
+        if (!rk3588_dwc3_halt()) {
             msg("reboot: USB halt not confirmed; refusing reset\n");
             goto fail;
         }
@@ -368,11 +368,11 @@ usb_start:
          * 清 BSS 并重新枚举，不调用 DDR CODE471。 */
         debug_msg("hot run: stopping usb\n");
         delay(50);
-        if (halt_device() && reset_device()) {
-            wr(0xc720, 0);
-            wr(0xc408, 0x80000000u);
-            wr(0xc400, 0);
-            wr(0xc404, 0);
+        if (rk3588_dwc3_halt() && reset_device()) {
+            rk3588_dwc3_write(0xc720, 0);
+            rk3588_dwc3_write(0xc408, 0x80000000u);
+            rk3588_dwc3_write(0xc400, 0);
+            rk3588_dwc3_write(0xc404, 0);
             delay(300);
             debug_msg("hot run: usb halted; jumping\n");
             debug_val("hot entry ", HOT_BASE);
@@ -391,17 +391,17 @@ fail:
     if (app_display_state() == 1 && hot_cpu_ok())
         (void)resident_display_off();
 #endif
-    if (!halt_device() && !reset_device()) {
+    if (!rk3588_dwc3_halt() && !reset_device()) {
         msg("final halt failed; DMA state unsafe; power cycle required\n");
         return;
     }
     msg("final halt pass\n");
     snapshot();
     val("rockusb rounds ", S.rounds);
-    wr(0xc720, 0);
-    wr(0xc408, 0x80000000u);
-    wr(0xc400, 0);
-    wr(0xc404, 0);
+    rk3588_dwc3_write(0xc720, 0);
+    rk3588_dwc3_write(0xc408, 0x80000000u);
+    rk3588_dwc3_write(0xc400, 0);
+    rk3588_dwc3_write(0xc404, 0);
     usb_service = 0;
     S.config = S.reported = S.bulk_phase = 0;
     hot_state = hot_jump = app_pending = 0;

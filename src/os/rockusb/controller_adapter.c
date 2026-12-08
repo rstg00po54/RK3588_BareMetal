@@ -23,7 +23,7 @@ uint32_t usb_reg_entry[USB_REG_N], usb_reg_armed[USB_REG_N];
 unsigned usb_entry_valid, usb_armed_valid;
 void usb_reg_capture(uint32_t *dst) {
     for (unsigned i = 0; i < USB_REG_N; ++i)
-        dst[i] = soc_read(usb_reglist[i]);
+        dst[i] = rk3588_dwc3_soc_read(usb_reglist[i]);
 }
 void usb_reg_compare(void) {
     msg(LOADER_USB_LEGACY ? "USB snapshot legacy takeover\n"
@@ -35,7 +35,7 @@ void usb_reg_compare(void) {
     msg("USBREG address / entry / armed / live (hex)\n");
     for (unsigned i = 0; i < USB_REG_N; ++i) {
         uint32_t v[4] = {usb_reglist[i], usb_reg_entry[i], usb_reg_armed[i],
-                         soc_read(usb_reglist[i])};
+                         rk3588_dwc3_soc_read(usb_reglist[i])};
         msg("USBREG ");
         for (unsigned j = 0; j < 4; ++j) {
             for (int b = 28; b >= 0; b -= 4)
@@ -57,12 +57,12 @@ void usb_reg_compare(void) {
 int usb_mst23_policy(void) {
     static const uintptr_t addr[] = {0xfe03009cu, 0xfe03809cu};
     uint32_t saved[2];
-    if ((rd(DCTL) & RUN) || !(rd(DSTS) & HALT)) {
+    if ((rk3588_dwc3_read(DCTL) & RUN) || !(rk3588_dwc3_read(DSTS) & HALT)) {
         msg("USB MST23 policy refused: controller not halted\n");
         return 0;
     }
     for (unsigned i = 0; i < 2; ++i) {
-        saved[i] = soc_read(addr[i]);
+        saved[i] = rk3588_dwc3_soc_read(addr[i]);
         debug_val("USB MST23 before ", ((uint64_t)addr[i] << 32) | saved[i]);
         if ((saved[i] & 0xffff0000u) != 0xffff0000u ||
             ((saved[i] & 0xffffu) != 0xffffu && (saved[i] & 0xffffu) != 0)) {
@@ -75,14 +75,14 @@ int usb_mst23_policy(void) {
         if (saved[i] & 0xffffu)
             *(volatile uint32_t *)addr[i] = saved[i] & 0xffff0000u;
         barrier();
-        uint32_t got = soc_read(addr[i]);
+        uint32_t got = rk3588_dwc3_soc_read(addr[i]);
         debug_val("USB MST23 after ", ((uint64_t)addr[i] << 32) | got);
         if (got != (saved[i] & 0xffff0000u)) {
             val("USB MST23 failed readback ", ((uint64_t)addr[i] << 32) | got);
             for (unsigned j = 0; j <= i; ++j) {
                 *(volatile uint32_t *)addr[j] = saved[j];
                 barrier();
-                val("USB MST23 rollback ", ((uint64_t)addr[j] << 32) | soc_read(addr[j]));
+                val("USB MST23 rollback ", ((uint64_t)addr[j] << 32) | rk3588_dwc3_soc_read(addr[j]));
             }
             msg("USB MST23 readback failed\n");
             return 0;
@@ -108,21 +108,21 @@ void usb_dma_firewall(void) {
             unsigned off = group == 0 ? 0 : group == 1 ? 0x40 : 0xf0;
             for (unsigned i = 0; i < n; ++i) {
                 uint32_t a = fw[k].base + off + i * 4;
-                uint32_t v = soc_read(a);
+                uint32_t v = rk3588_dwc3_soc_read(a);
                 val("FW address/value ", ((uint64_t)a << 32) | v);
             }
         }
     }
-    val("USB DMA bus error low ", rd(0xc130));
-    val("USB DMA bus error high ", rd(0xc134));
+    val("USB DMA bus error low ", rk3588_dwc3_read(0xc130));
+    val("USB DMA bus error high ", rk3588_dwc3_read(0xc134));
 }
 void snapshot(void) {
-    val("dctl ", rd(DCTL));
-    val("dsts ", rd(DSTS));
-    val("gevntadrlo ", rd(0xc400));
-    val("gevntadrhi ", rd(0xc404));
-    val("gevntsiz ", rd(0xc408));
-    val("gevntcount ", rd(CNT));
+    val("dctl ", rk3588_dwc3_read(DCTL));
+    val("dsts ", rk3588_dwc3_read(DSTS));
+    val("gevntadrlo ", rk3588_dwc3_read(0xc400));
+    val("gevntadrhi ", rk3588_dwc3_read(0xc404));
+    val("gevntsiz ", rk3588_dwc3_read(0xc408));
+    val("gevntcount ", rk3588_dwc3_read(CNT));
 }
 /* 保留寄存器读取动作，仅控制正常值的输出。失败值继续使用 val。 */
 void usb_hw_debug_value(const char *s, uint64_t v) {
@@ -134,12 +134,12 @@ static void usb_hw_log(const char *s) {
         s[7]>='1' && s[7]<='5' && s[8]=='/'))
         msg(s);
 }
-const struct rk3588_usb2_io usb_hw_io = {.read = rd,
-                                         .write = wr,
-                                         .soc_read = soc_read,
+const struct rk3588_usb2_io usb_hw_io = {.read = rk3588_dwc3_read,
+                                         .write = rk3588_dwc3_write,
+                                         .soc_read = rk3588_dwc3_soc_read,
                                          .soc_mask = rk3588_dwc3_soc_mask,
                                          .delay_ms = delay,
-                                         .halt = halt_device,
+                                         .halt = rk3588_dwc3_halt,
                                          .device_reset = reset_device,
                                          .log = usb_hw_log,
                                          .value = val,

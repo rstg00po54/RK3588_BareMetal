@@ -54,7 +54,7 @@ static int handle4(void) {
         }
     }
     if (bm == 0 && req == 5 && v <= 127 && !idx && !len && !config4) {
-        wr(0xc700, (rd(0xc700) & ~(127U << 3)) | (v << 3));
+        rk3588_dwc3_write(0xc700, (rk3588_dwc3_read(0xc700) & ~(127U << 3)) | (v << 3));
         phase4 = 3;
         status_ep4 = 1;
         three4 = 0;
@@ -133,8 +133,8 @@ static int usb_idle_recover(void) {
     if (!end_transfer4(2, bulk_out_resource))
         return 0;
     delay(1);
-    wr(0xc720, 3);
-    if ((rd(0xc720) & 15u) != 3u)
+    rk3588_dwc3_write(0xc720, 3);
+    if ((rk3588_dwc3_read(0xc720) & 15u) != 3u)
         return 0;
     barrier();
     OUT_TRB[3] = 0;
@@ -162,7 +162,7 @@ static int usb_idle_recover(void) {
     return 1;
 }
 int poll_ep(void) {
-    unsigned count = rd(CNT) & 0xfffcu;
+    unsigned count = rk3588_dwc3_read(CNT) & 0xfffcu;
     if (count > 256) {
         val("event overflow ", count);
         return 0;
@@ -177,7 +177,7 @@ int poll_ep(void) {
         if ((e & 1u) && usb_device_events != ~0u)
             ++usb_device_events;
         cursor4 = (cursor4 + 1) & 63;
-        wr(CNT, 4);
+        rk3588_dwc3_write(CNT, 4);
         int ok = 1;
         if (e & 1) {
             if (e & 0xfe)
@@ -192,12 +192,12 @@ int poll_ep(void) {
 #endif
                 ++resets4;
                 config_reported = config4 = 0;
-                wr(0xc700, rd(0xc700) & ~(127u << 3));
+                rk3588_dwc3_write(0xc700, rk3588_dwc3_read(0xc700) & ~(127u << 3));
                 msg("\nUSB: bus reset received\n");
                 ok = usb_idle_recover();
             } else if (type == 2) {
                 ++connects4;
-                unsigned speed = rd(DSTS) & 7;
+                unsigned speed = rk3588_dwc3_read(DSTS) & 7;
                 S.speed = speed;
                 debug_val("usb connect speed ", speed);
                 ok = LOADER_USB_LEGACY ? speed <= 1 : ep0_connect_config(speed);

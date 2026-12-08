@@ -28,9 +28,9 @@ int hot_command(const volatile unsigned char *p, unsigned op) {
         put_le(out + 12, card ? card->sectors : 0);
         put_le(out + 16, hot_state);
         put_le(out + 20, app_display_touched());
-        put_le(out + 24, rd(DCTL));
-        put_le(out + 28, rd(DSTS));
-        put_le(out + 32, rd(CNT));
+        put_le(out + 24, rk3588_dwc3_read(DCTL));
+        put_le(out + 28, rk3588_dwc3_read(DSTS));
+        put_le(out + 32, rk3588_dwc3_read(CNT));
         put_le(out + 36, 0x1101);
         for (unsigned id = 0; id < DDR_APP_COUNT; ++id) {
             unsigned off = 40 + 16 * id;

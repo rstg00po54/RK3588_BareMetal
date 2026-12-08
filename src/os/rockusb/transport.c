@@ -2,18 +2,18 @@
 
 void usb_diag(void) {
     snapshot();
-    val("GCTL ", rd(0xc110));
-    val("GUCTL1 ", rd(0xc11c));
-    val("GBUSERRADDR0 ", rd(0xc130));
-    val("GBUSERRADDR1 ", rd(0xc134));
-    val("GDBGLTSSM ", rd(0xc164));
+    val("GCTL ", rk3588_dwc3_read(0xc110));
+    val("GUCTL1 ", rk3588_dwc3_read(0xc11c));
+    val("GBUSERRADDR0 ", rk3588_dwc3_read(0xc130));
+    val("GBUSERRADDR1 ", rk3588_dwc3_read(0xc134));
+    val("GDBGLTSSM ", rk3588_dwc3_read(0xc164));
     val("SOF events ", usb_sof_events);
-    val("GUSB2PHYCFG ", rd(0xc200));
-    val("DCFG ", rd(0xc700));
-    val("DEVTEN ", rd(0xc708));
-    val("DALEPENA ", rd(0xc720));
-    val("DEPCMD0 ", rd(0xc80c));
-    val("DEPCMD1 ", rd(0xc81c));
+    val("GUSB2PHYCFG ", rk3588_dwc3_read(0xc200));
+    val("DCFG ", rk3588_dwc3_read(0xc700));
+    val("DEVTEN ", rk3588_dwc3_read(0xc708));
+    val("DALEPENA ", rk3588_dwc3_read(0xc720));
+    val("DEPCMD0 ", rk3588_dwc3_read(0xc80c));
+    val("DEPCMD1 ", rk3588_dwc3_read(0xc81c));
     val("EP0 OUT start result ", ep0_start_cmd[0]);
     val("EP0 IN start result ", ep0_start_cmd[1]);
     val("EP0 OUT resource ", (ep0_start_cmd[0] >> 16) & 127u);
@@ -21,16 +21,16 @@ void usb_diag(void) {
     val("EP0 connect modify count ", ep0_modify_count);
     val("USB idle recoveries ", usb_recoveries);
     val("Bulk OUT resource ", bulk_out_resource);
-    val("GTXFIFOSIZ0 ", rd(0xc300));
-    val("GTXFIFOSIZ1 ", rd(0xc304));
-    val("GRXFIFOSIZ0 ", rd(0xc380));
-    val("GSBUSCFG0 ", rd(0xc100));
-    val("GSBUSCFG1 ", rd(0xc104));
-    val("GUSB3PIPECTL0 ", rd(0xc2c0));
-    val("USB3OTG0 CON1 ", soc_read(0xfd5ac01cul));
-    val("USB2 UTMI status ", soc_read(USB2_GRF + 0xc0));
-    val("link state ", (rd(DSTS) >> 18) & 15u);
-    val("frame ", (rd(DSTS) >> 3) & 0x3fffu);
+    val("GTXFIFOSIZ0 ", rk3588_dwc3_read(0xc300));
+    val("GTXFIFOSIZ1 ", rk3588_dwc3_read(0xc304));
+    val("GRXFIFOSIZ0 ", rk3588_dwc3_read(0xc380));
+    val("GSBUSCFG0 ", rk3588_dwc3_read(0xc100));
+    val("GSBUSCFG1 ", rk3588_dwc3_read(0xc104));
+    val("GUSB3PIPECTL0 ", rk3588_dwc3_read(0xc2c0));
+    val("USB3OTG0 CON1 ", rk3588_dwc3_soc_read(0xfd5ac01cul));
+    val("USB2 UTMI status ", rk3588_dwc3_soc_read(USB2_GRF + 0xc0));
+    val("link state ", (rk3588_dwc3_read(DSTS) >> 18) & 15u);
+    val("frame ", (rk3588_dwc3_read(DSTS) >> 3) & 0x3fffu);
     val("UTMI width ", usb_phy_width);
     val("UTMI free clock ", usb_freeclk);
     val("events total ", usb_events);
@@ -44,7 +44,7 @@ void usb_diag(void) {
     for (unsigned i = 0; i < usb_events && i < 16; ++i)
         val("initial event ", usb_trace[i]);
 }
-static const struct dwc3_ep_io ep_io = {.read = rd, .write = wr, .wait = wait, .error = val};
+static const struct dwc3_ep_io ep_io = {.read = rk3588_dwc3_read, .write = rk3588_dwc3_write, .wait = wait, .error = val};
 int end_transfer4(unsigned ep, unsigned resource) {
     return dwc3_ep_end_transfer(&ep_io, LOADER_USB_LEGACY, ep, resource);
 }
@@ -181,7 +181,7 @@ void storage_summary(void) {
 }
 int bulk_start(void) {
     unsigned mps = S.speed == 0 ? 512 : 64;
-    uint32_t fifo = rd(0xc304);
+    uint32_t fifo = rk3588_dwc3_read(0xc304);
     debug_val("tx fifo1 ", fifo);
     if (!(fifo & 0xffffu)) {
         msg("bulk fifo1 empty\n");
@@ -195,7 +195,7 @@ int bulk_start(void) {
             return 0;
         }
     }
-    wr(0xc720, 15);
+    rk3588_dwc3_write(0xc720, 15);
     S.bulk_phase = 1;
     if (!bulk_xfer(2, BULK_LEN))
         return 0;
