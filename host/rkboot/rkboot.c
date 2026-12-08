@@ -658,7 +658,8 @@ static int direct_boot(libusb_context *ctx,const char *first,const char *second)
         }
         off+=n;
         if (!(off%16384u) || off==alen+2u)
-            fprintf(stderr,"BootROM 下载进度: %u/%u bytes\n",off,alen+2u);
+            fprintf(stderr,"BootROM 下载进度: %.2f/%.2f KB (%.1f%%)\n",
+                    off/1024.0,(alen+2u)/1024.0,100.0*off/(alen+2u));
     }
     libusb_close(dev); dev=NULL;
     if (!second) {
