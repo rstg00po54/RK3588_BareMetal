@@ -14,7 +14,7 @@
 #include "log/log.h"
 #include "kernel/reboot.h"
 #include "rockusb/performance.h"
-#include "app_manager.h"
+#include "kernel/app_manager.h"
 #include "shell/shell.h"
 #if LOADER_DDR_RESIDENT
 #include "fs/fat32_service.h"

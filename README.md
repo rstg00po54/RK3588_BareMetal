@@ -61,7 +61,7 @@ sudo host/rkboot/rkboot flash-os bin/os.img
 
 - `src/drivers/ddr/`：DDR 核心、训练、物理访问与原厂对照测试。
 - `src/loader/`：一级启动程序（原 CODE471），负责 SRAM 入口、DDR 训练、加载 OS；`usb_download.c` 处理启动下载。
-- `src/os/`：裸机运行环境（原 CODE472），包含常驻入口、eMMC 包装、Shell 与应用管理；`rockusb.c` 处理运行期 RockUSB 服务。尚不是完整的通用操作系统。
+- `src/os/`：裸机运行环境（原 CODE472），按 arch/arm64、kernel、mmu、log、shell、fs、rockusb 分模块；`rockusb/service.c` 处理运行期 USB 服务；共享 eMMC 实现在 drivers/storage/emmc/service.c。尚不是完整的通用操作系统。
 
 当前正式构建使用 `loader.bin`、`os.bin`、`loader.img`、`os.img`，不再生成旧版 code471/code472 名称。完成配置后可用 `cmake --build <构建目录> --target loader-firmware` 或 `os-firmware` 单独构建对应阶段。
 - `src/drivers/usb/`：公共 USB PHY、DWC3、BOT 与描述符驱动。
@@ -96,3 +96,5 @@ rkboot 通过独立的原生 CMake 子构建生成，仍位于 `build/<配置>/h
 Loader 的计数器初始化成功后，以及 eMMC、USB、OS 的运行日志，使用同一 24 MHz 物理计数器输出 `[秒.毫秒]` 前缀。它表示计数器时间而非真实日期，也不保证从上电精确归零；计数器在 Loader→OS 交接时不人为清零。最早的启动 banner、异常汇编输出、Shell 提示符及输入回显不添加前缀。可对照 USB RUN / CONFIGURED、eMMC 读取开始/完成、OS 存储初始化和主机 wait 日志定位耗时。主机和板端的时间原点不同，应比较时间差或用同一台电脑给串口接收打时间戳。
 
 默认 UART 日志为 info：显示 DDR、USB 等待主机/总线复位/配置、eMMC 读取及 OS 就绪等关键节点，保留时间戳与故障诊断。Loader 和 OS 串口 Shell 均支持 `log info` / `log debug` / `log status`；若需从最早启动就显示寄存器、训练步骤和 USB SETUP 调试日志，配置 `-DLOADER_VERBOSE_LOG=ON` 后重新构建固件（默认 OFF）。不改变 USB 或存储协议、校验及初始化延时。
+
+OS 模块布局与依赖边界见 [src/os/README.md](src/os/README.md)。

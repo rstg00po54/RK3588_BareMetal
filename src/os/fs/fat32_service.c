@@ -2,7 +2,7 @@
 #include "fat32_service.h"
 #include "fat32_ro.h"
 #include "loader_emmc.h"
-#include "app_manager.h"
+#include "kernel/app_manager.h"
 #include "arch/arm64/cpu.h"
 #include "log/log.h"
 #include "shell/shell.h"
