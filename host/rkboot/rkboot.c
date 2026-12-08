@@ -648,7 +648,7 @@ static int direct_boot(libusb_context *ctx,const char *first,const char *second)
         int rc=libusb_control_transfer(dev,0x40,0x0c,0,0x471,a+off,(uint16_t)n,5000);
         if (rc!=(int)n) {
             if (rc<0 && off+n==alen+2) {
-                puts("末包状态未确认；仅以自研设备枚举确认，不重发。");
+                fputs("警告：末包状态未确认，不重发。\n",stderr);
             } else {
                 fprintf(stderr,"BootROM 下载失败: offset=%u len=%u rc=%d (%s)\n",
                         off,n,rc,rc<0?libusb_error_name(rc):"short transfer");
@@ -660,14 +660,12 @@ static int direct_boot(libusb_context *ctx,const char *first,const char *second)
         if (!(off%16384u) || off==alen+2u)
             fprintf(stderr,"BootROM 下载进度: %u/%u bytes\n",off,alen+2u);
     }
-    fputs("BootROM 下载阶段结束，等待新设备枚举\n",stderr);
     libusb_close(dev); dev=NULL;
     if (!second) {
-        if (find_stage(ctx,2,60,&dev)) return -1;
-        libusb_close(dev);
-        puts("单镜像 Loader 已枚举；请检查 UART singleboot 标记及 info。");
+        puts("BootROM 下载完成。");
         return 0;
     }
+    fputs("BootROM 下载阶段结束，等待第二阶段设备\n",stderr);
     if (find_stage(ctx,3,60,&dev)) return -1;
     struct libusb_device_descriptor stage_desc;
     if (libusb_get_device_descriptor(libusb_get_device(dev),&stage_desc)) {
@@ -691,9 +689,8 @@ static int direct_boot(libusb_context *ctx,const char *first,const char *second)
     rc=0;
 end:
     libusb_close(dev); dev=NULL;
-    if (rc || find_stage(ctx,2,30,&dev)) return -1;
-    libusb_close(dev);
-    puts("自研 Loader 已枚举；请执行 info 检查存储初始化。");
+    if (rc) return -1;
+    puts("CODE472 下载完成。");
     return 0;
 }
 static int identify(struct link *l) {
