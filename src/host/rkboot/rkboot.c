@@ -713,10 +713,6 @@ static int find_stage(libusb_context *ctx, int stage, unsigned seconds,
     fprintf(stderr, "等待 %s（扫描预算 %u 秒）\n", usb_stage_name(stage), seconds);
     for (unsigned attempt = 0; attempt <= seconds * 5; ++attempt) {
         libusb_device **list = NULL, *found = NULL;
-        if (!attempt) {
-            usb_elapsed();
-            fputs("libusb_get_device_list...\n", stderr);
-        }
         ssize_t n = libusb_get_device_list(ctx, &list);
         unsigned targets = 0;
         if (n < 0) {
@@ -727,37 +723,26 @@ static int find_stage(libusb_context *ctx, int stage, unsigned seconds,
         uint64_t now = usb_clock_ms();
         int report = !attempt || (now >= last_report && now - last_report >= 1000u) ||
                      (!now && attempt % 5u == 0u);
-        if (report) {
+        if (report)
             last_report = now;
-            usb_elapsed();
-            fprintf(stderr, "扫描完成，共 %zd 台设备\n", n);
-        }
         for (ssize_t i = 0; i < n; ++i) {
             struct libusb_device_descriptor d;
             int desc_rc = libusb_get_device_descriptor(list[i], &d);
-            if (desc_rc) {
-                if (report)
-                    fprintf(stderr, "    %03u:%03u 描述符读取失败: %s\n",
-                            libusb_get_bus_number(list[i]), libusb_get_device_address(list[i]),
-                            libusb_error_name(desc_rc));
+            if (desc_rc)
                 continue;
-            }
             int rock = d.idVendor == 0x2207 && d.idProduct == 0x350b;
             int ep0 = d.idVendor == 0x1209 && d.idProduct == 0x0447;
             int match = (stage == 0 && rock && !(d.bcdUSB & 1)) || (stage == 1 && ep0) ||
                         ((stage == 2 || stage == 3) && own_loader(&d) && d.bcdDevice >= 0x1101) ||
                         (stage == 3 && ep0);
-            if (report) {
-                const char *kind = ep0 ? "SRAM Loader" : own_loader(&d) ? "自研 OS" :
-                                   rock && !(d.bcdUSB & 1) ? "MaskROM 候选" :
-                                   rock ? "其他 RockUSB" : "其他设备";
-                fprintf(stderr, "    %03u:%03u %04x:%04x USB=%04x DEV=%04x %s%s\n",
-                        libusb_get_bus_number(list[i]), libusb_get_device_address(list[i]),
-                        (unsigned)d.idVendor, (unsigned)d.idProduct,
-                        (unsigned)d.bcdUSB, (unsigned)d.bcdDevice, kind, match ? " [目标]" : "");
-            }
             if (!rock && !ep0)
                 continue;
+            if (report && !match) {
+                usb_elapsed();
+                fprintf(stderr, "等待切换：当前设备 %04x:%04x USB=%04x DEV=%04x\n",
+                        (unsigned)d.idVendor, (unsigned)d.idProduct,
+                        (unsigned)d.bcdUSB, (unsigned)d.bcdDevice);
+            }
             ++targets;
             if (match)
                 found = list[i];
@@ -775,8 +760,10 @@ static int find_stage(libusb_context *ctx, int stage, unsigned seconds,
                 fputs("打开成功\n", stderr);
         } else if (report && targets <= 1) {
             usb_elapsed();
-            fputs(targets ? "发现 RK3588 相关设备，但不是目标阶段；继续等待\n" :
-                            "尚未发现 RK3588 相关设备；继续等待枚举/WSL attach\n", stderr);
+            if (targets)
+                fputs("等待目标阶段...\n", stderr);
+            else
+                fputs("等待目标设备枚举...\n", stderr);
         }
         libusb_free_device_list(list, 1);
         if (targets > 1) {
@@ -790,7 +777,11 @@ static int find_stage(libusb_context *ctx, int stage, unsigned seconds,
             wait_200ms();
     }
     usb_elapsed();
-    fprintf(stderr, "等待 %s 超时；检查串口、usbipd list 和 WSL lsusb。\n", usb_stage_name(stage));
+#ifdef _WIN32
+    fprintf(stderr, "等待 %s 超时；检查串口、Windows 设备管理器及 USB 驱动。\n", usb_stage_name(stage));
+#else
+    fprintf(stderr, "等待 %s 超时；检查串口和 lsusb（WSL 下检查 usbipd）。\n", usb_stage_name(stage));
+#endif
     return -1;
 }
 static int control_exact(libusb_device_handle *dev, uint8_t type, uint8_t request, uint16_t value,
