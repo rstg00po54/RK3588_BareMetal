@@ -96,3 +96,12 @@ set_target_properties(loader_log_stamp_test PROPERTIES C_STANDARD 11 C_STANDARD_
 target_compile_options(loader_log_stamp_test PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 add_test(NAME loader_log_stamp_model COMMAND loader_log_stamp_test)
 add_dependencies(rkboot loader_log_stamp_test)
+
+# Single-core kernel mailbox model, independent of USB and hardware.
+set(KERNEL_SRC "${CMAKE_CURRENT_SOURCE_DIR}/../../os/kernel")
+add_executable(kernel_message_test kernel_message_test.c "${KERNEL_SRC}/message.c")
+target_include_directories(kernel_message_test PRIVATE "${KERNEL_SRC}")
+set_target_properties(kernel_message_test PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES)
+target_compile_options(kernel_message_test PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+add_test(NAME kernel_message_model COMMAND kernel_message_test)
+add_dependencies(rkboot kernel_message_test)

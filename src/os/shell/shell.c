@@ -16,16 +16,16 @@ void shell_raw_text(const char *s) {
 void shell_prompt(void) {
     raw_text("cc@rk3588:~$ ");
 }
-void shell_poll(int busy, void (*dispatch)(const char *)) {
+int shell_poll(int busy, void (*dispatch)(const char *)) {
     if (busy)
-        return;
+        return 0;
     if (!shell_started) {
         shell_started = 1;
         raw_text("\r\nrk3588 resident shell; type help\r\n");
         shell_prompt();
     }
     if (!(*(volatile uint32_t *)(UART + 0x14) & 1u))
-        return;
+        return 0;
     unsigned char ch = (unsigned char)*(volatile uint32_t *)UART;
     if (ch == 3 || ch == 12) {
         shell_len = 0;
@@ -41,7 +41,7 @@ void shell_poll(int busy, void (*dispatch)(const char *)) {
         static unsigned last_cr;
         if (ch == '\n' && last_cr) {
             last_cr = 0;
-            return;
+            return 0;
         }
         last_cr = ch == '\r';
         raw_text("\r\n");
@@ -49,10 +49,11 @@ void shell_poll(int busy, void (*dispatch)(const char *)) {
         dispatch(shell_line);
         shell_len = 0;
         shell_line[0] = 0;
-        shell_prompt();
+        return 1; /* Prompt follows kernel dispatch in os_main. */
     } else if (ch >= 32 && ch <= 126 && shell_len < sizeof(shell_line) - 1) {
         shell_line[shell_len++] = (char)ch;
         shell_line[shell_len] = 0;
         put((char)ch);
     }
+    return 0;
 }

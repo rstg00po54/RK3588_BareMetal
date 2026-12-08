@@ -39,12 +39,16 @@ void os_main(void) {
             storage_summary();
         }
 
+        result = rockusb_poll();
+        if (result != ROCKUSB_OK)
+            continue;
         /* A completed USB operation has priority over reading a new UART command. */
         if (!kernel_dispatch())
             return;
-        shell_poll(rockusb_busy(), shell_command);
+        int command = shell_poll(rockusb_busy(), shell_command);
         if (!kernel_dispatch())
             return;
-        result = rockusb_poll();
+        if (command)
+            shell_prompt();
     }
 }

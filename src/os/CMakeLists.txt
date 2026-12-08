@@ -1,7 +1,7 @@
 add_executable(os main.c arch/arm64/entry.S arch/arm64/timer.c)
 
 target_link_libraries(os PRIVATE os_config
-    emmc_runtime usb_driver os_memops)
+    emmc_runtime os_memops)
 if(LOADER_DISPLAY)
     target_link_libraries(os PRIVATE display_resident)
 endif()
@@ -9,7 +9,12 @@ endif()
 add_subdirectory(kernel)
 add_subdirectory(log)
 add_subdirectory(mmu)
-add_subdirectory(rockusb)
+if(OS_ROCKUSB)
+    target_link_libraries(os PRIVATE usb_driver)
+    add_subdirectory(rockusb)
+else()
+    target_sources(os PRIVATE rockusb/disabled.c)
+endif()
 add_subdirectory(shell)
 add_subdirectory(fs)
 
