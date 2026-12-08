@@ -150,6 +150,16 @@ static int open_loader(libusb_context *ctx, struct link *l) {
     }
     return 0;
 }
+/* Match the USB stage identifiers used by find_stage(). No device I/O. */
+static const char *device_mode(const struct libusb_device_descriptor *d) {
+    if (d->idVendor == 0x1209 && d->idProduct == 0x0447)
+        return "LOADER";
+    if (d->idVendor == 0x2207 && d->idProduct == 0x350b && !(d->bcdUSB & 1))
+        return "MASKROM";
+    if (own_loader(d) && d->bcdDevice >= 0x1101)
+        return "OS";
+    return "UNKNOWN";
+}
 static int list_devices(libusb_context *ctx) {
     libusb_device **list = NULL;
     ssize_t n = libusb_get_device_list(ctx, &list);
@@ -163,7 +173,7 @@ static int list_devices(libusb_context *ctx) {
             (d.idVendor == 0x1209 && d.idProduct == 0x0447))
             printf("%03u:%03u %04x:%04x %s\n", libusb_get_bus_number(list[i]),
                    libusb_get_device_address(list[i]), d.idVendor, d.idProduct,
-                   own_loader(&d) ? "自研 Loader" : "MaskROM/EP0/其他 RockUSB");
+                   device_mode(&d));
     }
     libusb_free_device_list(list, 1);
     return 0;
@@ -1223,6 +1233,22 @@ static int erase_range(struct link *l, uint32_t lba, uint32_t count) {
     return 0;
 }
 static int selftest(void) {
+    struct libusb_device_descriptor d = {
+        .idVendor = 0x2207, .idProduct = 0x350b, .bcdUSB = 0x0200, .bcdDevice = 0x0100
+    };
+    if (strcmp(device_mode(&d), "MASKROM"))
+        return 1;
+    d.bcdUSB = 0x0201;
+    d.bcdDevice = 0x1101;
+    if (strcmp(device_mode(&d), "OS"))
+        return 1;
+    d.bcdDevice = 0x0900;
+    if (strcmp(device_mode(&d), "UNKNOWN"))
+        return 1;
+    d.idVendor = 0x1209;
+    d.idProduct = 0x0447;
+    if (strcmp(device_mode(&d), "LOADER"))
+        return 1;
     unsigned char p[31];
     cbw_make(p, 0x12345678u, 0x25, 0, 0, 0x11223344u, 32768, 10);
     const unsigned char expect[31] = {0x55, 0x53, 0x42, 0x43, 0x78, 0x56, 0x34, 0x12, 0,    0,    0,
