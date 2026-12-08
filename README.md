@@ -25,20 +25,23 @@
 
 ## 正式构建与 RAM 救援
 
-正式架构固定为 DDR1848、大容量 SRAM CODE471 和 DDR 常驻 CODE472。保留两个独立镜像及 MaskROM 单镜像，默认 CMake 构建只读，不启用写擦。
+统一 Loader 开发分支（未实机验证）：SRAM Loader 与 DDR OS 独立编译，不自动运行 OS。两种 BootROM 来源都执行相同 loader.bin。只在显式命令后运行 OS。
 
-```sh
+```bash
 sudo apt install libusb-1.0-0-dev libreadline-dev pkg-config
-cmake --preset ddr-single
-cmake --build build/preset-ddr-single -j
-ctest --test-dir build/preset-ddr-single --output-on-failure
-# 首次进入 MaskROM，只连接一台目标板
-sudo build/preset-ddr-single/host/rkboot/rkboot boot build/preset-ddr-single/bin/loader.bin
+cmake --preset ddr
+cmake --build build/preset-ddr -j
+ctest --test-dir build/preset-ddr --output-on-failure
+# MaskROM：仅下载 Loader，等待 V2 命令模式
+sudo build/preset-ddr/host/rkboot/rkboot boot build/preset-ddr/bin/loader.bin
+# 另行发送 OS，不写 eMMC
+sudo build/preset-ddr/host/rkboot/rkboot run build/preset-ddr/bin/os.bin
+# 或在命令模式手动从 eMMC LBA2048 启动已有 RLB1
+sudo build/preset-ddr/host/rkboot/rkboot run-emmc
 ```
 
-`ddr` 生成独立 CODE471、IDB、CODE472 和 RLB1；`ddr-single` 另外生成嵌入 OS 的 loader.bin。两者显式开启仅限 LBA65536..66559 的 scratch 写擦及受限更新。不再提供独立 readonly 预设；未显式启用写擦的裸 CMake 配置仍默认只读。RAM 启动不是扩展持久化槽授权，旧的两阶段 EP0 USB 救援仍限 64KiB，当前大于 64KiB 的 OS 使用单镜像 RAM 启动，不扩大旧救援协议。持久化启动与更新另行实测，不因编译成功就写盘。
-
-旧 ROM-return、SRAM 常驻、DDR 参数实验构建退出现行 CMake。历史完整基线见 [归档构建说明](archive/build/README.md)。
+四个核心产物：loader.bin、os.bin、loader.img（RKNS，LBA64）、os.img（RLB1，LBA2048）。
+当前 EP0 V2 采用 DDR staging 上限，保留原 512B 分块协议；Bulk 及 Loader 专用固化命令尚未实现。禁止把生成镜像直接写盘作为首次测试。旧版 host 与旧版 Loader 不兼容；旧历史命令和工具不作为此分支运行入口。先在 MaskROM 仅 RAM 启动验证，再验证 eMMC 冷启动 USB 初始化及存储权限。
 
 ## 工程目录
 

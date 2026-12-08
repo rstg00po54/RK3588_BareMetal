@@ -736,32 +736,24 @@ static int control_exact(libusb_device_handle *dev, uint8_t type, uint8_t reques
     }
     return 0;
 }
-static int direct_boot(libusb_context *ctx, const char *first, const char *second) {
+static int command_loader(libusb_context *ctx, libusb_device_handle **dev, unsigned seconds) {
+    unsigned char sig[8];
+    if (find_stage(ctx, 1, seconds, dev))
+        return -1;
+    if (control_exact(*dev, 0xc0, 0x51, 0, 0, sig, sizeof sig) ||
+        memcmp(sig, "DDRUSBN2", sizeof sig)) {
+        fputs("统一 Loader V2 签名不符。\n", stderr);
+        libusb_close(*dev);
+        *dev = NULL;
+        return -1;
+    }
+    return 0;
+}
+static int direct_boot(libusb_context *ctx, const char *first) {
     static unsigned char a[524288u + 2u];
-    unsigned char b[65536], sig[8];
-    unsigned alen, blen;
-    fprintf(stderr, "boot: 读取镜像 %s\n", first);
+    unsigned alen;
     if (raw_image_limit(first, a, &alen, 0, 524288u))
         return -1;
-    fprintf(stderr, "boot: 已读取 %u bytes，检查镜像\n", alen);
-    if (second) {
-        if (raw_image(second, b, &blen, 1))
-            return -1;
-    } else {
-        /* Combined image has RLB1 at fixed CODE471+128KiB. */
-        const unsigned off = 0x20000u;
-        if (alen < off + 1024u || alen > 524288u)
-            return -1;
-        const unsigned char *hdr = a + off;
-        unsigned size = le32(hdr + 8);
-        if (le32(hdr) != 0x31424c52u || le32(hdr + 4) != 1u || size < 512u ||
-            size > 524288u - off - 512u || size % 512u || alen != off + 512u + size ||
-            le32(hdr + 16) != 0xd5034fdfu || le32(hdr + 20) != crc32(hdr, 20) ||
-            le32(hdr + 512) != 0xd5034fdfu || le32(hdr + 12) != crc32(hdr + 512, size)) {
-            fputs("单镜像 RLB1 格式或 CRC 错误。\n", stderr);
-            return -1;
-        }
-    }
     uint16_t crc = crc16(a, alen);
     a[alen] = (unsigned char)(crc >> 8);
     a[alen + 1] = (unsigned char)crc;
@@ -769,7 +761,7 @@ static int direct_boot(libusb_context *ctx, const char *first, const char *secon
     libusb_device_handle *dev = NULL;
     if (find_stage(ctx, 0, 3, &dev))
         return -1;
-    printf("发送 %s: %u bytes\n", second ? "CODE471" : "完整 Loader", alen);
+    printf("发送 %s: %u bytes\n", "Loader", alen);
     fflush(stdout);
     for (unsigned off = 0; off < alen + 2;) {
         unsigned n = alen + 2 - off > 4096 ? 4096 : alen + 2 - off;
@@ -791,46 +783,40 @@ static int direct_boot(libusb_context *ctx, const char *first, const char *secon
     fputs("BootROM 下载阶段结束，等待新设备枚举\n", stderr);
     libusb_close(dev);
     dev = NULL;
-    if (!second) {
-        if (find_stage(ctx, 2, 60, &dev))
-            return -1;
-        libusb_close(dev);
-        puts("单镜像 Loader 已枚举；请检查 UART singleboot 标记及 info。");
-        return 0;
-    }
-    if (find_stage(ctx, 3, 60, &dev))
+
+    if (command_loader(ctx, &dev, 60))
         return -1;
-    struct libusb_device_descriptor stage_desc;
-    if (libusb_get_device_descriptor(libusb_get_device(dev), &stage_desc)) {
-        libusb_close(dev);
+    libusb_close(dev);
+    puts("统一 Loader 已进入命令模式。");
+    return 0;
+}
+static int loader_run(libusb_context *ctx, const char *path) {
+    static unsigned char image[LM_DDR_IMAGE_MAX];
+    unsigned len = 0;
+    libusb_device_handle *dev = NULL;
+    if (path && raw_image_limit(path, image, &len, 1, sizeof image))
         return -1;
-    }
-    if (own_loader(&stage_desc)) {
-        libusb_close(dev);
-        puts("自研 Loader 已直接枚举（未上传 CODE472）；检查 UART 确认 eMMC 启动。");
-        return 0;
-    }
+    if (command_loader(ctx, &dev, 3))
+        return -1;
     int rc = -1;
-    if (control_exact(dev, 0xc0, 0x51, 0, 0, sig, 8) || memcmp(sig, "DDRUSBN1", 8))
-        goto end;
-    puts("EP0 签名通过，上传 CODE472");
-    if (control_exact(dev, 0x40, 0x52, (uint16_t)(blen / 512), 0, NULL, 0))
-        goto end;
-    for (unsigned off = 0; off < blen; off += 512) {
-        if (control_exact(dev, 0x40, 0x53, (uint16_t)(off / 512), 0, b + off, 512))
-            goto end;
+    if (!path) {
+        rc = control_exact(dev, 0x40, 0x55, 0, 0, NULL, 0);
+    } else {
+        if (control_exact(dev, 0x40, 0x52, (uint16_t)(len / 512u), 0, NULL, 0))
+            goto done;
+        for (unsigned off = 0; off < len; off += 512u)
+            if (control_exact(dev, 0x40, 0x53, (uint16_t)(off / 512u), 0, image + off, 512))
+                goto done;
+        uint32_t c = crc32(image, len);
+        rc = control_exact(dev, 0x40, 0x54, (uint16_t)c, (uint16_t)(c >> 16), NULL, 0);
     }
-    uint32_t c = crc32(b, blen);
-    if (control_exact(dev, 0x40, 0x54, (uint16_t)c, (uint16_t)(c >> 16), NULL, 0))
-        goto end;
-    rc = 0;
-end:
+done:
     libusb_close(dev);
     dev = NULL;
-    if (rc || find_stage(ctx, 2, 30, &dev))
+    if (rc || find_stage(ctx, 2, 60, &dev))
         return -1;
     libusb_close(dev);
-    puts("自研 Loader 已枚举；请执行 info 检查存储初始化。");
+    puts("OS 已枚举；请检查 UART 和 info。");
     return 0;
 }
 static int identify(struct link *l) {
@@ -1067,8 +1053,9 @@ static int selftest(void) {
 }
 static void usage(void) {
     puts("rkboot ls | info | selftest\n"
-         "rkboot boot CODE471.bin CODE472.bin\n"
          "rkboot boot loader.bin\n"
+         "rkboot run os.bin\n"
+         "rkboot run-emmc\n"
          "rkboot hotload CODE472.bin [--run]\n"
          "rkboot update-loader CODE472.bin 备份文件 --yes [--expand-slot]\n"
          "rkboot app APP.bin [--run]\n"
@@ -1109,8 +1096,10 @@ static int rkboot_main(int argc, char **argv) {
         mode = 6;
     else if (argc == 3 && !strcmp(op, "erase-all") && !strcmp(argv[2], "--yes"))
         mode = 7;
-    else if ((argc == 3 || argc == 4) && !strcmp(op, "boot"))
+    else if (argc == 3 && !strcmp(op, "boot"))
         mode = 8;
+    else if ((argc == 3 && !strcmp(op, "run")) || (argc == 2 && !strcmp(op, "run-emmc")))
+        mode = 15;
     else if ((argc == 3 || (argc == 4 && !strcmp(argv[3], "--run"))) && !strcmp(op, "hotload"))
         mode = 9;
     else if ((argc == 3 || (argc == 4 && !strcmp(argv[3], "--run"))) && !strcmp(op, "app"))
@@ -1143,7 +1132,9 @@ static int rkboot_main(int argc, char **argv) {
     if (mode == 1)
         rc = list_devices(ctx);
     else if (mode == 8)
-        rc = direct_boot(ctx, argv[2], argc == 4 ? argv[3] : NULL);
+        rc = direct_boot(ctx, argv[2]);
+    else if (mode == 15)
+        rc = loader_run(ctx, argc == 3 ? argv[2] : NULL);
     else if (mode == 9) {
         if (!open_loader(ctx, &l))
             rc = hotload(&l, argv[2], argc == 4);

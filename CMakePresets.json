@@ -15,20 +15,9 @@
         "LOADER_BUILD_TAG": "ddr-20261203-01",
         "LOADER_COLD_RW_TEST": "ON",
         "LOADER_SELF_UPDATE": "ON",
-        "LOADER_SINGLE_IMAGE": "OFF",
         "RKBOOT_HOST": "ON"
       },
       "generator": "Unix Makefiles"
-    },
-    {
-      "name": "ddr-single",
-      "displayName": "DDR 常驻 MaskROM RAM 验证",
-      "inherits": "ddr",
-      "binaryDir": "${sourceDir}/build/preset-ddr-single",
-      "cacheVariables": {
-        "LOADER_SINGLE_IMAGE": "ON",
-        "LOADER_BUILD_TAG": "ddr-single-20261203-01"
-      }
     }
   ],
   "buildPresets": [
@@ -38,14 +27,6 @@
       "targets": [
         "emmc-payload",
         "idb-image",
-        "rkboot"
-      ]
-    },
-    {
-      "name": "ddr-single",
-      "configurePreset": "ddr-single",
-      "targets": [
-        "single-loader",
         "rkboot"
       ]
     }

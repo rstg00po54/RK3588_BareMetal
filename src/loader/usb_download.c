@@ -1,5 +1,8 @@
-/* CODE471 自接管：DDR 初始化后重新枚举 EP0，仅接收 RAM 中的 CODE472。 */
+/* Unified SRAM loader: explicit host commands, never automatic OS boot. */
 #include <stdint.h>
+#include "loader_memory_map.h"
+#include "rk3588_usb2_hw.h"
+extern void flash_boot_try(void);
 #define USB 0xfc000000UL
 #define UART 0xfeb50000UL
 #define RING 0x02002000UL
@@ -11,7 +14,8 @@
 #define HALT (1u << 22)
 #define MARK 0xa5a5a5a5u
 #define LOAD_BASE 0x05000000UL
-#define LOAD_MAX 65536u
+#define LOAD_MAX LM_DDR_IMAGE_MAX
+_Static_assert(LOAD_MAX / 512u <= 65535u, "EP0 block count overflow");
 #define CHUNK 512u
 #define LOAD_BUF ((volatile uint8_t *)LOAD_BASE)
 #define OUT_BUF ((volatile unsigned char *)0x02002800UL)
@@ -198,10 +202,18 @@ static int handle4(void) {
              idx = setup4[4] | (setup4[5] << 8), len = setup4[6] | (setup4[7] << 8);
     ++setups4;
     if (bm == 0xc0 && req == 0x51 && !v && !idx && len && config4) {
-        static const unsigned char pong[] = {'D', 'D', 'R', 'U', 'S', 'B', 'N', '1'};
+        static const unsigned char pong[] = {'D', 'D', 'R', 'U', 'S', 'B', 'N', '2'};
         return reply4(pong, sizeof(pong), len, 0);
     }
     if (bm == 0x40 && config4 && !executing) {
+        if (req == 0x55 && !v && !idx && !len) {
+            executing = 2;
+            blocks = received = 0;
+            phase4 = 3;
+            status_ep4 = 1;
+            three4 = 0;
+            return 1;
+        }
         if (req == 0x52 && v && v <= LOAD_MAX / CHUNK && !idx && !len) {
             blocks = v;
             received = 0;
@@ -379,31 +391,55 @@ int direct_usb_quiesce(void) {
     barrier();
     return 0;
 }
+/* Same measured MST23 policy as the resident OS; only after DMA stops. */
+static uint32_t soc_read(uintptr_t addr) {
+    return *(volatile uint32_t *)addr;
+}
+static void soc_mask(uintptr_t addr, uint32_t mask, uint32_t value) {
+    *(volatile uint32_t *)addr = (mask << 16) | (value & mask);
+    barrier();
+}
+static const struct rk3588_usb2_io loader_usb_io = {
+    .read = rd, .write = wr, .soc_read = soc_read, .soc_mask = soc_mask,
+    .delay_ms = delay, .halt = halt_device, .device_reset = reset_device,
+    .log = msg, .value = val
+};
+static int loader_usb_dma_policy(void) {
+    static const uintptr_t a[] = {0xfe03009cu, 0xfe03809cu};
+    uint32_t old[2];
+    if ((rd(DCTL) & RUN) || !(rd(DSTS) & HALT))
+        return 0;
+    for (unsigned i = 0; i < 2; ++i) {
+        old[i] = soc_read(a[i]);
+        if (old[i] != 0xffff0000u && old[i] != 0xffffffffu)
+            return 0;
+    }
+    for (unsigned i = 0; i < 2; ++i) {
+        if (old[i] != 0xffff0000u)
+            *(volatile uint32_t *)a[i] = 0xffff0000u;
+        barrier();
+        if (soc_read(a[i]) != 0xffff0000u) {
+            for (unsigned j = 0; j <= i; ++j)
+                *(volatile uint32_t *)a[j] = old[j];
+            barrier();
+            return 0;
+        }
+    }
+    return 1;
+}
 void direct_usb_main(void) {
     volatile uint32_t *ring = (volatile uint32_t *)RING;
     msg("\nself usb handoff v1\n");
-    if (rd(0xc120) != 0x5533300au) {
-        msg("usb id guard fail\n");
-        return;
-    }
     blocks = received = executing = 0;
-    snapshot();
-    if (halt_device()) {
-        msg("OLD HALT PASS\n");
-        delay(300);
-    } else {
-        msg("OLD HALT TIMEOUT; DEVICE RESET\n");
-    }
-    if (!reset_device()) {
-        msg("RESET FAIL; POWER CYCLE\n");
+    if (!rk3588_usb2_hw_init(&loader_usb_io, 16, 0, 0)) {
+        msg("USB HW init failed\n");
         return;
     }
-    msg("RESET HALT PASS\n");
+    if (!loader_usb_dma_policy()) {
+        msg("USB DMA policy failed\n");
+        return;
+    }
     delay(300);
-    wr(0xc110, (rd(0xc110) & ~((3u << 12) | (1u << 11))) | (2u << 12));
-    wr(0xc200, rd(0xc200) & ~((1u << 6) | (1u << 31)));
-    wr(0xc700, rd(0xc700) & ~((127u << 3) | 7u | (1u << 22)));
-    wr(0xc720, 0);
     unsigned pending = rd(CNT) & 0xfffcu;
     if (pending > 256) {
         msg("OLD COUNT INVALID\n");
@@ -449,17 +485,24 @@ void direct_usb_main(void) {
         goto fail;
     msg("DDR EP0 TRB ARMED\n");
     wr(DCTL, rd(DCTL) | RUN);
-    msg("self usb ready 1209:0447\n");
+    msg("unified loader command mode 1209:0447\n");
     for (;;) {
         int rc = poll_ep();
         if (!rc)
             break;
         if (rc == 2) {
-            msg("code472 crc pass; direct enter\n");
+            if (executing == 2) {
+                flash_boot_try();
+                executing = 0;
+                if (!(rd(DCTL) & RUN) || !arm4())
+                    break;
+                continue;
+            }
+            msg("os crc pass; direct enter\n");
             if (!halt_device() || !reset_device() || !guards())
                 break;
-            __asm__ volatile("dsb sy; ic iallu; dsb sy; isb; br %0" ::"r"((uint64_t)LOAD_BASE)
-                             : "memory");
+            __asm__ volatile("dsb sy; ic iallu; dsb sy; isb; mov x0,xzr; mov x1,xzr; br %0" ::"r"((uint64_t)LOAD_BASE)
+                             : "x0", "x1", "memory");
             __builtin_unreachable();
         }
     }

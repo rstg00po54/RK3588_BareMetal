@@ -20,7 +20,6 @@ if(NOT LOADER_BUILD_TAG STREQUAL "")
     endif()
     list(APPEND loader_tag_flags "-DLOADER_BUILD_TAG=\"${LOADER_BUILD_TAG}\"")
 endif()
-option(LOADER_SINGLE_IMAGE "Build standalone MaskROM loader.bin with embedded CODE472" OFF)
 
 add_library(os_config INTERFACE)
 target_link_libraries(os_config INTERFACE

@@ -16,10 +16,10 @@ add_subdirectory(rockusb)
 add_subdirectory(shell)
 add_subdirectory(fs)
 
-firmware_link(os code472 "${CMAKE_CURRENT_SOURCE_DIR}/probe-ddr.ld"
+firmware_link(os os "${CMAKE_CURRENT_SOURCE_DIR}/probe-ddr.ld"
     -Wl,--gc-sections,--no-undefined
     "-Wl,--defsym=__ddr_image_base=${LM_DDR_IMAGE_BASE}"
     "-Wl,--defsym=__ddr_image_max=${loader_image_limit}"
     "-Wl,--defsym=__ddr_bss_end=${LM_DDR_BSS_END}"
     "-Wl,--defsym=__ddr_stack_top=${LM_DDR_STACK_TOP}")
-firmware_binary(os-firmware os code472 ${loader_image_limit} raw)
+firmware_binary(os-firmware os os ${loader_image_limit} raw)

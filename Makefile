@@ -25,8 +25,8 @@ ddr1848:
 	cmake --preset ddr
 	cmake --build build/preset-ddr --target loader-firmware -j
 resident-loader:
-	cmake --preset ddr-single
-	cmake --build build/preset-ddr-single -j
+	cmake --preset ddr
+	cmake --build build/preset-ddr -j
 resident-hot:
 	cmake --preset ddr
 	cmake --build build/preset-ddr --target os-firmware -j

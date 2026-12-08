@@ -27,6 +27,3 @@ endif()
 add_custom_target(firmware ALL)
 add_dependencies(firmware loader-firmware os-firmware emmc-payload idb-image
     hello-bin emmc-bin mipi-app display-demo-bin)
-if(LOADER_SINGLE_IMAGE)
-    add_dependencies(firmware single-loader)
-endif()
