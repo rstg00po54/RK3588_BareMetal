@@ -4,11 +4,9 @@ on:
     paths:
       - 'src/drivers/ddr/**'
       - 'src/loader/**'
-      - 'archive/build/**'
       - 'src/os/**'
       - 'src/drivers/usb/**'
       - 'src/drivers/display/mipi/**'
-      - 'archive/usb/**'
       - 'src/apps/ddr/**'
       - 'src/include/**'
       - 'CMakeLists.txt'
@@ -17,11 +15,13 @@ on:
       - 'src/apps/CMakeLists.txt'
       - 'CMakePresets.json'
       - 'cmake/**'
-      - 'tools/direct-boot.py'
       - 'tools/gen-ddr-fixed-params.py'
       - 'src/drivers/storage/emmc/**'
       - 'tools/test-emmc-model.sh'
-      - 'tools/pack-code471.py'
+      - 'tools/pack-idb.py'
+      - 'tools/pack-loader-payload.py'
+      - 'cmake/check-bin.py'
+      - 'src/host/rkboot/**'
       - 'Makefile'
       - 'reference/rkbin/**'
       - '.github/workflows/ddr1848-build.yml'
@@ -29,11 +29,9 @@ on:
     paths:
       - 'src/drivers/ddr/**'
       - 'src/loader/**'
-      - 'archive/build/**'
       - 'src/os/**'
       - 'src/drivers/usb/**'
       - 'src/drivers/display/mipi/**'
-      - 'archive/usb/**'
       - 'src/apps/ddr/**'
       - 'src/include/**'
       - 'CMakeLists.txt'
@@ -42,11 +40,13 @@ on:
       - 'src/apps/CMakeLists.txt'
       - 'CMakePresets.json'
       - 'cmake/**'
-      - 'tools/direct-boot.py'
       - 'tools/gen-ddr-fixed-params.py'
       - 'src/drivers/storage/emmc/**'
       - 'tools/test-emmc-model.sh'
-      - 'tools/pack-code471.py'
+      - 'tools/pack-idb.py'
+      - 'tools/pack-loader-payload.py'
+      - 'cmake/check-bin.py'
+      - 'src/host/rkboot/**'
       - 'Makefile'
       - '.github/workflows/ddr1848-build.yml'
   workflow_dispatch:
@@ -60,33 +60,25 @@ jobs:
       - uses: actions/checkout@v4
       - name: 安装 GNU AArch64 工具链
         run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
-      - name: 默认只读 DDR 构建
+      - name: 默认 Loader 与 OS 构建
         run: |
-          cmake -S . -B build
-          cmake --build build -j2
-      - name: DDR 常驻 OS、单镜像与主机回归
+          cmake -S . -B build/default
+          cmake --build build/default -j2
+      - name: DDR 常驻 OS、固化镜像与主机回归
         run: |
           sudo apt-get install -y libusb-1.0-0-dev libreadline-dev pkg-config
           cmake --preset ddr
           cmake --build build/preset-ddr -j2
           ctest --test-dir build/preset-ddr --output-on-failure
-          cmake --preset ddr-single
-          cmake --build build/preset-ddr-single -j2
-          ctest --test-dir build/preset-ddr-single --output-on-failure
-          sha256sum build/preset-ddr/bin/code471.bin build/preset-ddr-single/bin/loader.bin
-      - name: 单镜像增量依赖及缺失产物恢复
+          sha256sum build/preset-ddr/bin/{loader.bin,os.bin,loader.img,os.img}
+      - name: 镜像打包及缺失产物恢复
         run: |
-          cd build/preset-ddr-single
-          sha256sum bin/loader.bin bin/code472.bin bin/loader-payload.bin > /tmp/firmware-before.sha
-          rm bin/loader.bin bin/code472.bin bin/loader-payload.bin
-          cmake --build . --target single-loader -j2
+          python3 tools/pack-idb.py --selftest
+          cd build/preset-ddr
+          sha256sum bin/{loader.bin,os.bin,loader.img,os.img} > /tmp/firmware-before.sha
+          rm bin/{loader.bin,os.bin,loader.img,os.img}
+          cmake --build . --target idb-image emmc-payload -j2
           sha256sum -c /tmp/firmware-before.sha
-      - name: 拒绝未授权的固件更新配置
-        run: |
-          if cmake -S . -B build/invalid-update -DLOADER_SELF_UPDATE=ON -DLOADER_COLD_RW_TEST=OFF; then
-            echo "Unexpectedly accepted self-update without scratch permission"
-            exit 1
-          fi
       - name: 原厂指令对照测试
         run: python3 src/drivers/ddr/tests/test_vendor1848_tempmap.py
       - name: eMMC 主机模型测试

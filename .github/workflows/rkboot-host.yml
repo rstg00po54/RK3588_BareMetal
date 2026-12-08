@@ -5,14 +5,18 @@ on:
       - 'src/host/rkboot/**'
       - 'src/include/**'
       - 'src/drivers/usb/**'
-      - 'src/os/mmu_layout.c'
+      - 'src/os/mmu/layout.c'
+      - 'src/os/rockusb/usb_bot.*'
+      - 'src/os/rockusb/usb_descriptors.*'
       - '.github/workflows/rkboot-host.yml'
   pull_request:
     paths:
       - 'src/host/rkboot/**'
       - 'src/include/**'
       - 'src/drivers/usb/**'
-      - 'src/os/mmu_layout.c'
+      - 'src/os/mmu/layout.c'
+      - 'src/os/rockusb/usb_bot.*'
+      - 'src/os/rockusb/usb_descriptors.*'
       - '.github/workflows/rkboot-host.yml'
   workflow_dispatch:
 
