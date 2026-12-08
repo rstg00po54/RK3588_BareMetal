@@ -1,9 +1,5 @@
-add_executable(os
-    entry.S
-    mmu_probe.S
-    mmu_layout.c
-    app_manager.c)
-set_source_files_properties(entry.S PROPERTIES
+add_executable(os arch/arm64/entry.S app_manager.c)
+set_source_files_properties(arch/arm64/entry.S PROPERTIES
     COMPILE_DEFINITIONS emmc_probe_main=usb_main)
 
 target_link_libraries(os PRIVATE os_config
@@ -14,11 +10,12 @@ endif()
 
 add_subdirectory(kernel)
 add_subdirectory(log)
+add_subdirectory(mmu)
 add_subdirectory(rockusb)
 add_subdirectory(shell)
 add_subdirectory(fs)
 
-firmware_link(os os "${CMAKE_CURRENT_SOURCE_DIR}/probe-ddr.ld"
+firmware_link(os os "${CMAKE_CURRENT_SOURCE_DIR}/kernel/os.ld"
     -Wl,--gc-sections,--no-undefined
     "-Wl,--defsym=__ddr_image_base=${LM_DDR_IMAGE_BASE}"
     "-Wl,--defsym=__ddr_image_max=${loader_image_limit}"

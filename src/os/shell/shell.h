@@ -4,4 +4,5 @@
 void shell_raw_text(const char *s);
 void shell_prompt(void);
 void shell_poll(int busy, void (*dispatch)(const char *));
+void shell_command(const char *s);
 #endif

@@ -200,6 +200,5 @@ int arm4(void);
 int poll_ep(void);
 int reboot_prepare(void);
 int shell_usb_busy(void);
-void shell_command(const char *s);
 
 #endif

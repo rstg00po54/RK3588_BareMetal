@@ -12,8 +12,8 @@ target_compile_definitions(emmc_pio_config INTERFACE
 # Boot PIO always supports verified firmware installation.
 target_compile_definitions(emmc_pio_config INTERFACE LOADER_FLASH_WRITE=1)
 
-add_library(emmc_pio OBJECT ${emmc_sources} "${SRC}/os/main.c")
+add_library(emmc_pio OBJECT ${emmc_sources} service.c)
 target_link_libraries(emmc_pio PRIVATE emmc_pio_config)
 
-add_library(emmc_runtime OBJECT ${emmc_sources} "${SRC}/os/main.c")
+add_library(emmc_runtime OBJECT ${emmc_sources} service.c)
 target_link_libraries(emmc_runtime PRIVATE os_config)

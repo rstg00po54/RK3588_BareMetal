@@ -72,6 +72,24 @@ int app_install(unsigned id) {
     return app_install_image(id, (const volatile uint8_t *)HOT_BASE, hot_size, hot_crc);
 }
 
+int reboot_prepare(void) {
+    if (!hot_cpu_ok() || reboot_pending || hot_jump || app_pending || hot_state == 1)
+        return -1;
+#if LOADER_DISPLAY
+    if (app_display_state() == 1 && resident_display_off()) {
+        msg("reboot refused: display shutdown failed; power cycle required\n");
+        return -1;
+    }
+    if (app_display_state() == 3)
+        return -1;
+#endif
+    return 0;
+}
+
+int shell_usb_busy(void) {
+    return usb_service && ((config_reported && S.bulk_phase != 1) || (rd(CNT) & 0xfffcu));
+}
+
 void usb_main(void) {
     volatile uint32_t *ring = (volatile uint32_t *)RING;
     uint64_t hz, pc;
