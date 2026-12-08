@@ -92,9 +92,8 @@ static int rock_cbw(unsigned actual) {
             return 0;
         if (!storage_ready || !ec || !hot_cpu_ok() || !read_guards() || p[12] != 0 || p[14] != 10 ||
             p[16] || p[21] || p[24] ||
-            !emmc_erase_window_ok(EMMC_ERASE_TEST_LBA, ec->sectors, emmc_probe_erase_group(), lba,
-                                  count)) {
-            msg("Erase refused: invalid window or protocol\n");
+            !emmc_erase_user_ok(ec->sectors, emmc_probe_erase_group(), lba, count)) {
+            msg("Erase refused: bounds, alignment or protocol\n");
             return rock_csw();
         }
         if (emmc_probe_erase_lba(lba, count)) {
@@ -114,8 +113,7 @@ static int rock_cbw(unsigned actual) {
         unsigned count = ((unsigned)p[22] << 8) | p[23];
         if (!storage_ready || !card || !hot_cpu_ok() || !read_guards() || p[12] != 0 ||
             p[14] != 10 || p[16] != 0 || p[21] || p[24] || S.residue != count * 512u ||
-            !emmc_write_window_ok(EMMC_WRITE_TEST_LBA, EMMC_WL_SECTORS, card->sectors, lba,
-                                  count)) {
+            !emmc_write_window_ok(0, card->sectors, card->sectors, lba, count)) {
             val("wl refused lba ", lba);
             val("wl refused count ", count);
             return 0;

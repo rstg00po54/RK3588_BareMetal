@@ -47,13 +47,13 @@ sudo build/preset-ddr/host/rkboot/rkboot run-emmc
 四个核心产物：loader.bin、os.bin、loader.img（RKNS，LBA64）、os.img（RLB1，LBA2048）。
 
 SRAM Loader 增加 UART2 Shell（沿用现有串口 1500000 8N1 配置）。进入命令模式后显示 `loader> `，支持 `help`、`info`、`emmc`、`boot` / `run-emmc`、`cancel`、`version`。USB 命令协议保持不变；串口 `boot` 显式读取并校验 LBA2048 的 OS，成功才进入 OS Shell。USB 暂存镜像必须先完成或显式 cancel；部分写入或错误时拒绝串口存储操作。串口不提供写盘命令。UART Shell 代码待编译及实机验证。
-当前 EP0 V2 采用 DDR staging 上限，保留原 512B 分块协议；新增 ULF3 扩展。Bulk 尚未实现。固化仅在命令模式，默认只读预检：
+当前 EP0 V2 采用 DDR staging 上限，保留原 512B 分块协议；新增 ULF3 扩展。Bulk 尚未实现。固化支持 SRAM Loader（EP0）和 OS（Bulk）；verify-ram 仅在 Loader 使用。不带 --yes 时只读预检：
 ```bash
 sudo host/rkboot/rkboot verify-ram bin/os.bin
 sudo host/rkboot/rkboot flash-loader bin/loader.img
 sudo host/rkboot/rkboot flash-os bin/os.img
 ```
-预检校验完整镜像、RKNS 双 SHA256 或 RLB1 CRC、eMMC 用户区和容量，并读取目标首尾扇区；不修改存储。实际写入必须独立配置 `-DLOADER_FLASH_WRITE=ON`、重新下载该 Loader，并在命令后追加 `--yes`。仅限已备份且确认预留的实验布局。Loader LBA64 起最大 1028 扇区，OS LBA2048 起最大 129 扇区（含头）。逐扇区 CMD24 和 CMD17 比较，头部魔数扇区最后提交；掉电不是原子更新，失败不自动重试。PIO 写入和 eMMC 冷启动仍需实机验证。先用默认只读构建通过预检，禁止直接首次写盘。
+预检校验完整镜像、RKNS 双 SHA256 或 RLB1 CRC、eMMC 用户区和容量，并读取目标首尾扇区；不修改存储。实际固化直接在命令后追加 `--yes`；无需任何编译权限选项。两个固件镜像使用固定布局；普通 OS read/write/erase 支持整个 eMMC 用户区，保留容量、对齐、硬件保护和读回校验。Loader LBA64 起最大 1028 扇区，OS LBA2048 起最大 129 扇区（含头）。逐扇区 CMD24 和 CMD17 比较，头部魔数扇区最后提交；掉电不是原子更新，失败不自动重试。PIO 写入和 eMMC 冷启动仍需实机验证。新存储路径仍需实机回归；不要把 RAM 原始 .bin 当成固化 .img。
 
 ## 工程目录
 
@@ -85,7 +85,7 @@ MIPI 原生 C 版经板卡使用者确认实机正常，现统一生成 `mipi.bi
 
 [固件组成说明：每个生成文件对应哪些源码、启动流程及查询命令](docs/使用手册/固件组成说明.md)。
 
-正式固件使用 `cmake/aarch64-toolchain.cmake` 选择 GNU AArch64 工具链；各目录通过 `add_subdirectory` 声明自己的 CMake target。编译、头文件依赖、链接由 CMake 管理，不再手工生成和排序 .o 文件。公共编译配置与二进制检查在 `cmake/Firmware.cmake`，镜像打包在 `src/loader/Images.cmake`，存储权限及 OS 配置分别位于对应模块的 Config.cmake。OS 固定 HS200、ADMA2、多扇区读取；`LOADER_COLD_RW_TEST` 只启用固定 LBA65536..66559 写擦及快速校验，`LOADER_SELF_UPDATE` 仍单独控制固定槽更新。启动期 eMMC PIO 配置独立，不使用 OS 的高速或写擦宏。旧 EMMC_* 速度、测试窗口与优化实验选项不再生效，需复现实验时使用历史 worktree。
+正式固件使用 `cmake/aarch64-toolchain.cmake` 选择 GNU AArch64 工具链；各目录通过 `add_subdirectory` 声明自己的 CMake target。编译、头文件依赖、链接由 CMake 管理，不再手工生成和排序 .o 文件。公共编译配置与二进制检查在 `cmake/Firmware.cmake`，镜像打包在 `src/loader/Images.cmake`，存储权限及 OS 配置分别位于对应模块的 Config.cmake。OS 固定 HS200、ADMA2、多扇区读取；普通读写擦和固化默认启用，不再提供 LOADER_COLD_RW_TEST、LOADER_SELF_UPDATE、LOADER_FLASH_WRITE 用户配置开关。历史私有诊断命令仍使用自己的测试范围，不限制普通 LBA I/O。启动期 eMMC PIO 配置独立，不使用 OS 的高速或写擦宏。旧 EMMC_* 速度、测试窗口与优化实验选项不再生效，需复现实验时使用历史 worktree。
 
 rkboot 通过独立的原生 CMake 子构建生成，仍位于 `build/<配置>/host/rkboot/rkboot`；可以直接配置 `cmake -S src/host/rkboot -B build/host-only` 单独构建主机工具。根 CTest 继续提供六项主机测试。
 

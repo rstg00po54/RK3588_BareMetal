@@ -1,14 +1,7 @@
 # 常驻 OS 配置；eMMC 运行模式及写擦窗口由 emmc_config 管理。
 option(LOADER_VERBOSE_LOG "Verbose register and USB protocol logs at boot" OFF)
 option(LOADER_DISPLAY "Experimental resident EBF410125 display" OFF)
-option(LOADER_SELF_UPDATE "Explicit verified CODE472 update at fixed LBA2048" OFF)
-
-if(LOADER_DISPLAY AND LOADER_COLD_RW_TEST)
-    message(FATAL_ERROR "Resident display requires read-only eMMC")
-endif()
-if(LOADER_SELF_UPDATE AND NOT LOADER_COLD_RW_TEST)
-    message(FATAL_ERROR "LOADER_SELF_UPDATE requires explicit scratch write/erase")
-endif()
+# Runtime storage and legacy self-update are always enabled.
 
 # 仅 CODE472 的可选版本标记，便于验证异版本 USB 自更新。
 set(LOADER_BUILD_TAG "" CACHE STRING "Optional CODE472 UART build tag")
@@ -29,9 +22,7 @@ target_compile_definitions(os_config INTERFACE
     LOADER_USB_MST23=1 LOADER_USB_DMA_DDR=1
     LOADER_VERBOSE_LOG=$<BOOL:${LOADER_VERBOSE_LOG}>
     LOADER_DISPLAY=$<BOOL:${LOADER_DISPLAY}>)
-if(LOADER_SELF_UPDATE)
-    target_compile_definitions(os_config INTERFACE LOADER_SELF_UPDATE=1)
-endif()
+target_compile_definitions(os_config INTERFACE LOADER_SELF_UPDATE=1)
 target_compile_options(os_config INTERFACE ${loader_tag_flags})
 target_include_directories(os_config INTERFACE
     "${SRC}/os"

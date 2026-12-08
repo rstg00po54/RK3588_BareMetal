@@ -87,7 +87,7 @@ static void shell_mmu_test(unsigned cache) {
         raw_text("MMU test refused: CPU preconditions\r\n");
         return;
     }
-#if LOADER_COLD_RW_TEST && EMMC_WL_TUNED_VERIFY
+#if EMMC_WL_TUNED_VERIFY
     if (cache == 2) {
         if (!read_guards() || !hot_guards() || emmc_probe_cache_test() || !read_guards() ||
             !hot_guards()) {
@@ -216,7 +216,7 @@ void shell_command(const char *s) {
 #endif
                  "log info | log debug | log status | reboot | usb regs | usb probe\r\n"
                  "cpu | mmu status | mmu test | cache test\r\n"
-#if LOADER_COLD_RW_TEST && EMMC_WL_TUNED_VERIFY
+#if EMMC_WL_TUNED_VERIFY
                  "cache emmc (read-only DMA verification experiment)\r\n"
 #endif
                  "usb fw (read-only DMA firewall snapshot)\r\n"
@@ -250,7 +250,7 @@ void shell_command(const char *s) {
         shell_mmu_test(0);
     else if (same(s, "cache test"))
         shell_mmu_test(1);
-#if LOADER_COLD_RW_TEST && EMMC_WL_TUNED_VERIFY
+#if EMMC_WL_TUNED_VERIFY
     else if (same(s, "cache emmc"))
         shell_mmu_test(2);
 #endif

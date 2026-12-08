@@ -17,6 +17,14 @@ static inline int emmc_erase_full_ok(uint32_t capacity, unsigned group, uint32_t
            capacity % group == 0 && count && count <= 32768u && count % group == 0 &&
            lba < capacity && lba % group == 0 && count <= capacity - lba;
 }
+/* Normal user-area erase; no scratch or whole-card geometry requirement.
+ * Each request is aligned and fits the protocol's 16-bit sector count. */
+static inline int emmc_erase_user_ok(uint32_t capacity, unsigned group,
+                                    uint32_t lba, unsigned count) {
+    return group && group <= 65535u && count && count <= 65535u &&
+           lba < capacity && count <= capacity - lba &&
+           lba % group == 0 && count % group == 0;
+}
 static inline int emmc_erase_window_ok(uint32_t start, uint32_t capacity, unsigned group,
                                        uint32_t lba, unsigned count) {
 #if defined(LOADER_COLD_RW_TEST) && LOADER_COLD_RW_TEST

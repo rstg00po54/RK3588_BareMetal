@@ -865,8 +865,7 @@ int emmc_probe_read_blocks(uint32_t lba, unsigned count, uint8_t *data) {
 #endif
 
 #if defined(RK3588_EMMC_WRITE_TEST) && RK3588_EMMC_WRITE_TEST
-/* 私有测试入口，固定四扇区窗口；只接受独占共享缓冲。
- * 不在启动过程中调用，不开放分区配置、擦除或通用写入。 */
+/* Verified runtime write implementation and legacy private test entry. */
 #if EMMC_WL_SECTORS
 static struct emmc_write_timing write_timing;
 const struct emmc_write_timing *emmc_probe_write_timing(void) {
@@ -877,7 +876,7 @@ const struct emmc_write_timing *emmc_probe_write_timing(void) {
 /* 0x02150000 独立读回缓冲，保留 0x02130000 原始 USB 数据。
  * 与 0x02120000 描述符、0x02130000 数据及哨兵互不重叠。 */
 #define VERIFY_DATA LM_EMMC_VERIFY_DATA
-#if EMMC_WL_CACHE_VERIFY || (LOADER_COLD_RW_TEST && EMMC_WL_TUNED_VERIFY)
+#if EMMC_WL_CACHE_VERIFY || EMMC_WL_TUNED_VERIFY
 #include "verify_cache.h"
 #endif
 #if EMMC_WL_TUNED_VERIFY
@@ -1161,7 +1160,7 @@ static unsigned write_policy_left;
 void emmc_write_policy_invalidate(void) {
     write_policy_left = 0;
 }
-#if LOADER_COLD_RW_TEST
+#if EMMC_WL_TUNED_VERIFY
 /* Manual read-only experiment. The ordinary verify_batch path is unchanged.
  * All DMA runs with M=C=0; only CPU ownership permits WBWA mappings. */
 static int cache_verify_scope(unsigned poison, unsigned *remain, uint64_t *elapsed) {
@@ -1493,7 +1492,7 @@ int emmc_probe_write_test(uint32_t lba, unsigned count) {
 }
 #if EMMC_WL_SECTORS
 int emmc_probe_write_lba(uint32_t lba, unsigned count) {
-    if (!emmc_write_window_ok(EMMC_WRITE_TEST_LBA, EMMC_WL_SECTORS, card.sectors, lba, count))
+    if (!emmc_write_window_ok(0, card.sectors, card.sectors, lba, count))
         return -1;
     int rc = emmc_write_verified(lba, count);
 #if EMMC_WL_TUNED_VERIFY
@@ -1506,14 +1505,14 @@ int emmc_probe_write_lba(uint32_t lba, unsigned count) {
 #endif
 
 #if EMMC_ERASE_TEST
-/* 默认仅一组；全用户区实验允许有界多组请求，逐组执行，禁止对齐扩张。 */
+/* User-area erase: aligned requests, one physical group at a time. */
 int emmc_probe_erase_lba(uint32_t lba, unsigned count) {
     uint64_t el, sctlr;
     __asm__ volatile("mrs %0, CurrentEL; mrs %1, sctlr_el3" : "=r"(el), "=r"(sctlr));
     unsigned group = emmc_probe_erase_group();
     if (el != 12 || (sctlr & 5u) || card.stage != RK_CARD_COMPLETE || !(card.ocr & 0x40000000u) ||
         (card.csd[3] & 0x3000u) ||
-        !emmc_erase_window_ok(EMMC_ERASE_TEST_LBA, card.sectors, group, lba, count))
+        !emmc_erase_user_ok(card.sectors, group, lba, count))
         return -1;
 #if EMMC_WL_TUNED_VERIFY
     emmc_write_policy_invalidate();

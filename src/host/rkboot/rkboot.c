@@ -80,7 +80,6 @@ static void wait_200ms(void) {
 
 #define SECTOR 512u
 #define MAX_RW 128u
-#define MAX_ERASE 32768u
 struct link {
     libusb_device_handle *dev;
     uint32_t tag;
@@ -1025,7 +1024,7 @@ static int loader_stage_command(libusb_context *ctx,const char *path,unsigned ki
         fputs("Loader 未支持固化/CRC 预检扩展。\n",stderr);goto end;
     }
     if(write && le32(caps+4)!=1u){
-        fputs("Loader 未启用 LOADER_FLASH_WRITE；不写盘。\n",stderr);goto end;
+        fputs("旧版 Loader 不支持固化；请更新固件。\n",stderr);goto end;
     }
     if(control_exact(dev,0x40,0x52,(uint16_t)(len/512u),0,NULL,0))goto end;
     for(unsigned off=0;off<len;off+=512u)
@@ -1240,11 +1239,12 @@ end:
 }
 static int erase_range(struct link *l, uint32_t lba, uint32_t count) {
     unsigned g = l->group;
-    if (!g || g > MAX_ERASE || MAX_ERASE % g || !bounds(l->capacity, lba, count) || lba % g ||
-        count % g)
+    if (!g || g > 65535u || !bounds(l->capacity, lba, count) || lba % g || count % g) {
+        fputs("Erase requires known group geometry and aligned LBA/count.\n", stderr);
         return -1;
+    }
     for (uint32_t done = 0; done < count;) {
-        unsigned n = count - done > MAX_ERASE ? MAX_ERASE : count - done;
+        unsigned n = g; /* one physical group per request, bounded busy timeout */
         if (command(l, 0x25, 0, NULL, 0, lba + done, n, 10)) {
             fprintf(stderr, "\n擦除失败：LBA %" PRIu32 "\n", lba + done);
             return -1;
@@ -1254,6 +1254,65 @@ static int erase_range(struct link *l, uint32_t lba, uint32_t count) {
     }
     puts("ERASE COMMAND PASS");
     return 0;
+}
+/* OS-side firmware installer: use normal verified Bulk write/read, with
+ * the same image validation and header-last ordering as SRAM flash. */
+static int os_flash_image(struct link *l, const char *path, unsigned kind, int write) {
+    static unsigned char image[LF_IDB_MAX > LF_OS_MAX ? LF_IDB_MAX : LF_OS_MAX];
+    unsigned char verify[MAX_RW * SECTOR];
+    unsigned len = 0, limit = kind == LF_LOADER ? LF_IDB_MAX : LF_OS_MAX;
+    uint32_t lba = kind == LF_LOADER ? LF_IDB_LBA : LF_OS_LBA;
+    if (raw_image_limit(path, image, &len, 0, limit) || !lf_image_valid(kind, image, len)) {
+        fputs("Invalid firmware image.\n", stderr);
+        return -1;
+    }
+    unsigned count = len / SECTOR;
+    if (!bounds(l->capacity, lba, count) ||
+        command(l, 0x14, 1, verify, SECTOR, lba, 1, 10) ||
+        command(l, 0x14, 1, verify, SECTOR, lba + count - 1u, 1, 10))
+        return -1;
+    printf("eMMC preflight PASS: LBA %u..%u; no writes yet.\n",
+           (unsigned)lba, (unsigned)(lba + count - 1u));
+    if (!write)
+        return 0;
+    for (unsigned step = 0; step < count;) {
+        unsigned index = lf_sector_order(kind, count, step);
+        if (index >= count)
+            return -1;
+        unsigned n = 1;
+        while (n < MAX_RW && step + n < count &&
+               lf_sector_order(kind, count, step + n) == index + n)
+            ++n;
+        unsigned char *data = image + index * SECTOR;
+        if (command(l, 0x15, 0, data, n * SECTOR, lba + index, n, 10) ||
+            command(l, 0x14, 1, verify, n * SECTOR, lba + index, n, 10) ||
+            memcmp(data, verify, n * SECTOR)) {
+            fprintf(stderr, "Firmware write/readback failed at LBA %u; do not retry.\n",
+                    (unsigned)(lba + index));
+            return -1;
+        }
+        step += n;
+        progress(step, count);
+    }
+    puts("FLASH readback PASS; header committed. Cold boot still needs board test.");
+    return 0;
+}
+
+static int flash_image(libusb_context *ctx, struct link *l, const char *path,
+                       unsigned kind, int write) {
+    libusb_device_handle *dev = NULL;
+    struct libusb_device_descriptor d;
+    if (find_stage(ctx, 3, 3, &dev))
+        return -1;
+    int rc = libusb_get_device_descriptor(libusb_get_device(dev), &d);
+    libusb_close(dev);
+    if (rc)
+        return -1;
+    if (loader_device(&d))
+        return loader_stage_command(ctx, path, kind, write);
+    if (own_os(&d) && !open_loader(ctx, l) && !identify(l))
+        return os_flash_image(l, path, kind, write);
+    return -1;
 }
 static int selftest(void) {
     struct libusb_device_descriptor d = {
@@ -1330,7 +1389,7 @@ static void usage(void) {
          "rkboot write LBA 原始镜像 --yes\n"
          "rkboot erase LBA 扇区数 --yes\n"
          "rkboot erase-all --yes\n"
-         "地址单位为512字节扇区；写擦仅允许已显式启用对应功能的自研 Loader。");
+         "地址单位为512字节扇区；OS 支持整个 eMMC 用户区读写擦除；固化支持 Loader / OS。");
 }
 static int rkboot_main(int argc, char **argv) {
     rkboot_started_ms = usb_clock_ms();
@@ -1408,8 +1467,10 @@ static int rkboot_main(int argc, char **argv) {
         rc = direct_boot(ctx, argv[2]);
     else if (mode == 15)
         rc = loader_run(ctx, argc == 3 ? argv[2] : NULL);
-    else if (mode == 16 || mode == 17)
-        rc = loader_stage_command(ctx,argv[2],mode==16?0:!strcmp(op,"flash-loader")?LF_LOADER:LF_OS,argc==4);
+    else if (mode == 16)
+        rc = loader_stage_command(ctx, argv[2], 0, 0);
+    else if (mode == 17)
+        rc = flash_image(ctx, &l, argv[2], !strcmp(op,"flash-loader") ? LF_LOADER : LF_OS, argc==4);
     else if (mode == 9) {
         if (!open_loader(ctx, &l))
             rc = hotload(&l, argv[2], argc == 4);
@@ -1441,7 +1502,7 @@ static int rkboot_main(int argc, char **argv) {
         }
     } else if (!open_loader(ctx, &l) && !identify(&l)) {
         if (mode == 2) {
-            printf("自研 Loader / eMMC 用户区\n容量：%" PRIu32
+            printf("OS / eMMC 用户区\n容量：%" PRIu32
                    " 扇区 (%.2f GiB)\n擦除组：%u 扇区\n",
                    l.capacity, (double)l.capacity / 2097152.0, l.group);
             rc = 0;

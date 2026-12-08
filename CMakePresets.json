@@ -8,13 +8,11 @@
   "configurePresets": [
     {
       "name": "ddr",
-      "displayName": "DDR 常驻 OS（显式 scratch 写擦）",
+      "displayName": "DDR 常驻 OS",
       "binaryDir": "${sourceDir}/build/preset-ddr",
       "cacheVariables": {
         "LOADER_DISPLAY": "OFF",
         "LOADER_BUILD_TAG": "ddr-20261203-01",
-        "LOADER_COLD_RW_TEST": "ON",
-        "LOADER_SELF_UPDATE": "ON",
         "RKBOOT_HOST": "ON"
       },
       "generator": "Unix Makefiles"

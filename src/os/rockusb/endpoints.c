@@ -137,24 +137,18 @@ void storage_summary(void) {
         msg("eMMC: unavailable; hotload only\n");
         return;
     }
-#if defined(LOADER_COLD_RW_TEST) && LOADER_COLD_RW_TEST
-    msg("Cold RW scratch only: LBA 65536..66559; boot area protected\n");
-#endif
 #if EMMC_ERASE_TEST
     unsigned group = emmc_probe_erase_group();
     const struct rk3588_mmc_card *ec = emmc_probe_card();
-    if (emmc_erase_window_ok(EMMC_ERASE_TEST_LBA, ec->sectors, group, EMMC_ERASE_TEST_LBA, group)) {
-        if (EMMC_ERASE_FULL_USER)
-            msg("Erase: full user area enabled (aligned requests)\n");
-        dec("Erase enabled at LBA: ", EMMC_ERASE_TEST_LBA, "");
-        dec("Erase count: ", group, " sectors");
+    if (emmc_erase_user_ok(ec->sectors, group, 0, group)) {
+        msg("Erase: full user area (aligned requests)\n");
+        dec("Erase group: ", group, " sectors");
     } else
-        msg("Erase disabled: group unknown or window invalid\n");
+        msg("Erase unavailable: unsupported group geometry\n");
 #endif
 #if EMMC_WL_SECTORS
-    msg("eMMC: rl / wl enabled (restricted range)\n");
-    dec("Write start LBA: ", EMMC_WRITE_TEST_LBA, "");
-    dec("Write sectors: ", EMMC_WL_SECTORS, "");
+    msg("eMMC: full user-area read/write enabled\n");
+    dec("Write max sectors/request: ", 128, "");
 #if EMMC_WL_DMA_EXT_CSD
     msg("Write policy: ADMA2 EXT_CSD\n");
 #endif

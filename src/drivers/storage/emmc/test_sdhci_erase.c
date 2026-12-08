@@ -43,6 +43,12 @@ static void delay(void *p, uint32_t n) {
 }
 int main(void) {
     assert(emmc_erase_group(1, 2) == 2048 && !emmc_erase_group(0, 2));
+    assert(emmc_erase_user_ok(61472768u, 1024, 0, 1024));
+    assert(emmc_erase_user_ok(61472768u, 1024, 61471744u, 1024));
+    assert(emmc_erase_user_ok(100000u, 3072, 3072, 6144));
+    assert(!emmc_erase_user_ok(61472768u, 1024, 1, 1024));
+    assert(!emmc_erase_user_ok(61472768u, 1024, 61471744u, 2048));
+    assert(!emmc_erase_user_ok(61472768u, 0, 0, 1024));
     assert(emmc_erase_window_ok(65536, 100000, 2048, 65536, 2048));
     assert(emmc_erase_window_ok(0, 100000, 2048, 0, 2048));
     assert(!emmc_erase_window_ok(65537, 100000, 2048, 65537, 2048));
