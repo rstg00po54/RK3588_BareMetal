@@ -1,4 +1,4 @@
-add_executable(os main.c arch/arm64/entry.S arch/arm64/timer.c)
+add_executable(os main.c arch/arm64/entry.S arch/arm64/timer.c arch/arm64/smp_probe.c)
 
 target_link_libraries(os PRIVATE os_config
     emmc_runtime usb_driver os_memops)

@@ -14,6 +14,7 @@
 #define val os_log_val
 #define dec os_log_dec
 #include "mmu/diagnostics.h"
+#include "arch/arm64/smp_probe.h"
 
 /* Primary-core service command dispatch; UART transport and FAT32 are independent. */
 static int same(const char *a, const char *b) {
@@ -92,7 +93,7 @@ void shell_command(const char *s) {
 #endif
                  "log info | log debug | log status | reboot\r\n"
                  "usb regs | usb probe\r\n"
-                 "cpu | mmu status | mmu test | cache test\r\n"
+                 "cpu | smp info | mmu status | mmu test | cache test\r\n"
 #if EMMC_WL_TUNED_VERIFY
                  "cache emmc (read-only DMA verification experiment)\r\n"
 #endif
@@ -122,6 +123,8 @@ void shell_command(const char *s) {
             raw_text("reboot refused; USB busy or display error\r\n");
     } else if (same(s, "cpu") || same(s, "mmu status"))
         mmu_cpu_status();
+    else if (same(s, "smp info"))
+        smp_info();
     else if (same(s, "mmu test"))
         shell_mmu_test(0);
     else if (same(s, "cache test"))
