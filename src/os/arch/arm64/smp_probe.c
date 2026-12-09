@@ -138,6 +138,19 @@ smp_work_c(uint64_t cpu, uint64_t iterations)
     return sum;
 }
 
+/* Registered task 3: sum of squares of (i + cpu), i=1..n.
+ * Deliberately bounded by the CPU0 dispatcher. No device access. */
+uint64_t __attribute__((noinline, used, externally_visible))
+smp_work_square(uint64_t cpu, uint64_t n)
+{
+    volatile uint64_t sum = 0;
+    for (uint64_t i = 1; i <= n; ++i) {
+        uint64_t v = i + cpu;
+        sum += v * v;
+    }
+    return sum;
+}
+
 static int stack_result_ok(unsigned cpu)
 {
     uintptr_t lo = (uintptr_t)&smp_stacks[cpu][SMP_STACK_GUARD];
@@ -152,6 +165,8 @@ static int stack_result_ok(unsigned cpu)
 extern uint64_t smp_work_sum(uint64_t cpu, uint64_t iterations);
 extern uint64_t smp_work_sum_cached(uint64_t cpu, uint64_t iterations);
 static uint32_t generation;
+/* Last sequence issued to each core; unselected mailboxes remain unchanged. */
+static uint32_t issued[8];
 static unsigned work_failed;
 
 int smp_experiment_active(void)
@@ -273,7 +288,8 @@ static void smp_test_mode(unsigned mode)
             (smp_slots[i].mpidr & 0xffffffu) != (i << 8) ||
             (smp_slots[i].sctlr & 5u) ||
             smp_slots[i].result != 524800u + 1024u * i ||
-            smp_work_slots[i].done != generation || !stack_guards_ok(i)) {
+            smp_work_slots[i].done != issued[i] || smp_work_slots[i].request != issued[i] ||
+            !stack_guards_ok(i)) {
             work_failed = 1;
             os_log_msg("SMP test refused: invalid worker state; physical reset\n");
             return;
@@ -289,8 +305,10 @@ static void smp_test_mode(unsigned mode)
     }
     barrier();
     uint64_t start = ticks();
-    for (unsigned i = 1; i < 8; ++i)
+    for (unsigned i = 1; i < 8; ++i) {
+        issued[i] = generation;
         smp_work_slots[i].request = generation;
+    }
     __asm__ volatile("dsb sy; sev" ::: "memory");
     uint64_t main_start = ticks();
     uint64_t main_sum = mode == 2u ? smp_work_c(0, n) :
@@ -357,6 +375,130 @@ void smp_stack_test(void)
     smp_test_mode(2);
     if (!work_failed && attempted && online_mask() == 0xffu)
         smp_test_mode(2);
+}
+
+/* Selective synchronous task dispatcher, primary CPU only.
+ * Worker modes 2/3 are registered C functions. No arbitrary code addresses.
+ * A failed/timed-out batch is never reused; physical reset is required. */
+struct smp_job {
+    uint32_t function;
+    uint32_t argument;
+};
+
+static uint64_t job_expected(unsigned cpu, const struct smp_job *job)
+{
+    uint64_t n = job->argument;
+    uint64_t sum = n * (n + 1u) / 2u;
+    if (job->function == 2u)
+        return sum + n * cpu;
+    return n * (n + 1u) * (2u * n + 1u) / 6u +
+           2u * cpu * sum + n * cpu * cpu;
+}
+
+static int smp_dispatch_jobs(unsigned target, const struct smp_job jobs[8])
+{
+    if (!target || (target & ~0xfeu) || !attempted || work_failed ||
+        !app_cpu_ok() || online_mask() != 0xffu || generation == UINT32_MAX) {
+        os_log_msg("SMP dispatch refused: invalid target or worker state\n");
+        return 0;
+    }
+    barrier();
+    for (unsigned i = 1; i < 8; ++i) {
+        if (smp_work_slots[i].request != issued[i] ||
+            smp_work_slots[i].done != issued[i] || !stack_guards_ok(i)) {
+            work_failed = 1;
+            os_log_msg("SMP dispatch refused: mailbox or stack fault\n");
+            return 0;
+        }
+        if ((target & (1u << i)) &&
+            ((jobs[i].function != 2u && jobs[i].function != 3u) ||
+             !jobs[i].argument || jobs[i].argument > 1024u)) {
+            os_log_msg("SMP dispatch refused: invalid function or argument\n");
+            return 0;
+        }
+    }
+    ++generation;
+    for (unsigned i = 1; i < 8; ++i) {
+        if (!(target & (1u << i)))
+            continue;
+        smp_work_slots[i].mode = jobs[i].function;
+        smp_work_slots[i].iterations = jobs[i].argument;
+        smp_work_slots[i].outer_sp = 0;
+        smp_work_slots[i].inner_sp = 0;
+        smp_work_slots[i].local_addr = 0;
+    }
+    barrier();
+    uint64_t start = ticks();
+    for (unsigned i = 1; i < 8; ++i) {
+        if (!(target & (1u << i)))
+            continue;
+        issued[i] = generation;
+        smp_work_slots[i].request = generation;
+    }
+    __asm__ volatile("dsb sy; sev" ::: "memory");
+    unsigned done = 0;
+    for (unsigned poll = 0; poll < 10000000u; ++poll) {
+        if ((poll & 63u) == 0)
+            shell_capture_rx();
+        done = 0;
+        for (unsigned i = 1; i < 8; ++i)
+            if ((target & (1u << i)) && smp_work_slots[i].done == generation)
+                done |= 1u << i;
+        if (done == target || ticks() - start >= 24000000u)
+            break;
+    }
+    barrier();
+    os_log_dec("SMP job sequence ", generation, "");
+    os_log_val("SMP job target mask ", target);
+    os_log_val("SMP job done mask ", done);
+    unsigned pass = 0, untouched = 0;
+    for (unsigned i = 1; i < 8; ++i) {
+        unsigned bit = 1u << i;
+        if (!(target & bit)) {
+            if (smp_work_slots[i].request == issued[i] &&
+                smp_work_slots[i].done == issued[i] && stack_guards_ok(i))
+                untouched |= bit;
+            continue;
+        }
+        if (!(done & bit))
+            continue;
+        uint64_t result = smp_work_slots[i].sum;
+        os_log_dec("SMP job CPU ", i, "");
+        os_log_dec("  function ", jobs[i].function, "");
+        os_log_dec("  argument ", jobs[i].argument, "");
+        os_log_val("  result ", result);
+        if (result == job_expected(i, &jobs[i]) && stack_guards_ok(i) &&
+            (jobs[i].function != 2u || stack_result_ok(i)))
+            pass |= bit;
+    }
+    os_log_val("SMP job pass mask ", pass);
+    os_log_val("SMP job untouched mask ", untouched);
+    if (pass != target || untouched != (0xfeu & ~target)) {
+        work_failed = 1;
+        os_log_msg("SMP JOB FAIL; physical reset required\n");
+        return 0;
+    }
+    os_log_msg("SMP JOB PASS\n");
+    return 1;
+}
+
+void smp_jobs_test(void)
+{
+    struct smp_job jobs[8];
+    for (unsigned i = 0; i < 8; ++i) {
+        jobs[i].function = i & 1u ? 2u : 3u;
+        jobs[i].argument = 32u + i * 17u;
+    }
+    /* Single core, disjoint groups, mixed all-worker batch. */
+    if (!smp_dispatch_jobs(0x02u, jobs) ||
+        !smp_dispatch_jobs(0x54u, jobs) ||
+        !smp_dispatch_jobs(0xa8u, jobs) ||
+        !smp_dispatch_jobs(0xfeu, jobs))
+        return;
+    /* Existing full-core C task must still work after mixed sequences. */
+    smp_stack_test();
+    if (!work_failed)
+        os_log_msg("SMP SELECTIVE JOBS PASS; full-core regression PASS\n");
 }
 
 /* Raw clock snapshot, no rate changes. TF-A rk3588_clk.c and soc.h.
@@ -460,8 +602,8 @@ static int workers_idle(void)
     if (!attempted || work_failed || !app_cpu_ok() || online_mask() != 0xffu)
         return 0;
     for (unsigned i = 1; i < 8; ++i)
-        if (smp_work_slots[i].done != generation ||
-            smp_work_slots[i].request != generation)
+        if (smp_work_slots[i].done != issued[i] ||
+            smp_work_slots[i].request != issued[i])
             return 0;
     /* Confirm the hardware reports all secondaries parked. */
     uint64_t t = ticks();

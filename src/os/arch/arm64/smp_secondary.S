@@ -77,12 +77,22 @@ smp_worker_loop:
     mrs x23, cntpct_el0
     ldr w25, [x19, #36]
     cbz w25, 7f
+    cmp w25, #1
+    b.eq 9f
     cmp w25, #2
-    b.ne 9f
-    bl smp_work_c
+    b.eq 10f
+    cmp w25, #3
+    b.eq 11f
+    mov x0, #-1
     b 8f
 9:
     bl smp_work_sum_cached
+    b 8f
+10:
+    bl smp_work_c
+    b 8f
+11:
+    bl smp_work_square
     b 8f
 7:
     bl smp_work_sum
