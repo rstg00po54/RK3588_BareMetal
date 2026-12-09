@@ -249,6 +249,46 @@ smp_work_pool(uint64_t cpu, uint64_t n)
     return smp_work_shared(cpu, n, 2);
 }
 
+/* Read-only GICv3 CPU interface snapshot. Do not read IAR: that
+ * acknowledges an interrupt. Do not enable SRE or change routing. */
+struct smp_gic_cpu {
+    uint64_t mpidr, pfr0, sre, daif, scr, vbar;
+    uint64_t ctlr, pmr, igrpen0, igrpen1;
+};
+static volatile struct smp_gic_cpu gic_cpu[8];
+
+uint64_t __attribute__((noinline, used, externally_visible))
+smp_work_gic(uint64_t cpu, uint64_t unused)
+{
+    (void)unused;
+    uint64_t mpidr, pfr, sre, daif, scr, vbar;
+    __asm__ volatile("mrs %0,mpidr_el1; mrs %1,id_aa64pfr0_el1; mrs %2,daif;"
+                     "mrs %3,scr_el3; mrs %4,vbar_el3"
+                     : "=r"(mpidr), "=r"(pfr), "=r"(daif), "=r"(scr), "=r"(vbar));
+    volatile struct smp_gic_cpu *p = &gic_cpu[cpu];
+    p->mpidr = mpidr;
+    p->pfr0 = pfr;
+    p->daif = daif;
+    p->scr = scr;
+    p->vbar = vbar;
+    if (!((pfr >> 24) & 15u))
+        return 0;
+    __asm__ volatile("mrs %0,icc_sre_el3" : "=r"(sre));
+    p->sre = sre;
+    p->ctlr = p->pmr = p->igrpen0 = p->igrpen1 = 0;
+    if (sre & 1u) {
+        uint64_t ctlr, pmr, en0, en1;
+        __asm__ volatile("mrs %0,icc_ctlr_el3; mrs %1,icc_pmr_el1;"
+                         "mrs %2,icc_igrpen0_el1; mrs %3,icc_igrpen1_el3"
+                         : "=r"(ctlr), "=r"(pmr), "=r"(en0), "=r"(en1));
+        p->ctlr = ctlr;
+        p->pmr = pmr;
+        p->igrpen0 = en0;
+        p->igrpen1 = en1;
+    }
+    return (mpidr & 0xffffffu) == (cpu << 8) ? 1u : 0;
+}
+
 static int stack_result_ok(unsigned cpu)
 {
     uintptr_t lo = (uintptr_t)&smp_stacks[cpu][SMP_STACK_GUARD];
@@ -375,7 +415,7 @@ void smp_start(void)
  * Common 24 MHz architectural counter, not CPU clock cycles. */
 static void smp_test_mode(unsigned mode)
 {
-    const uint32_t n = mode == 7u ? 1u : mode >= 5u ? SMP_ATOMIC_N : mode == 4u ? 1u : mode == 2u ? 256u : 100000u;
+    const uint32_t n = mode >= 7u ? 1u : mode >= 5u ? SMP_ATOMIC_N : mode == 4u ? 1u : mode == 2u ? 256u : 100000u;
     if (!attempted || work_failed || async_active || !app_cpu_ok() || online_mask() != 0xffu ||
         generation == UINT32_MAX) {
         os_log_msg("SMP test refused: requires eight online CPUs and no previous fault\n");
@@ -404,7 +444,7 @@ static void smp_test_mode(unsigned mode)
     }
     barrier();
     uint64_t start = ticks();
-    if (mode >= 5u) {
+    if (mode >= 5u && mode <= 7u) {
         atomic_start = start + 120000u;
         barrier();
     }
@@ -414,7 +454,8 @@ static void smp_test_mode(unsigned mode)
     }
     __asm__ volatile("dsb sy; sev" ::: "memory");
     uint64_t main_start = ticks();
-    uint64_t main_sum = mode == 7u ? smp_work_pool(0, n) :
+    uint64_t main_sum = mode == 8u ? smp_work_gic(0, n) :
+                        mode == 7u ? smp_work_pool(0, n) :
                         mode == 6u ? smp_work_lock(0, n) :
                         mode == 5u ? smp_work_atomic(0, n) :
                         mode == 4u ? smp_work_mmu(0, n) :
@@ -437,7 +478,8 @@ static void smp_test_mode(unsigned mode)
     uint64_t expected = (uint64_t)n * (n + 1u) / 2u;
     unsigned good = main_sum == (mode >= 5u ? n : expected) ? 1u : 0u;
     os_log_dec("SMP work generation ", generation, "");
-    os_log_msg(mode == 7u ? "SMP mode: WBWA shared task pool\n" :
+    os_log_msg(mode == 8u ? "SMP mode: read-only GIC CPU interface\n" :
+               mode == 7u ? "SMP mode: WBWA shared task pool\n" :
                mode == 6u ? "SMP mode: WBWA spinlock / ordinary shared updates\n" :
                mode == 5u ? "SMP mode: shared Normal WBWA LDAXR/STLXR\n" :
                mode == 4u ? "SMP mode: scoped EL3 MMU / Normal NC\n" :
@@ -451,7 +493,7 @@ static void smp_test_mode(unsigned mode)
         os_log_val("  PAR DDR ", smp_work_slots[0].outer_sp);
         os_log_val("  SCTLR restored ", smp_work_slots[0].local_addr);
         os_log_val("  ESR ", smp_work_slots[0].inner_sp);
-    } else if (mode >= 5u) {
+    } else if (mode >= 5u && mode <= 7u) {
         os_log_val("  PAR DDR ", smp_work_slots[0].outer_sp);
         os_log_dec("  exclusive retries ", smp_work_slots[0].local_addr, "");
         os_log_val("  ESR ", smp_work_slots[0].inner_sp);
@@ -475,7 +517,7 @@ static void smp_test_mode(unsigned mode)
             os_log_val("  SCTLR restored ", smp_work_slots[i].local_addr);
             os_log_val("  ESR ", smp_work_slots[i].inner_sp);
         }
-        if (mode >= 5u) {
+        if (mode >= 5u && mode <= 7u) {
             os_log_val("  PAR DDR ", smp_work_slots[i].outer_sp);
             os_log_dec("  exclusive retries ", smp_work_slots[i].local_addr, "");
             os_log_val("  ESR ", smp_work_slots[i].inner_sp);
@@ -1107,6 +1149,83 @@ void smp_pool_test(void)
         return;
     }
     os_log_msg("SMP SHARED POOL PASS 64/64; M=C=0 restored\n");
+}
+
+/* RK3588 Linux DT: GICD 0xfe600000/64KiB, GICR 0xfe680000/1MiB.
+ * Discover frames using GICR_TYPER rather than assuming CPU order.
+ * Never access beyond the documented window; no writes to the GIC. */
+#define SMP_GICD 0xfe600000UL
+#define SMP_GICR 0xfe680000UL
+#define SMP_GICR_SIZE 0x100000UL
+
+void smp_gic_info(void)
+{
+    if (!workers_idle() || generation == UINT32_MAX) {
+        os_log_msg("SMP GIC refused: workers not idle or fault\n");
+        return;
+    }
+    uint32_t pidr2 = read32(SMP_GICD + 0xffe8u);
+    unsigned version = (pidr2 >> 4) & 15u;
+    os_log_val("GICD PIDR2 ", pidr2);
+    os_log_dec("GIC architecture revision ", version, "");
+    if (version != 3u && version != 4u) {
+        os_log_msg("SMP GIC refused: unexpected architecture revision\n");
+        return;
+    }
+    os_log_val("GICD CTLR ", read32(SMP_GICD));
+    os_log_val("GICD TYPER ", read32(SMP_GICD + 4u));
+    unsigned found = 0, last = 0;
+    for (uintptr_t off = 0; off + 0x20000u <= SMP_GICR_SIZE;) {
+        uintptr_t b = SMP_GICR + off;
+        /* TYPER is read-only/static; split 32-bit reads are sufficient. */
+        uint32_t lo = read32(b + 8u), aff = read32(b + 12u);
+        unsigned cpu = (aff >> 8) & 0xffu;
+        os_log_val("GICR base ", b);
+        os_log_val("  TYPER ", ((uint64_t)aff << 32) | lo);
+        os_log_val("  WAKER ", read32(b + 0x14u));
+        os_log_val("  IGROUPR0 ", read32(b + 0x10080u));
+        os_log_val("  IGRPMODR0 ", read32(b + 0x10d00u));
+        os_log_val("  ISENABLER0 ", read32(b + 0x10100u));
+        os_log_val("  ISPENDR0 ", read32(b + 0x10200u));
+        os_log_val("  ISACTIVER0 ", read32(b + 0x10300u));
+        if (cpu >= 8u || aff != (cpu << 8) || (found & (1u << cpu))) {
+            os_log_msg("SMP GIC unexpected redistributor affinity\n");
+            return;
+        }
+        found |= 1u << cpu;
+        if (lo & (1u << 4)) {
+            last = 1;
+            break;
+        }
+        off += lo & 2u ? 0x40000u : 0x20000u;
+    }
+    os_log_val("GICR affinity mask ", found);
+    if (found != 0xffu || !last) {
+        os_log_msg("SMP GIC redistributor topology incomplete\n");
+        return;
+    }
+    smp_test_mode(8u);
+    if (work_failed)
+        return;
+    for (unsigned i = 0; i < 8; ++i) {
+        volatile const struct smp_gic_cpu *p = &gic_cpu[i];
+        os_log_dec("GIC CPU ", i, "");
+        os_log_val("  MPIDR ", p->mpidr);
+        os_log_val("  ID_AA64PFR0 ", p->pfr0);
+        os_log_val("  DAIF ", p->daif);
+        os_log_val("  SCR_EL3 ", p->scr);
+        os_log_val("  VBAR_EL3 ", p->vbar);
+        os_log_val("  ICC_SRE_EL3 ", p->sre);
+        if (p->sre & 1u) {
+            os_log_val("  ICC_CTLR_EL3 ", p->ctlr);
+            os_log_val("  ICC_PMR_EL1 ", p->pmr);
+            os_log_val("  ICC_IGRPEN0_EL1 ", p->igrpen0);
+            os_log_val("  ICC_IGRPEN1_EL3 ", p->igrpen1);
+        } else {
+            os_log_msg("  SRE disabled; other ICC registers not read\n");
+        }
+    }
+    os_log_msg("SMP GIC SNAPSHOT PASS 8/8; read-only, no IRQ enabled\n");
 }
 
 static int smp_speed_stage(uint64_t rate, unsigned div)

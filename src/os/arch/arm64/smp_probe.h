@@ -19,6 +19,7 @@ void smp_mmu_test(void);
 void smp_atomic_test(void);
 void smp_lock_test(void);
 void smp_pool_test(void);
+void smp_gic_info(void);
 int smp_experiment_active(void);
 
 #endif

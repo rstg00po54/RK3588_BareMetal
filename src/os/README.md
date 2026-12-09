@@ -136,3 +136,11 @@ ESR 全 0，620800 tick。新增 `smp pool`：专用 WBWA scratch 页中的 64 �
 复用双 rendezvous，清理完整 4KiB scratch；C callback 使用独立 fail-stop
 异常向量，超时返回失败。此试验是有限批次，不是持续运行的通用任务队列；
 不修改正式 USB/eMMC、时钟、MMU 常驻策略。待编译及实机验证。
+
+实机 `646befe`：共享 C 任务池 64/64 PASS，CPU0..7 完成 15/17/14/14/1/1/1/1，
+147672 tick（6.153ms，含 5ms 起跑等待），ESR 全 0，MMU/DCache 恢复。
+新增 `smp gic`：依据 Linux rk3588-base.dtsi 的 GICD/GICR 地址窗口，
+读取 PIDR2/CTLR/TYPER 和各 redistributor affinity/WAKER/SGI-PPI 状态；
+八核各自读取 PFR0、DAIF、SCR、VBAR、ICC_SRE_EL3，SRE 已开才读其他 ICC。
+无 GIC 写入、不读 IAR、不启用 IRQ/FIQ、不发送 SGI；仅为 IPI 初始化准备。
+新增尚未编译及实机验证，MMIO 可访问性尚待实机确认。
