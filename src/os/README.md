@@ -94,3 +94,12 @@ C 栈及每核完成数；`smp async status` 读取状态。同步测试及调�
 每核 4 个等待项，满队列明确拒绝；sum 1–100000，C 任务 1–1024。
 结果按 CPU 打印，status 保留最近完成任务；新会话重置统计，保留原 21 项自测。
 仍为 CPU0 单生产者；尚未编译或实机验证。
+
+实机 `0826515`：`smp submit 4 sum 100000`，CPU4 返回 5000450000，
+17061455 tick（710.89 ms），主循环 pending poll 33005，手动任务 PASS。
+新增 `smp mmu`：使用现有 4 页 EL3 identity map 和每核独立 64B scratch，
+八核调用已有汇编 MMU probe（独立栈/寄存器），检查 DDR PAR Normal NC 0x44、
+UART 翻译、未映射地址故障、各核 scratch 与 SCTLR 恢复。页表在试验期间只读，
+各核仅访问自己的 scratch/栈，DCache 始终关闭；USB/eMMC 不参与试验。
+该阶段为后续共享 Normal memory 原子操作做准备，不执行原子操作或验证 Cache 一致性。
+新增代码尚未编译及实机验证。

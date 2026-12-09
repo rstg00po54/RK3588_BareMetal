@@ -3,6 +3,8 @@
 #include "log/log.h"
 #include "arch/arm64/cpu.h"
 #include "shell/shell.h"
+#include "loader_mmu_layout.h"
+#include "loader_memory_map.h"
 
 /* RK3588 PMU/GRF/CRU offsets from Rockchip's upstream TF-A platform.
  * smp_info is read-only; smp_start is an explicit one-shot lab operation. */
@@ -151,6 +153,47 @@ smp_work_square(uint64_t cpu, uint64_t n)
     return sum;
 }
 
+/* Temporary per-core EL3 translation test. CPU0 prepares the immutable
+ * page tables and distinct cache-line-sized scratch slots before dispatch.
+ * No worker accesses the devices or another core's scratch. DCache stays off.
+ * The existing assembly probe restores its local translation registers. */
+extern int loader_mmu_probe(uint64_t tables, uint64_t scratch, uint64_t result[10],
+                            uint64_t tcr, uint64_t mair, unsigned mode);
+#define SMP_MMU_PATTERN 0x534d504d4d553000ULL
+#define SMP_MMU_STRIDE 64u
+_Static_assert(8u * SMP_MMU_STRIDE <= LM_MMU_PAGE, "SMP MMU scratch bounds");
+
+uint64_t __attribute__((noinline, used, externally_visible))
+smp_work_mmu(uint64_t cpu, uint64_t unused)
+{
+    (void)unused;
+    uint64_t before, after, daif, mmfr, spsel;
+    __asm__ volatile("mrs %0,sctlr_el3; mrs %1,daif; mrs %2,id_aa64mmfr0_el1; mrs %3,spsel"
+                     : "=r"(before), "=r"(daif), "=r"(mmfr), "=r"(spsel));
+    if ((before & ((1u << 25) | (1u << 19) | (1u << 12) | 5u)) ||
+        (daif & 0x3c0u) != 0x3c0u || spsel != 1u ||
+        ((mmfr >> 28) & 15u) == 15u)
+        return 0;
+    uintptr_t addr = LM_MMU_TEST_BASE + cpu * SMP_MMU_STRIDE;
+    volatile const uint64_t *scratch = (volatile const uint64_t *)addr;
+    uint64_t result[10] = {0};
+    int ok = loader_mmu_probe(LM_MMU_TABLE_BASE, addr, result,
+                              LM_MMU_TCR, LM_MMU_MAIR, 0);
+    __asm__ volatile("mrs %0,sctlr_el3" : "=r"(after));
+    /* Reuse diagnostic words only in mode 4, after translation is restored. */
+    smp_work_slots[cpu].outer_sp = result[0];
+    smp_work_slots[cpu].local_addr = after;
+    smp_work_slots[cpu].inner_sp = result[4];
+    const uint64_t pa_mask = 0x0000fffffffff000ULL;
+    return ok && before == after &&
+           !(result[0] & 1u) && (result[0] & pa_mask) == LM_MMU_TEST_BASE &&
+           (result[0] >> 56) == 0x44u &&
+           !(result[1] & 1u) && (result[1] & pa_mask) == 0xfeb50000ULL &&
+           (result[2] & 1u) &&
+           result[3] == (SMP_MMU_PATTERN ^ cpu) &&
+           *scratch == ~(SMP_MMU_PATTERN ^ cpu);
+}
+
 static int stack_result_ok(unsigned cpu)
 {
     uintptr_t lo = (uintptr_t)&smp_stacks[cpu][SMP_STACK_GUARD];
@@ -277,7 +320,7 @@ void smp_start(void)
  * Common 24 MHz architectural counter, not CPU clock cycles. */
 static void smp_test_mode(unsigned mode)
 {
-    const uint32_t n = mode == 2u ? 256u : 100000u;
+    const uint32_t n = mode == 4u ? 1u : mode == 2u ? 256u : 100000u;
     if (!attempted || work_failed || async_active || !app_cpu_ok() || online_mask() != 0xffu ||
         generation == UINT32_MAX) {
         os_log_msg("SMP test refused: requires eight online CPUs and no previous fault\n");
@@ -312,7 +355,8 @@ static void smp_test_mode(unsigned mode)
     }
     __asm__ volatile("dsb sy; sev" ::: "memory");
     uint64_t main_start = ticks();
-    uint64_t main_sum = mode == 2u ? smp_work_c(0, n) :
+    uint64_t main_sum = mode == 4u ? smp_work_mmu(0, n) :
+                        mode == 2u ? smp_work_c(0, n) :
                         mode == 1u ? smp_work_sum_cached(0, n) : smp_work_sum(0, n);
     uint64_t main_end = ticks();
     unsigned mask = 1;
@@ -331,12 +375,18 @@ static void smp_test_mode(unsigned mode)
     uint64_t expected = (uint64_t)n * (n + 1u) / 2u;
     unsigned good = main_sum == expected ? 1u : 0u;
     os_log_dec("SMP work generation ", generation, "");
-    os_log_msg(mode == 2u ? "SMP mode: C task / private stacks\n" :
+    os_log_msg(mode == 4u ? "SMP mode: scoped EL3 MMU / Normal NC\n" :
+               mode == 2u ? "SMP mode: C task / private stacks\n" :
                mode == 1u ? "SMP mode: temporary local ICache\n" : "SMP mode: original SCTLR\n");
     os_log_dec("SMP iterations/core ", n, "");
     os_log_val("SMP work done mask ", mask);
     os_log_dec("CPU0 ticks ", main_end - main_start, "");
     os_log_val("CPU0 sum ", main_sum);
+    if (mode == 4u) {
+        os_log_val("  PAR DDR ", smp_work_slots[0].outer_sp);
+        os_log_val("  SCTLR restored ", smp_work_slots[0].local_addr);
+        os_log_val("  ESR ", smp_work_slots[0].inner_sp);
+    }
     for (unsigned i = 1; i < 8; ++i) {
         if (!(mask & (1u << i)))
             continue;
@@ -351,7 +401,12 @@ static void smp_test_mode(unsigned mode)
             os_log_val("  inner SP ", smp_work_slots[i].inner_sp);
             os_log_msg(stack_result_ok(i) ? "  STACK PASS\n" : "  STACK FAIL\n");
         }
-        if (sum == expected + (uint64_t)n * i && stack_guards_ok(i) &&
+        if (mode == 4u) {
+            os_log_val("  PAR DDR ", smp_work_slots[i].outer_sp);
+            os_log_val("  SCTLR restored ", smp_work_slots[i].local_addr);
+            os_log_val("  ESR ", smp_work_slots[i].inner_sp);
+        }
+        if (sum == (mode == 4u ? 1u : expected + (uint64_t)n * i) && stack_guards_ok(i) &&
             (mode != 2u || stack_result_ok(i))) {
             good |= 1u << i;
             os_log_msg("  WORK PASS\n");
@@ -837,6 +892,47 @@ static int workers_idle(void)
             break;
     }
     return 0;
+}
+
+void smp_mmu_test(void)
+{
+    if (!workers_idle() || generation == UINT32_MAX) {
+        os_log_msg("SMP MMU refused: workers not idle or fault\n");
+        return;
+    }
+    struct loader_mmu_tables *t = (struct loader_mmu_tables *)LM_MMU_TABLE_BASE;
+    if (!loader_mmu_build(t, LM_MMU_TABLE_BASE)) {
+        os_log_msg("SMP MMU refused: page table build failed\n");
+        return;
+    }
+    for (unsigned i = 0; i < 8; ++i) {
+        volatile uint64_t *p = (volatile uint64_t *)(LM_MMU_TEST_BASE + i * SMP_MMU_STRIDE);
+        *p = SMP_MMU_PATTERN ^ i;
+    }
+    /* Immutable tables until all cores have returned to M=C=0. */
+    barrier();
+    smp_work_slots[0].outer_sp = 0;
+    smp_work_slots[0].local_addr = 0;
+    smp_work_slots[0].inner_sp = 0;
+    smp_test_mode(4u);
+    if (!workers_idle()) {
+        work_failed = 1;
+        os_log_msg("SMP MMU FAIL; physical reset required\n");
+        return;
+    }
+    /* Check scratch after completion; only CPU0 owns it again. */
+    for (unsigned i = 0; i < 8; ++i) {
+        volatile uint64_t *p = (volatile uint64_t *)(LM_MMU_TEST_BASE + i * SMP_MMU_STRIDE);
+        if (*p != ~(SMP_MMU_PATTERN ^ i)) {
+            work_failed = 1;
+            os_log_msg("SMP MMU scratch FAIL; physical reset required\n");
+            return;
+        }
+    }
+    for (unsigned i = 0; i < 8; ++i)
+        *(volatile uint64_t *)(LM_MMU_TEST_BASE + i * SMP_MMU_STRIDE) = 0;
+    barrier();
+    os_log_msg("SMP MMU PASS 8/8; Normal NC, M=C=0 restored\n");
 }
 
 static int smp_speed_stage(uint64_t rate, unsigned div)
