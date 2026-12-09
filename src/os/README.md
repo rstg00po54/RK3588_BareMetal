@@ -32,3 +32,13 @@ A55 约 48000 个 24 MHz 计数器 tick（2 ms），A76 约 11400280 tick
 CRU/PLL/PVTPLL 快照，`smp icache` 临时启用每核本地指令缓存后执行同一
 任务，再恢复原 SCTLR。MMU/DCache 不变，未调整 CPU 电压及频率。
 新增诊断待编译与实机验证。
+
+2026-12-09，提交 `7ab432b1` 实机：两组 A76 CLKSEL0=0x0102，
+CLKSEL1=0x5f81，MODE=0，正常路径 XIN，两个 core divider 均为 2。
+A76 无 ICache 约 467.24 ms，临时启用 ICache 约 125.06 ms，恢复后
+约 467.24 ms，八核结果全部正确。尚未改变 CPU 时钟、电压或 PLL。
+新增 `smp diag` 单条命令执行启动（如未启动）、时钟快照及三轮对比。
+UART Shell 增加 1024 字节 RX 队列、10 ms 粘贴收集窗口、日志 TX
+期间 RX 收集和溢出丢弃；过滤 ANSI 方向键及 bracketed paste 边界。
+该修改待实机验证。仍为轮询 UART，长时间无日志的阻塞操作期间不保证
+无损接收；终端若未发送换行，固件也不能可靠恢复原命令。

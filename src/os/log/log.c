@@ -1,9 +1,12 @@
 #include "log.h"
 #include "loader_platform.h"
 #include "loader_log_stamp.h"
+#include "shell/shell.h"
 
 void os_log_put(char c) {
+    shell_capture_rx();
     loader_uart_putc(c, 100000u, 0u);
+    shell_capture_rx();
 }
 /* os_log_val() 分两次调用 msg，中间直接打印十六进制；每行只加一次前缀。 */
 static unsigned log_line_start = 1;
