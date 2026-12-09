@@ -1,6 +1,7 @@
 /* Scoped EL3 MMU/cache probe. No UART/MMIO while translated.
  * x5: 0 original MMU probe, 1 WB benchmark, 2 NC benchmark,
- * 3 shared NC atomic counter, 4 shared WBWA atomic counter.
+ * 3 shared NC atomic counter, 4 shared WBWA atomic counter,
+ * 5 WBWA spinlock protecting ordinary counter/owner/complement.
  * Atomic result[9]=start tick; WB mode result[8]=NC rendezvous base.
  * Only the dedicated test block may be cacheable. The WB path
  * invalidates before C=1, cleans+invalidates before restoring C=0.
@@ -38,7 +39,7 @@ loader_mmu_probe:
     cmp x5, #3
     b.eq mmu_probe_atomic
     cmp x5, #4
-    b.eq mmu_probe_atomic_wb
+    b.hs mmu_probe_atomic_wb
     movz x17, #0xfeb5, lsl #16
     at s1e3r, x17
     isb
@@ -179,6 +180,8 @@ mmu_atomic_gate:
     b.lo mmu_atomic_gate
     mov x7, #0
     mov x8, #0
+    cmp x5, #5
+    b.eq mmu_lock_loop
 mmu_atomic_loop:
     ldaxr x16, [x1]
     add x16, x16, #1
@@ -192,14 +195,63 @@ mmu_atomic_loop:
     cmp x16, x15
     b.lo mmu_atomic_loop
     b mmu_atomic_fail
+/* Lock word [0], protected count [8], owner [16], complement [24].
+ * All words fit in the existing single 64-byte WBWA cache line.
+ * LDAXR/STXR acquire, STLR release. No device access or calls.
+ * x7 retry count, x8 successes, x4 core ID, x15 deadline. */
+mmu_lock_loop:
+    ldaxr x16, [x1]
+    cbnz x16, mmu_lock_held
+    mov x16, #1
+    stxr w17, x16, [x1]
+    cbnz w17, mmu_lock_retry
+    ldr x16, [x1,#16]
+    cbnz x16, mmu_lock_fault
+    add x16, x4, #1
+    str x16, [x1,#16]
+    ldp x16, x17, [x1,#8]   // count, owner
+    ldr x6, [x1,#24]
+    mvn x0, x16
+    cmp x6, x0
+    b.ne mmu_lock_fault
+    add x16, x16, #1
+    str x16, [x1,#8]
+    mvn x16, x16
+    str x16, [x1,#24]
+    ldr x16, [x1,#16]
+    cmp x16, x17
+    b.ne mmu_lock_fault
+    str xzr, [x1,#16]
+    stlr xzr, [x1]
+    add x8, x8, #1
+    cmp x8, #256
+    b.lo mmu_lock_loop
+    b mmu_atomic_complete
+mmu_lock_held:
+    clrex
+mmu_lock_retry:
+    add x7, x7, #1
+    cmp x7, #16, lsl #12
+    b.hs mmu_atomic_fail
+    isb
+    mrs x16, cntpct_el0
+    cmp x16, x15
+    b.lo mmu_lock_loop
+    b mmu_atomic_fail
+mmu_lock_fault:
+    /* Keep the lock held on detected corruption; peers time out and the
+     * experiment is poisoned. Never pretend an invalid update succeeded. */
+    b mmu_atomic_fail
+
 mmu_atomic_success:
     add x8, x8, #1
     cmp x8, #256
     b.lo mmu_atomic_loop
+mmu_atomic_complete:
     str x7, [x2,#48]
     str x8, [x2,#56]
     cmp x5, #4
-    b.ne mmu_atomic_done
+    b.lo mmu_atomic_done
     /* No further counter access after publishing phase 2. Wait for
      * all cores before the first clean/invalidate on the success path. */
     dsb sy
@@ -232,7 +284,7 @@ mmu_atomic_bad:
     mov w0, #0
 mmu_probe_cleanup:
     cmp x5, #4
-    b.ne mmu_probe_restore
+    b.lo mmu_probe_restore
     mrs x16, sctlr_el3
     tbz x16, #2, mmu_probe_restore
     /* Only the counter line could be dirty. If maintenance faults,

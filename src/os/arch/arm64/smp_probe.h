@@ -17,6 +17,7 @@ void smp_clocks(void);
 void smp_speed_trial(void);
 void smp_mmu_test(void);
 void smp_atomic_test(void);
+void smp_lock_test(void);
 int smp_experiment_active(void);
 
 #endif

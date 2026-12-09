@@ -120,3 +120,11 @@ Inner Shareable 映射，C 临时启用；其他内存仍 NC。八核各自 inva
 各核清理 counter line，恢复 SCTLR；CPU0 只在全部完成后读最终值。
 异常/超时停止试验，维护异常 fail-stop 需物理复位。未改 DMA 属性和时钟。
 新增尚未编译或实机验证。
+
+实机 `ef4d9f4`：WBWA 原子加法 2048/2048 PASS，PAR=0xff00000007200980，
+八核 ESR=0，独占重试 24/36/43/52/272/301/271/248，299961 tick。
+新增 `smp lock`：复用专用 WBWA cache line 和双 rendezvous；8 核各
+256 次 LDAXR/STXR 获取锁、STLR 释放，锁内普通读写 count、owner、
+complement，校验互斥与数据关系，最终 lock=owner=0、count=2048、
+complement=~2048。限时/限重试，异常停止试验；不是通用内核锁，
+不修改运行期队列、时钟或 DMA 属性。尚未编译及实机验证。
