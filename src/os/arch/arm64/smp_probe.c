@@ -330,7 +330,8 @@ void smp_clocks(void)
 /* Linux clk-rk3588.c and TF-A rk3588_clk.c agree on parent select and
  * core divider offsets. Use only the observed XIN/normal cold path.
  * GPLL itself, other clocks, PMIC and DDR are never written here.
- * Conservative trial: GPLL / 1 / (4 or 8), at most 200 MHz, then restore XIN.
+ * Staged trial: first <=200 MHz; on the observed 594 MHz GPLL only,
+ * optionally /2 (297 MHz) after the first stage passes. Restore XIN each stage.
  * This is a laboratory test, not a DVFS policy. */
 #define BIG_SRC_MASK 0x00c0u
 #define BIG_GPLL_DIV_MASK 0x003eu
@@ -386,22 +387,17 @@ static int workers_idle(void)
     return 0;
 }
 
-void smp_speed_trial(void)
+static int smp_speed_stage(uint64_t rate, unsigned div)
 {
     static const uintptr_t b[2] = {0xfd810000UL, 0xfd812000UL};
     uint32_t old0[2], old1[2];
-    uint64_t rate = gpll_trial_rate();
-    if (!rate) {
-        os_log_msg("SMP speed refused: GPLL mode, lock or rate invalid\n");
-        return;
-    }
     if (!workers_idle()) {
         os_log_val("SMP idle WFE state ", read32(SYSGRF_SOC_STATUS3));
         os_log_msg("SMP speed refused: workers not idle\n");
-        return;
+        return 0;
     }
-    /* 594 MHz on this board: /4 = 148.5 MHz. Stay <=200 MHz. */
-    const unsigned div = rate <= 800000000ULL ? 4u : 8u;
+    if (!div || rate / div > 297000000ULL)
+        return 0;
     for (unsigned i = 0; i < 2; ++i) {
         old0[i] = read32(b[i] + 0x300);
         old1[i] = read32(b[i] + 0x304);
@@ -409,7 +405,7 @@ void smp_speed_trial(void)
             (read32(b[i] + 0x280) & 3u) != 0 ||
             (read32(b[i] + 0xa00) & 0x330u)) {
             os_log_msg("SMP speed refused: clock baseline differs from validated XIN state\n");
-            return;
+            return 0;
         }
     }
     os_log_dec("SMP GPLL Hz ", rate, "");
@@ -439,7 +435,7 @@ void smp_speed_trial(void)
     if (!workers_idle()) {
         work_failed = 1;
         os_log_msg("SMP trial idle confirmation failed; physical reset required\n");
-        return;
+        return 0;
     }
     int restored = 1;
     /* Switch back to XIN before reducing the original dividers. Restore
@@ -459,10 +455,38 @@ void smp_speed_trial(void)
     if (!ok || !restored) {
         work_failed = 1;
         os_log_msg("SMP clock trial failed; physical reset required\n");
-        return;
+        return 0;
     }
     os_log_msg("SMP clock trial restored; baseline retest\n");
     smp_test();
     if (!work_failed)
         os_log_msg("SMP clock trial PASS (registers restored)\n");
+    return !work_failed;
+}
+
+void smp_speed_trial(void)
+{
+    uint64_t rate = gpll_trial_rate();
+    if (!rate) {
+        os_log_msg("SMP speed refused: GPLL mode, lock or rate invalid\n");
+        return;
+    }
+    unsigned div = rate <= 800000000ULL ? 4u : 8u;
+    os_log_msg("SMP speed stage 1: conservative baseline\n");
+    if (!smp_speed_stage(rate, div))
+        return;
+    /* Only advance the exact GPLL configuration observed on this board.
+     * No voltage changes or PLL programming. Recheck PLL before stage 2. */
+    if (rate != 594000000ULL) {
+        os_log_msg("SMP speed stage 2 skipped: requires measured 594 MHz GPLL\n");
+        return;
+    }
+    if (gpll_trial_rate() != rate) {
+        os_log_msg("SMP speed stage 2 refused: GPLL changed\n");
+        return;
+    }
+    os_log_msg("SMP speed stage 2: 297 MHz trial\n");
+    if (!smp_speed_stage(rate, 2u))
+        return;
+    os_log_msg("SMP speed sweep PASS: 148.5 / 297 MHz, XIN restored\n");
 }
