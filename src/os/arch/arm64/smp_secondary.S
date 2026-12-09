@@ -1,4 +1,4 @@
-/* Stackless EL3 cold-boot experiment. No primary entry, no peripheral access.
+/* EL3 secondary entry. No primary entry, no peripheral access.
  * Slot ABI: 64 bytes; ready is published only after all payload writes.
  * Each core validates its entry, then accepts repeated work through a mailbox. */
 .section .text.smp_secondary,"ax",%progbits
@@ -36,6 +36,13 @@ smp_secondary_entry:
     subs x6, x6, #1
     b.ne 1b
     str x5, [x4, #32]
+    /* stack[cpu] + 4096 - 64; 16-byte aligned, private EL3 stack. */
+    adrp x7, smp_stacks
+    add x7, x7, :lo12:smp_stacks
+    add x7, x7, x3, lsl #12
+    add x7, x7, #4032
+    msr spsel, #1
+    mov sp, x7
     dsb sy
     movz w5, #0x5031
     movk w5, #0x534d, lsl #16
@@ -48,7 +55,7 @@ smp_secondary_entry:
 .size smp_secondary_entry, .-smp_secondary_entry
 
 /* ID, mailbox and sequence in callee-saved registers.
- * No stack or C calls; smp_work_sum only clobbers x0-x2 and NZCV. */
+ * C mode uses the private EL3 stack and AAPCS64 callee-saved registers. */
 .type smp_worker_loop,%function
 smp_worker_loop:
     mov x20, x3
@@ -70,6 +77,11 @@ smp_worker_loop:
     mrs x23, cntpct_el0
     ldr w25, [x19, #36]
     cbz w25, 7f
+    cmp w25, #2
+    b.ne 9f
+    bl smp_work_c
+    b 8f
+9:
     bl smp_work_sum_cached
     b 8f
 7:

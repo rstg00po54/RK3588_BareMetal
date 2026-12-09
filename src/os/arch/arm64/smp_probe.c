@@ -75,7 +75,8 @@ static unsigned attempted;
 struct smp_work_slot {
     uint32_t request, done;
     uint64_t sum, begin, end;
-    uint32_t iterations, mode, reserved[6];
+    uint32_t iterations, mode;
+    uint64_t outer_sp, local_addr, inner_sp;
 };
 _Static_assert(sizeof(struct smp_work_slot) == 64, "SMP work slot size");
 _Static_assert(__builtin_offsetof(struct smp_work_slot, done) == 4, "SMP work done");
@@ -84,7 +85,70 @@ _Static_assert(__builtin_offsetof(struct smp_work_slot, begin) == 16, "SMP work 
 _Static_assert(__builtin_offsetof(struct smp_work_slot, end) == 24, "SMP work end");
 _Static_assert(__builtin_offsetof(struct smp_work_slot, iterations) == 32, "SMP work iterations");
 _Static_assert(__builtin_offsetof(struct smp_work_slot, mode) == 36, "SMP work mode");
+_Static_assert(__builtin_offsetof(struct smp_work_slot, outer_sp) == 40, "SMP stack ABI");
+_Static_assert(__builtin_offsetof(struct smp_work_slot, local_addr) == 48, "SMP stack ABI");
+_Static_assert(__builtin_offsetof(struct smp_work_slot, inner_sp) == 56, "SMP stack ABI");
 volatile struct smp_work_slot smp_work_slots[8] __attribute__((aligned(64)));
+/* Private secondary stacks in BSS, covered by existing linker bounds.
+ * 64-byte guard at each end; initial SP below the top guard. */
+#define SMP_STACK_BYTES 4096u
+#define SMP_STACK_WORDS (SMP_STACK_BYTES / sizeof(uint64_t))
+#define SMP_STACK_GUARD 8u
+#define SMP_GUARD_VALUE 0x535441434b475244ULL
+volatile uint64_t smp_stacks[8][SMP_STACK_WORDS] __attribute__((aligned(4096)));
+
+static int stack_guards_ok(unsigned cpu)
+{
+    for (unsigned j = 0; j < SMP_STACK_GUARD; ++j)
+        if (smp_stacks[cpu][j] != (SMP_GUARD_VALUE ^ cpu ^ j) ||
+            smp_stacks[cpu][SMP_STACK_WORDS - 1u - j] != (SMP_GUARD_VALUE ^ cpu ^ j))
+            return 0;
+    return 1;
+}
+
+static uint64_t __attribute__((noinline)) smp_c_inner(unsigned cpu,
+                                                    const volatile uint64_t *v,
+                                                    unsigned count)
+{
+    volatile uint64_t accum = 0;
+    uintptr_t sp;
+    __asm__ volatile("mov %0, sp" : "=r"(sp));
+    smp_work_slots[cpu].inner_sp = sp;
+    for (unsigned i = 0; i < count; ++i)
+        accum += v[i];
+    return accum;
+}
+
+uint64_t __attribute__((noinline, used, externally_visible))
+smp_work_c(uint64_t cpu, uint64_t iterations)
+{
+    volatile uint64_t values[16];
+    uintptr_t sp;
+    __asm__ volatile("mov %0, sp" : "=r"(sp));
+    smp_work_slots[cpu].outer_sp = sp;
+    smp_work_slots[cpu].local_addr = (uintptr_t)&values[0];
+    uint64_t sum = 0;
+    for (uint64_t first = 1; first <= iterations; first += 16) {
+        unsigned count = iterations - first + 1u < 16u ?
+                         (unsigned)(iterations - first + 1u) : 16u;
+        for (unsigned i = 0; i < count; ++i)
+            values[i] = first + i + cpu;
+        sum += smp_c_inner((unsigned)cpu, values, count);
+    }
+    return sum;
+}
+
+static int stack_result_ok(unsigned cpu)
+{
+    uintptr_t lo = (uintptr_t)&smp_stacks[cpu][SMP_STACK_GUARD];
+    uintptr_t hi = (uintptr_t)&smp_stacks[cpu][SMP_STACK_WORDS - SMP_STACK_GUARD];
+    uint64_t outer = smp_work_slots[cpu].outer_sp;
+    uint64_t inner = smp_work_slots[cpu].inner_sp;
+    uint64_t local = smp_work_slots[cpu].local_addr;
+    return stack_guards_ok(cpu) && !(outer & 15u) && !(inner & 15u) &&
+           inner >= lo && inner < outer && outer < hi &&
+           local >= outer && local <= hi - 16u * sizeof(uint64_t);
+}
 extern uint64_t smp_work_sum(uint64_t cpu, uint64_t iterations);
 extern uint64_t smp_work_sum_cached(uint64_t cpu, uint64_t iterations);
 static uint32_t generation;
@@ -155,6 +219,11 @@ void smp_start(void)
             return;
         }
     attempted = 1;
+    for (unsigned cpu = 1; cpu < 8; ++cpu)
+        for (unsigned j = 0; j < SMP_STACK_GUARD; ++j) {
+            smp_stacks[cpu][j] = SMP_GUARD_VALUE ^ cpu ^ j;
+            smp_stacks[cpu][SMP_STACK_WORDS - 1u - j] = SMP_GUARD_VALUE ^ cpu ^ j;
+        }
     barrier();
     os_log_val("SMP secondary entry ", entry);
     write32(BIGCORE0_RST_CON0, 0x03300000u);
@@ -190,9 +259,9 @@ void smp_start(void)
 
 /* Same assembly arithmetic on all CPUs; no cache/MMU changes.
  * Common 24 MHz architectural counter, not CPU clock cycles. */
-static void smp_test_mode(unsigned cache)
+static void smp_test_mode(unsigned mode)
 {
-    const uint32_t n = 100000u;
+    const uint32_t n = mode == 2u ? 256u : 100000u;
     if (!attempted || work_failed || !app_cpu_ok() || online_mask() != 0xffu ||
         generation == UINT32_MAX) {
         os_log_msg("SMP test refused: requires eight online CPUs and no previous fault\n");
@@ -204,7 +273,7 @@ static void smp_test_mode(unsigned cache)
             (smp_slots[i].mpidr & 0xffffffu) != (i << 8) ||
             (smp_slots[i].sctlr & 5u) ||
             smp_slots[i].result != 524800u + 1024u * i ||
-            smp_work_slots[i].done != generation) {
+            smp_work_slots[i].done != generation || !stack_guards_ok(i)) {
             work_failed = 1;
             os_log_msg("SMP test refused: invalid worker state; physical reset\n");
             return;
@@ -213,7 +282,10 @@ static void smp_test_mode(unsigned cache)
     ++generation;
     for (unsigned i = 1; i < 8; ++i) {
         smp_work_slots[i].iterations = n;
-        smp_work_slots[i].mode = cache;
+        smp_work_slots[i].mode = mode;
+        smp_work_slots[i].outer_sp = 0;
+        smp_work_slots[i].local_addr = 0;
+        smp_work_slots[i].inner_sp = 0;
     }
     barrier();
     uint64_t start = ticks();
@@ -221,7 +293,8 @@ static void smp_test_mode(unsigned cache)
         smp_work_slots[i].request = generation;
     __asm__ volatile("dsb sy; sev" ::: "memory");
     uint64_t main_start = ticks();
-    uint64_t main_sum = cache ? smp_work_sum_cached(0, n) : smp_work_sum(0, n);
+    uint64_t main_sum = mode == 2u ? smp_work_c(0, n) :
+                        mode == 1u ? smp_work_sum_cached(0, n) : smp_work_sum(0, n);
     uint64_t main_end = ticks();
     unsigned mask = 1;
     for (unsigned poll = 0; poll < 10000000u; ++poll) {
@@ -239,7 +312,8 @@ static void smp_test_mode(unsigned cache)
     uint64_t expected = (uint64_t)n * (n + 1u) / 2u;
     unsigned good = main_sum == expected ? 1u : 0u;
     os_log_dec("SMP work generation ", generation, "");
-    os_log_msg(cache ? "SMP mode: temporary local ICache\n" : "SMP mode: original SCTLR\n");
+    os_log_msg(mode == 2u ? "SMP mode: C task / private stacks\n" :
+               mode == 1u ? "SMP mode: temporary local ICache\n" : "SMP mode: original SCTLR\n");
     os_log_dec("SMP iterations/core ", n, "");
     os_log_val("SMP work done mask ", mask);
     os_log_dec("CPU0 ticks ", main_end - main_start, "");
@@ -252,7 +326,14 @@ static void smp_test_mode(unsigned cache)
         os_log_dec("SMP work CPU ", i, "");
         os_log_val("  SUM ", sum);
         os_log_dec("  ticks ", dt, "");
-        if (sum == expected + (uint64_t)n * i) {
+        if (mode == 2u) {
+            os_log_val("  outer SP ", smp_work_slots[i].outer_sp);
+            os_log_val("  local array ", smp_work_slots[i].local_addr);
+            os_log_val("  inner SP ", smp_work_slots[i].inner_sp);
+            os_log_msg(stack_result_ok(i) ? "  STACK PASS\n" : "  STACK FAIL\n");
+        }
+        if (sum == expected + (uint64_t)n * i && stack_guards_ok(i) &&
+            (mode != 2u || stack_result_ok(i))) {
             good |= 1u << i;
             os_log_msg("  WORK PASS\n");
         } else {
@@ -271,6 +352,12 @@ static void smp_test_mode(unsigned cache)
 
 void smp_test(void) { smp_test_mode(0); }
 void smp_icache_test(void) { smp_test_mode(1); }
+void smp_stack_test(void)
+{
+    smp_test_mode(2);
+    if (!work_failed && attempted && online_mask() == 0xffu)
+        smp_test_mode(2);
+}
 
 /* Raw clock snapshot, no rate changes. TF-A rk3588_clk.c and soc.h.
  * Do not infer PLL output from dividers alone; PVTPLL and bypass matter. */
