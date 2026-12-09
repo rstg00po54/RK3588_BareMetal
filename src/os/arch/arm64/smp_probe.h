@@ -8,6 +8,7 @@ void smp_status(void);
 void smp_test(void);
 void smp_icache_test(void);
 void smp_clocks(void);
+void smp_speed_trial(void);
 int smp_experiment_active(void);
 
 #endif

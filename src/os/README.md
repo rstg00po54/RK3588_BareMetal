@@ -42,3 +42,12 @@ UART Shell 增加 1024 字节 RX 队列、10 ms 粘贴收集窗口、日志 TX
 期间 RX 收集和溢出丢弃；过滤 ANSI 方向键及 bracketed paste 边界。
 该修改待实机验证。仍为轮询 UART，长时间无日志的阻塞操作期间不保证
 无损接收；终端若未发送换行，固件也不能可靠恢复原命令。
+
+2026-12-09，`cd220c14` 实机 smp diag 一条命令完成，三轮 8/8 PASS；
+大核耗时和时钟状态重复确认。新增 `smp speed`：核对 GPLL 正常模式、
+锁定和整数频率（600–1600 MHz），要求已验证 XIN 时钟布局且从核 WFE，
+先设置两组 A76 core divider=8、GPLL predivider=1，再选择 GPLL；
+执行原 ICache 和临时 ICache 任务后，在从核空闲时先恢复 XIN，再恢复
+原分频字段并重测。目标 75–200 MHz（若 GPLL=1188 MHz 则 148.5 MHz）。
+不改 PLL、PMIC、A55/DSU 或 DDR。异常时停止试验并要求物理复位；
+未确认从核空闲则不尝试动态恢复。新增试验待编译和实机验证。

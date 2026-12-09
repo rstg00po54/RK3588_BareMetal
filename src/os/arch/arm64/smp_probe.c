@@ -2,6 +2,7 @@
 #include "smp_probe.h"
 #include "log/log.h"
 #include "arch/arm64/cpu.h"
+#include "shell/shell.h"
 
 /* RK3588 PMU/GRF/CRU offsets from Rockchip's upstream TF-A platform.
  * smp_info is read-only; smp_start is an explicit one-shot lab operation. */
@@ -224,6 +225,8 @@ static void smp_test_mode(unsigned cache)
     uint64_t main_end = ticks();
     unsigned mask = 1;
     for (unsigned poll = 0; poll < 10000000u; ++poll) {
+        if ((poll & 63u) == 0)
+            shell_capture_rx();
         mask = 1;
         for (unsigned i = 1; i < 8; ++i)
             if (smp_work_slots[i].done == generation)
@@ -316,5 +319,141 @@ void smp_clocks(void)
     os_log_val("SMP LPLL_CON6 ", read32(0xfd818058UL));
     os_log_val("SMP LIT PVTPLL_STATUS ", read32(0xfd594060UL));
     os_log_val("SMP DSU PVTPLL_STATUS ", read32(0xfd598080UL));
+    os_log_val("SMP GPLL MODE_CON0 ", read32(0xfd7c0280UL));
+    os_log_val("SMP GPLL_CON0 ", read32(0xfd7c01c0UL));
+    os_log_val("SMP GPLL_CON1 ", read32(0xfd7c01c4UL));
+    os_log_val("SMP GPLL_CON2 ", read32(0xfd7c01c8UL));
+    os_log_val("SMP GPLL_CON6 ", read32(0xfd7c01d8UL));
     os_log_msg("SMP clocks snapshot complete (read-only)\n");
+}
+
+/* Linux clk-rk3588.c and TF-A rk3588_clk.c agree on parent select and
+ * core divider offsets. Use only the observed XIN/normal cold path.
+ * GPLL itself, other clocks, PMIC and DDR are never written here.
+ * Conservative trial: GPLL / 1 / 8, at most 200 MHz, then restore XIN.
+ * This is a laboratory test, not a DVFS policy. */
+#define BIG_SRC_MASK 0x00c0u
+#define BIG_GPLL_DIV_MASK 0x003eu
+#define BIG_FIRST_DIV_MASK 0x1f00u
+#define BIG_SECOND_DIV_MASK 0x001fu
+
+static int clock_field(uintptr_t addr, uint32_t mask, uint32_t value)
+{
+    write32(addr, (mask << 16) | (value & mask));
+    barrier();
+    return (read32(addr) & mask) == (value & mask);
+}
+
+static uint64_t gpll_trial_rate(void)
+{
+    uint32_t mode = read32(0xfd7c0280UL);
+    uint32_t con0 = read32(0xfd7c01c0UL);
+    uint32_t con1 = read32(0xfd7c01c4UL);
+    uint32_t con2 = read32(0xfd7c01c8UL);
+    uint32_t con6 = read32(0xfd7c01d8UL);
+    unsigned p = con1 & 0x3fu, m = con0 & 0x3ffu, s = (con1 >> 6) & 7u;
+    os_log_val("SMP GPLL MODE ", mode);
+    os_log_val("SMP GPLL CON0 ", con0);
+    os_log_val("SMP GPLL CON1 ", con1);
+    os_log_val("SMP GPLL CON2 ", con2);
+    os_log_val("SMP GPLL CON6 ", con6);
+    /* Integer, powered, locked, normal mode only. */
+    if (((mode >> 2) & 3u) != 1u || !p || !m ||
+        (con1 & (1u << 13)) || (con2 & 0xffffu) || !(con6 & 0x8000u))
+        return 0;
+    uint64_t hz = (24000000ULL * m / p) >> s;
+    return hz >= 600000000ULL && hz <= 1600000000ULL ? hz : 0;
+}
+
+static int workers_idle(void)
+{
+    barrier();
+    if (!attempted || work_failed || !app_cpu_ok() || online_mask() != 0xffu)
+        return 0;
+    for (unsigned i = 1; i < 8; ++i)
+        if (smp_work_slots[i].done != generation ||
+            smp_work_slots[i].request != generation)
+            return 0;
+    /* Confirm the hardware reports all secondaries parked. */
+    uint64_t t = ticks();
+    for (unsigned i = 0; i < 100000u; ++i) {
+        if ((read32(SYSGRF_SOC_STATUS3) & 0xfeu) == 0xfeu)
+            return 1;
+        if (ticks() - t >= 2400000u)
+            break;
+    }
+    return 0;
+}
+
+void smp_speed_trial(void)
+{
+    static const uintptr_t b[2] = {0xfd810000UL, 0xfd812000UL};
+    uint32_t old0[2], old1[2];
+    uint64_t rate = gpll_trial_rate();
+    if (!rate || !workers_idle()) {
+        os_log_msg("SMP speed refused: GPLL or idle state invalid\n");
+        return;
+    }
+    for (unsigned i = 0; i < 2; ++i) {
+        old0[i] = read32(b[i] + 0x300);
+        old1[i] = read32(b[i] + 0x304);
+        if (old0[i] != 0x0102u || old1[i] != 0x5f81u ||
+            (read32(b[i] + 0x280) & 3u) != 0 ||
+            (read32(b[i] + 0xa00) & 0x330u)) {
+            os_log_msg("SMP speed refused: clock baseline differs from validated XIN state\n");
+            return;
+        }
+    }
+    os_log_dec("SMP GPLL Hz ", rate, "");
+    os_log_dec("SMP trial A76 Hz (derived) ", rate / 8u, "");
+    int ok = 1;
+    /* Program both core dividers before selecting the faster parent. */
+    for (unsigned i = 0; i < 2 && ok; ++i) {
+        ok = clock_field(b[i] + 0x304, BIG_SECOND_DIV_MASK, 7u) &&
+             clock_field(b[i] + 0x300, BIG_FIRST_DIV_MASK | BIG_GPLL_DIV_MASK, 7u << 8) &&
+             clock_field(b[i] + 0x300, BIG_SRC_MASK, 1u << 6);
+    }
+    for (unsigned i = 0; i < 2; ++i) {
+        os_log_val("SMP trial CLKSEL0 ", read32(b[i] + 0x300));
+        os_log_val("SMP trial CLKSEL1 ", read32(b[i] + 0x304));
+    }
+    if (ok) {
+        delay(2);
+        os_log_msg("SMP trial: original ICache state\n");
+        smp_test();
+        if (!work_failed) {
+            os_log_msg("SMP trial: temporary ICache\n");
+            smp_icache_test();
+        }
+    }
+    /* Never deliberately switch clocks on an unresponsive worker. */
+    if (!workers_idle()) {
+        work_failed = 1;
+        os_log_msg("SMP trial idle confirmation failed; physical reset required\n");
+        return;
+    }
+    int restored = 1;
+    /* Switch back to XIN before reducing the original dividers. Restore
+     * only fields touched by this experiment. Try both groups on failure. */
+    for (unsigned i = 0; i < 2; ++i) {
+        int r = clock_field(b[i] + 0x300, BIG_SRC_MASK, old0[i]);
+        if (r) {
+            int a = clock_field(b[i] + 0x300, BIG_FIRST_DIV_MASK | BIG_GPLL_DIV_MASK, old0[i]);
+            int c = clock_field(b[i] + 0x304, BIG_SECOND_DIV_MASK, old1[i]);
+            r = a && c && read32(b[i] + 0x300) == old0[i] &&
+                read32(b[i] + 0x304) == old1[i];
+        }
+        restored &= r;
+        os_log_val("SMP restored CLKSEL0 ", read32(b[i] + 0x300));
+        os_log_val("SMP restored CLKSEL1 ", read32(b[i] + 0x304));
+    }
+    if (!ok || !restored) {
+        work_failed = 1;
+        os_log_msg("SMP clock trial failed; physical reset required\n");
+        return;
+    }
+    os_log_msg("SMP clock trial restored; baseline retest\n");
+    smp_test();
+    if (!work_failed)
+        os_log_msg("SMP clock trial PASS (registers restored)\n");
 }
