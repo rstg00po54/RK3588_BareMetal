@@ -1,5 +1,6 @@
 #include "arch/arm64/cpu.h"
 #include "arch/arm64/timer.h"
+#include "arch/arm64/smp_probe.h"
 #include "kernel/system.h"
 #include "kernel/app_manager.h"
 #include "log/log.h"
@@ -39,6 +40,7 @@ void os_main(void) {
             storage_summary();
         }
 
+        smp_async_poll();
         result = rockusb_poll();
         if (result != ROCKUSB_OK)
             continue;

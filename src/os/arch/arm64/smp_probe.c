@@ -168,6 +168,7 @@ static uint32_t generation;
 /* Last sequence issued to each core; unselected mailboxes remain unchanged. */
 static uint32_t issued[8];
 static unsigned work_failed;
+static unsigned async_active;
 
 int smp_experiment_active(void)
 {
@@ -277,7 +278,7 @@ void smp_start(void)
 static void smp_test_mode(unsigned mode)
 {
     const uint32_t n = mode == 2u ? 256u : 100000u;
-    if (!attempted || work_failed || !app_cpu_ok() || online_mask() != 0xffu ||
+    if (!attempted || work_failed || async_active || !app_cpu_ok() || online_mask() != 0xffu ||
         generation == UINT32_MAX) {
         os_log_msg("SMP test refused: requires eight online CPUs and no previous fault\n");
         return;
@@ -389,7 +390,7 @@ static uint64_t job_expected(unsigned cpu, const struct smp_job *job)
 {
     uint64_t n = job->argument;
     uint64_t sum = n * (n + 1u) / 2u;
-    if (job->function == 2u)
+    if (job->function == 0u || job->function == 2u)
         return sum + n * cpu;
     return n * (n + 1u) * (2u * n + 1u) / 6u +
            2u * cpu * sum + n * cpu * cpu;
@@ -397,7 +398,7 @@ static uint64_t job_expected(unsigned cpu, const struct smp_job *job)
 
 static int smp_dispatch_jobs(unsigned target, const struct smp_job jobs[8])
 {
-    if (!target || (target & ~0xfeu) || !attempted || work_failed ||
+    if (!target || (target & ~0xfeu) || !attempted || work_failed || async_active ||
         !app_cpu_ok() || online_mask() != 0xffu || generation == UINT32_MAX) {
         os_log_msg("SMP dispatch refused: invalid target or worker state\n");
         return 0;
@@ -501,6 +502,176 @@ void smp_jobs_test(void)
         os_log_msg("SMP SELECTIVE JOBS PASS; full-core regression PASS\n");
 }
 
+/* CPU0-owned bounded queues. Workers see only their existing one-slot
+ * mailbox, never the queue itself. All queue operations occur in CPU0's
+ * cooperative main loop; no IRQ, lock or shared cached data required.
+ * One in-flight task per worker, up to four additional queued tasks. */
+#define SMP_QUEUE_CAP 4u
+#define SMP_ASYNC_TIMEOUT 48000000ULL
+struct smp_queue {
+    struct smp_job pending[SMP_QUEUE_CAP];
+    struct smp_job running;
+    unsigned head, count, busy, completed;
+    uint64_t started;
+};
+static struct smp_queue queues[8];
+static unsigned async_total, async_completed, async_pending_polls;
+static uint64_t async_start;
+static unsigned async_result; /* 0=not run, 1=passed, 2=failed */
+
+static int async_enqueue(unsigned cpu, unsigned function, unsigned argument)
+{
+    if (!cpu || cpu > 7u ||
+        (function != 0u && function != 2u && function != 3u) ||
+        !argument || argument > (function == 0u ? 100000u : 1024u))
+        return 0;
+    struct smp_queue *q = &queues[cpu];
+    if (q->count == SMP_QUEUE_CAP)
+        return 0;
+    unsigned tail = (q->head + q->count) % SMP_QUEUE_CAP;
+    q->pending[tail].function = function;
+    q->pending[tail].argument = argument;
+    ++q->count;
+    ++async_total;
+    return 1;
+}
+
+static void async_fail(unsigned cpu)
+{
+    async_active = 0;
+    async_result = 2;
+    work_failed = 1;
+    os_log_dec("SMP ASYNC FAIL CPU ", cpu, "; physical reset required");
+}
+
+void smp_async_poll(void)
+{
+    if (!async_active)
+        return;
+    unsigned pending = 0, wake = 0;
+    for (unsigned i = 1; i < 8; ++i) {
+        struct smp_queue *q = &queues[i];
+        volatile struct smp_work_slot *slot = &smp_work_slots[i];
+        if (q->busy) {
+            if (slot->request != issued[i]) {
+                async_fail(i);
+                return;
+            }
+            if (slot->done == issued[i]) {
+                barrier();
+                if (slot->sum != job_expected(i, &q->running) ||
+                    !stack_guards_ok(i) ||
+                    (q->running.function == 2u && !stack_result_ok(i))) {
+                    async_fail(i);
+                    return;
+                }
+                q->busy = 0;
+                ++q->completed;
+                ++async_completed;
+            } else {
+                if (ticks() - q->started >= SMP_ASYNC_TIMEOUT) {
+                    async_fail(i);
+                    return;
+                }
+                pending = 1;
+                continue;
+            }
+        }
+        if (q->count) {
+            if (slot->request != issued[i] || slot->done != issued[i] ||
+                !stack_guards_ok(i) || generation == UINT32_MAX) {
+                async_fail(i);
+                return;
+            }
+            q->running = q->pending[q->head];
+            q->head = (q->head + 1u) % SMP_QUEUE_CAP;
+            --q->count;
+            slot->mode = q->running.function;
+            slot->iterations = q->running.argument;
+            slot->outer_sp = 0;
+            slot->local_addr = 0;
+            slot->inner_sp = 0;
+            q->started = ticks();
+            q->busy = 1;
+            issued[i] = ++generation;
+            barrier();
+            slot->request = issued[i];
+            wake = 1;
+            pending = 1;
+        }
+    }
+    if (wake)
+        __asm__ volatile("dsb sy; sev" ::: "memory");
+    if (pending) {
+        if (async_pending_polls != UINT32_MAX)
+            ++async_pending_polls;
+        return;
+    }
+    if (async_completed != async_total) {
+        async_fail(0);
+        return;
+    }
+    for (unsigned i = 1; i < 8; ++i)
+        if (queues[i].completed != 3u || !stack_guards_ok(i)) {
+            async_fail(i);
+            return;
+        }
+    async_active = 0;
+    async_result = 1;
+    os_log_dec("SMP async completed ", async_completed, " jobs");
+    os_log_dec("SMP async pending poll passes ", async_pending_polls, "");
+    os_log_dec("SMP async elapsed ticks ", ticks() - async_start, "");
+    os_log_msg("SMP ASYNC QUEUE PASS 21/21\n");
+}
+
+void smp_async_status(void)
+{
+    os_log_msg(async_active ? "SMP async running\n" :
+               async_result == 1u ? "SMP async last PASS\n" :
+               async_result == 2u ? "SMP async last FAIL\n" : "SMP async not run\n");
+    os_log_dec("SMP async submitted ", async_total, "");
+    os_log_dec("SMP async completed ", async_completed, "");
+    for (unsigned i = 1; i < 8; ++i) {
+        os_log_dec("SMP async CPU ", i, "");
+        os_log_dec("  queued ", queues[i].count, "");
+        os_log_dec("  busy ", queues[i].busy, "");
+        os_log_dec("  completed ", queues[i].completed, "");
+    }
+}
+
+void smp_async_test(void)
+{
+    if (!attempted || work_failed || async_active || !app_cpu_ok() ||
+        online_mask() != 0xffu || generation > UINT32_MAX - 21u) {
+        os_log_msg("SMP async refused: invalid worker state or already running\n");
+        return;
+    }
+    barrier();
+    for (unsigned i = 1; i < 8; ++i)
+        if (smp_work_slots[i].request != issued[i] ||
+            smp_work_slots[i].done != issued[i] || !stack_guards_ok(i)) {
+            work_failed = 1;
+            os_log_msg("SMP async refused: mailbox or stack fault\n");
+            return;
+        }
+    async_total = async_completed = async_pending_polls = async_result = 0;
+    for (unsigned i = 1; i < 8; ++i) {
+        struct smp_queue *q = &queues[i];
+        q->head = q->count = q->busy = q->completed = 0;
+        /* Long assembly task, nested C sum, C square: three FIFO jobs. */
+        if (!async_enqueue(i, 0u, 100000u) ||
+            !async_enqueue(i, 2u, 32u + i * 17u) ||
+            !async_enqueue(i, 3u, 64u + i * 13u)) {
+            async_fail(i);
+            return;
+        }
+    }
+    async_start = ticks();
+    async_active = 1;
+    os_log_msg("SMP async queued 21 jobs; returning to main loop\n");
+    /* Main loop owns dispatch and completion; no waiting in Shell. */
+}
+
 /* Raw clock snapshot, no rate changes. TF-A rk3588_clk.c and soc.h.
  * Do not infer PLL output from dividers alone; PVTPLL and bypass matter. */
 void smp_clocks(void)
@@ -599,7 +770,7 @@ static uint64_t gpll_trial_rate(void)
 static int workers_idle(void)
 {
     barrier();
-    if (!attempted || work_failed || !app_cpu_ok() || online_mask() != 0xffu)
+    if (!attempted || work_failed || async_active || !app_cpu_ok() || online_mask() != 0xffu)
         return 0;
     for (unsigned i = 1; i < 8; ++i)
         if (smp_work_slots[i].done != issued[i] ||
