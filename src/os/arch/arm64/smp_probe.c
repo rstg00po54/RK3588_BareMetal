@@ -330,7 +330,7 @@ void smp_clocks(void)
 /* Linux clk-rk3588.c and TF-A rk3588_clk.c agree on parent select and
  * core divider offsets. Use only the observed XIN/normal cold path.
  * GPLL itself, other clocks, PMIC and DDR are never written here.
- * Conservative trial: GPLL / 1 / 8, at most 200 MHz, then restore XIN.
+ * Conservative trial: GPLL / 1 / (4 or 8), at most 200 MHz, then restore XIN.
  * This is a laboratory test, not a DVFS policy. */
 #define BIG_SRC_MASK 0x00c0u
 #define BIG_GPLL_DIV_MASK 0x003eu
@@ -362,7 +362,8 @@ static uint64_t gpll_trial_rate(void)
         (con1 & (1u << 13)) || (con2 & 0xffffu) || !(con6 & 0x8000u))
         return 0;
     uint64_t hz = (24000000ULL * m / p) >> s;
-    return hz >= 600000000ULL && hz <= 1600000000ULL ? hz : 0;
+    os_log_dec("SMP decoded GPLL Hz ", hz, "");
+    return hz >= 400000000ULL && hz <= 1600000000ULL ? hz : 0;
 }
 
 static int workers_idle(void)
@@ -390,10 +391,17 @@ void smp_speed_trial(void)
     static const uintptr_t b[2] = {0xfd810000UL, 0xfd812000UL};
     uint32_t old0[2], old1[2];
     uint64_t rate = gpll_trial_rate();
-    if (!rate || !workers_idle()) {
-        os_log_msg("SMP speed refused: GPLL or idle state invalid\n");
+    if (!rate) {
+        os_log_msg("SMP speed refused: GPLL mode, lock or rate invalid\n");
         return;
     }
+    if (!workers_idle()) {
+        os_log_val("SMP idle WFE state ", read32(SYSGRF_SOC_STATUS3));
+        os_log_msg("SMP speed refused: workers not idle\n");
+        return;
+    }
+    /* 594 MHz on this board: /4 = 148.5 MHz. Stay <=200 MHz. */
+    const unsigned div = rate <= 800000000ULL ? 4u : 8u;
     for (unsigned i = 0; i < 2; ++i) {
         old0[i] = read32(b[i] + 0x300);
         old1[i] = read32(b[i] + 0x304);
@@ -405,12 +413,13 @@ void smp_speed_trial(void)
         }
     }
     os_log_dec("SMP GPLL Hz ", rate, "");
-    os_log_dec("SMP trial A76 Hz (derived) ", rate / 8u, "");
+    os_log_dec("SMP trial core divider ", div, "");
+    os_log_dec("SMP trial A76 Hz (derived) ", rate / div, "");
     int ok = 1;
     /* Program both core dividers before selecting the faster parent. */
     for (unsigned i = 0; i < 2 && ok; ++i) {
-        ok = clock_field(b[i] + 0x304, BIG_SECOND_DIV_MASK, 7u) &&
-             clock_field(b[i] + 0x300, BIG_FIRST_DIV_MASK | BIG_GPLL_DIV_MASK, 7u << 8) &&
+        ok = clock_field(b[i] + 0x304, BIG_SECOND_DIV_MASK, div - 1u) &&
+             clock_field(b[i] + 0x300, BIG_FIRST_DIV_MASK | BIG_GPLL_DIV_MASK, (div - 1u) << 8) &&
              clock_field(b[i] + 0x300, BIG_SRC_MASK, 1u << 6);
     }
     for (unsigned i = 0; i < 2; ++i) {
