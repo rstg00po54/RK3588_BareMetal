@@ -103,3 +103,11 @@ UART 翻译、未映射地址故障、各核 scratch 与 SCTLR 恢复。页表�
 各核仅访问自己的 scratch/栈，DCache 始终关闭；USB/eMMC 不参与试验。
 该阶段为后续共享 Normal memory 原子操作做准备，不执行原子操作或验证 Cache 一致性。
 新增代码尚未编译及实机验证。
+
+实机 `24d6a12`：八核 scoped EL3 MMU 8/8 PASS，DDR PAR=0x4400000007004900，
+ESR=0，SCTLR 恢复，独立 scratch 验证通过。新增 `smp atomic`：在独立 scratch
+页偏移 512 的共享 64 位计数器上，各核临时 M=1/C=0，Normal NC，执行
+256 次 LDAXR/STLXR，公共 24MHz timer 起跑，记录重试数及 ESR，最终 2048。
+NC 独占监视器支持依赖 SoC，试验限制失败重试和时间、复用同步异常恢复；
+失败后不再分发任务，物理复位。未启用 DCache、未验证锁或完整一致性。
+新增代码尚未编译及实机验证。

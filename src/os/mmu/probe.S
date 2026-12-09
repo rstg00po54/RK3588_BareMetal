@@ -1,5 +1,6 @@
 /* Scoped EL3 MMU/cache probe. No UART/MMIO while translated.
- * x5: 0 original MMU probe, 1 WB benchmark, 2 NC benchmark.
+ * x5: 0 original MMU probe, 1 WB benchmark, 2 NC benchmark,
+ * 3 shared NC atomic counter (result[9] contains start counter tick).
  * Only the dedicated test block may be cacheable. The WB path
  * invalidates before C=1, cleans+invalidates before restoring C=0.
  * WB synchronous faults fail-stop: no unsafe dirty-cache recovery. */
@@ -33,6 +34,8 @@ loader_mmu_probe:
     isb
     mrs x16, par_el1
     str x16, [x2]
+    cmp x5, #3
+    b.eq mmu_probe_atomic
     movz x17, #0xfeb5, lsl #16
     at s1e3r, x17
     isb
@@ -106,6 +109,54 @@ loader_mmu_probe:
     dsb sy
 7:
     mov w0, #1
+    b mmu_probe_cleanup
+
+/* x1 is the aligned shared counter, accessed only with M=1 and C=0.
+ * Keep the exclusive pair register-only; count failed store attempts.
+ * Start on the common timer, limit retries and wall time. */
+mmu_probe_atomic:
+    tbnz x16, #0, mmu_atomic_bad
+    lsr x17, x16, #56
+    cmp x17, #0x44
+    b.ne mmu_atomic_bad
+    ldr x17, [x2,#72]
+    movz x15, #0xb7, lsl #16
+    movk x15, #0x1b00
+    add x15, x17, x15
+mmu_atomic_gate:
+    isb
+    mrs x16, cntpct_el0
+    cmp x16, x17
+    b.lo mmu_atomic_gate
+    mov x7, #0
+    mov x8, #0
+mmu_atomic_loop:
+    ldaxr x16, [x1]
+    add x16, x16, #1
+    stlxr w17, x16, [x1]
+    cbz w17, mmu_atomic_success
+    add x7, x7, #1
+    cmp x7, #16, lsl #12
+    b.hs mmu_atomic_fail
+    isb
+    mrs x16, cntpct_el0
+    cmp x16, x15
+    b.lo mmu_atomic_loop
+    b mmu_atomic_fail
+mmu_atomic_success:
+    add x8, x8, #1
+    cmp x8, #256
+    b.lo mmu_atomic_loop
+    str x7, [x2,#48]
+    str x8, [x2,#56]
+    mov w0, #1
+    b mmu_probe_cleanup
+mmu_atomic_fail:
+    str x7, [x2,#48]
+    str x8, [x2,#56]
+mmu_atomic_bad:
+    clrex
+    mov w0, #0
 mmu_probe_cleanup:
     dsb sy
     msr sctlr_el3, x9
@@ -123,6 +174,7 @@ mmu_probe_cleanup:
 mmu_probe_sync:
     cmp x5, #1
     b.eq mmu_probe_unexpected
+    clrex
     mrs x16, esr_el3
     str x16, [x2,#32]
     mrs x16, far_el3

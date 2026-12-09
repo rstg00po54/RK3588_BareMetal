@@ -194,6 +194,38 @@ smp_work_mmu(uint64_t cpu, uint64_t unused)
            *scratch == ~(SMP_MMU_PATTERN ^ cpu);
 }
 
+/* Mode 5: all cores access just one dedicated Normal NC counter.
+ * Non-cacheable exclusive monitor support is implementation dependent.
+ * The assembly probe bounds retries and traps synchronous exceptions. */
+#define SMP_ATOMIC_ADDR (LM_MMU_TEST_BASE + 512u)
+#define SMP_ATOMIC_N 256u
+_Static_assert(512u + 64u <= LM_MMU_PAGE, "SMP atomic scratch bounds");
+static uint64_t atomic_start;
+
+uint64_t __attribute__((noinline, used, externally_visible))
+smp_work_atomic(uint64_t cpu, uint64_t n)
+{
+    uint64_t before, after, daif, mmfr, spsel;
+    __asm__ volatile("mrs %0,sctlr_el3; mrs %1,daif; mrs %2,id_aa64mmfr0_el1; mrs %3,spsel"
+                     : "=r"(before), "=r"(daif), "=r"(mmfr), "=r"(spsel));
+    if (n != SMP_ATOMIC_N ||
+        (before & ((1u << 25) | (1u << 19) | (1u << 12) | 5u)) ||
+        (daif & 0x3c0u) != 0x3c0u || spsel != 1u ||
+        ((mmfr >> 28) & 15u) == 15u)
+        return 0;
+    uint64_t result[10] = {0};
+    result[9] = atomic_start;
+    int ok = loader_mmu_probe(LM_MMU_TABLE_BASE, SMP_ATOMIC_ADDR, result,
+                              LM_MMU_TCR, LM_MMU_MAIR, 3);
+    __asm__ volatile("mrs %0,sctlr_el3" : "=r"(after));
+    smp_work_slots[cpu].outer_sp = result[0];
+    smp_work_slots[cpu].local_addr = result[6];
+    smp_work_slots[cpu].inner_sp = result[4];
+    return ok && before == after && !(result[0] & 1u) &&
+           (result[0] & 0x0000fffffffff000ULL) == LM_MMU_TEST_BASE &&
+           (result[0] >> 56) == 0x44u && result[7] == n ? n : 0;
+}
+
 static int stack_result_ok(unsigned cpu)
 {
     uintptr_t lo = (uintptr_t)&smp_stacks[cpu][SMP_STACK_GUARD];
@@ -320,7 +352,7 @@ void smp_start(void)
  * Common 24 MHz architectural counter, not CPU clock cycles. */
 static void smp_test_mode(unsigned mode)
 {
-    const uint32_t n = mode == 4u ? 1u : mode == 2u ? 256u : 100000u;
+    const uint32_t n = mode == 5u ? SMP_ATOMIC_N : mode == 4u ? 1u : mode == 2u ? 256u : 100000u;
     if (!attempted || work_failed || async_active || !app_cpu_ok() || online_mask() != 0xffu ||
         generation == UINT32_MAX) {
         os_log_msg("SMP test refused: requires eight online CPUs and no previous fault\n");
@@ -349,13 +381,18 @@ static void smp_test_mode(unsigned mode)
     }
     barrier();
     uint64_t start = ticks();
+    if (mode == 5u) {
+        atomic_start = start + 120000u;
+        barrier();
+    }
     for (unsigned i = 1; i < 8; ++i) {
         issued[i] = generation;
         smp_work_slots[i].request = generation;
     }
     __asm__ volatile("dsb sy; sev" ::: "memory");
     uint64_t main_start = ticks();
-    uint64_t main_sum = mode == 4u ? smp_work_mmu(0, n) :
+    uint64_t main_sum = mode == 5u ? smp_work_atomic(0, n) :
+                        mode == 4u ? smp_work_mmu(0, n) :
                         mode == 2u ? smp_work_c(0, n) :
                         mode == 1u ? smp_work_sum_cached(0, n) : smp_work_sum(0, n);
     uint64_t main_end = ticks();
@@ -373,9 +410,10 @@ static void smp_test_mode(unsigned mode)
     barrier();
     uint64_t elapsed = ticks() - start;
     uint64_t expected = (uint64_t)n * (n + 1u) / 2u;
-    unsigned good = main_sum == expected ? 1u : 0u;
+    unsigned good = main_sum == (mode == 5u ? n : expected) ? 1u : 0u;
     os_log_dec("SMP work generation ", generation, "");
-    os_log_msg(mode == 4u ? "SMP mode: scoped EL3 MMU / Normal NC\n" :
+    os_log_msg(mode == 5u ? "SMP mode: shared Normal NC LDAXR/STLXR\n" :
+               mode == 4u ? "SMP mode: scoped EL3 MMU / Normal NC\n" :
                mode == 2u ? "SMP mode: C task / private stacks\n" :
                mode == 1u ? "SMP mode: temporary local ICache\n" : "SMP mode: original SCTLR\n");
     os_log_dec("SMP iterations/core ", n, "");
@@ -385,6 +423,10 @@ static void smp_test_mode(unsigned mode)
     if (mode == 4u) {
         os_log_val("  PAR DDR ", smp_work_slots[0].outer_sp);
         os_log_val("  SCTLR restored ", smp_work_slots[0].local_addr);
+        os_log_val("  ESR ", smp_work_slots[0].inner_sp);
+    } else if (mode == 5u) {
+        os_log_val("  PAR DDR ", smp_work_slots[0].outer_sp);
+        os_log_dec("  exclusive retries ", smp_work_slots[0].local_addr, "");
         os_log_val("  ESR ", smp_work_slots[0].inner_sp);
     }
     for (unsigned i = 1; i < 8; ++i) {
@@ -406,7 +448,12 @@ static void smp_test_mode(unsigned mode)
             os_log_val("  SCTLR restored ", smp_work_slots[i].local_addr);
             os_log_val("  ESR ", smp_work_slots[i].inner_sp);
         }
-        if (sum == (mode == 4u ? 1u : expected + (uint64_t)n * i) && stack_guards_ok(i) &&
+        if (mode == 5u) {
+            os_log_val("  PAR DDR ", smp_work_slots[i].outer_sp);
+            os_log_dec("  exclusive retries ", smp_work_slots[i].local_addr, "");
+            os_log_val("  ESR ", smp_work_slots[i].inner_sp);
+        }
+        if (sum == (mode == 5u ? n : mode == 4u ? 1u : expected + (uint64_t)n * i) && stack_guards_ok(i) &&
             (mode != 2u || stack_result_ok(i))) {
             good |= 1u << i;
             os_log_msg("  WORK PASS\n");
@@ -933,6 +980,43 @@ void smp_mmu_test(void)
         *(volatile uint64_t *)(LM_MMU_TEST_BASE + i * SMP_MMU_STRIDE) = 0;
     barrier();
     os_log_msg("SMP MMU PASS 8/8; Normal NC, M=C=0 restored\n");
+}
+
+void smp_atomic_test(void)
+{
+    if (!workers_idle() || generation == UINT32_MAX) {
+        os_log_msg("SMP atomic refused: workers not idle or fault\n");
+        return;
+    }
+    struct loader_mmu_tables *t = (struct loader_mmu_tables *)LM_MMU_TABLE_BASE;
+    if (!loader_mmu_build(t, LM_MMU_TABLE_BASE)) {
+        os_log_msg("SMP atomic refused: table build failed\n");
+        return;
+    }
+    volatile uint64_t *p = (volatile uint64_t *)SMP_ATOMIC_ADDR;
+    *p = 0;
+    smp_work_slots[0].outer_sp = 0;
+    smp_work_slots[0].local_addr = 0;
+    smp_work_slots[0].inner_sp = 0;
+    barrier();
+    smp_test_mode(5u);
+    /* Do not access the counter if a worker may still be running. */
+    if (!workers_idle()) {
+        work_failed = 1;
+        os_log_msg("SMP atomic FAIL; physical reset required\n");
+        return;
+    }
+    uint64_t total = *p;
+    os_log_dec("SMP atomic counter ", total, "");
+    os_log_dec("SMP atomic expected ", 8u * SMP_ATOMIC_N, "");
+    if (total != 8u * SMP_ATOMIC_N) {
+        work_failed = 1;
+        os_log_msg("SMP atomic lost updates; physical reset required\n");
+        return;
+    }
+    *p = 0;
+    barrier();
+    os_log_msg("SMP ATOMIC PASS 2048/2048; M=C=0 restored\n");
 }
 
 static int smp_speed_stage(uint64_t rate, unsigned div)

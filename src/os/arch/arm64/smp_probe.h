@@ -16,6 +16,7 @@ void smp_async_submit(unsigned cpu, unsigned function, unsigned argument);
 void smp_clocks(void);
 void smp_speed_trial(void);
 void smp_mmu_test(void);
+void smp_atomic_test(void);
 int smp_experiment_active(void);
 
 #endif

@@ -155,7 +155,7 @@ void shell_command(const char *s) {
 #endif
                  "log info | log debug | log status | reboot\r\n"
                  "usb regs | usb probe\r\n"
-                 "cpu | smp info | smp start | smp status | smp test | smp icache | smp clocks | smp diag | smp speed | smp stack | smp jobs | smp async | smp async status | smp mmu | mmu status | cache test\r\n"
+                 "cpu | smp info | smp start | smp status | smp test | smp icache | smp clocks | smp diag | smp speed | smp stack | smp jobs | smp async | smp async status | smp mmu | smp atomic | mmu status | cache test\r\n"
 #if EMMC_WL_TUNED_VERIFY
                  "cache emmc (read-only DMA verification experiment)\r\n"
 #endif
@@ -192,7 +192,15 @@ void shell_command(const char *s) {
         smp_status();
     else if (same(s, "smp clocks"))
         smp_clocks();
-    else if (same(s, "smp mmu")) {
+    else if (same(s, "smp atomic")) {
+        if (kernel_message_pending() || !rockusb_mmu_available() || app_display_touched())
+            raw_text("SMP atomic refused: busy or display touched\r\n");
+        else {
+            if (!smp_experiment_active())
+                smp_start();
+            smp_atomic_test();
+        }
+    } else if (same(s, "smp mmu")) {
         if (kernel_message_pending() || !rockusb_mmu_available() || app_display_touched())
             raw_text("SMP MMU refused: busy or display touched\r\n");
         else {

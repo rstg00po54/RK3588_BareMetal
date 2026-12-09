@@ -85,6 +85,8 @@ smp_worker_loop:
     b.eq 11f
     cmp w25, #4
     b.eq 12f
+    cmp w25, #5
+    b.eq 13f
     mov x0, #-1
     b 8f
 9:
@@ -98,6 +100,9 @@ smp_worker_loop:
     b 8f
 12:
     bl smp_work_mmu
+    b 8f
+13:
+    bl smp_work_atomic
     b 8f
 7:
     bl smp_work_sum
