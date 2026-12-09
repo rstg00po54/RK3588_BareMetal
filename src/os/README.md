@@ -111,3 +111,12 @@ ESR=0，SCTLR 恢复，独立 scratch 验证通过。新增 `smp atomic`：在�
 NC 独占监视器支持依赖 SoC，试验限制失败重试和时间、复用同步异常恢复；
 失败后不再分发任务，物理复位。未启用 DCache、未验证锁或完整一致性。
 新增代码尚未编译及实机验证。
+
+实机 `f88cffd`：NC 原子试验八核均同步异常，A55 ESR=0x96000035（不支持
+独占/原子访问），A76 ESR=0x96000410（同步外部 abort），PAR 属性 0x44，
+重试 0，done=0xff/pass=0。改用既有专用 cache block 0x07200000 的 WBWA
+Inner Shareable 映射，C 临时启用；其他内存仍 NC。八核各自 invalidate
+后用 NC flags rendezvous，再执行 256 次独占加法；第二次 rendezvous 后
+各核清理 counter line，恢复 SCTLR；CPU0 只在全部完成后读最终值。
+异常/超时停止试验，维护异常 fail-stop 需物理复位。未改 DMA 属性和时钟。
+新增尚未编译或实机验证。

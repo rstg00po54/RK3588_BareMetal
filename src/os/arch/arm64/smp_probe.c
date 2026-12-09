@@ -194,12 +194,13 @@ smp_work_mmu(uint64_t cpu, uint64_t unused)
            *scratch == ~(SMP_MMU_PATTERN ^ cpu);
 }
 
-/* Mode 5: all cores access just one dedicated Normal NC counter.
- * Non-cacheable exclusive monitor support is implementation dependent.
- * The assembly probe bounds retries and traps synchronous exceptions. */
-#define SMP_ATOMIC_ADDR (LM_MMU_TEST_BASE + 512u)
+/* Mode 5: one shared WBWA counter in the existing dedicated cache block.
+ * Rendezvous flags are Normal NC, distinct from the cacheable counter.
+ * All participating cores map the counter identically before accessing it. */
+#define SMP_ATOMIC_ADDR LM_CACHE_TEST_BASE
+#define SMP_ATOMIC_GATE (LM_MMU_TEST_BASE + 512u)
 #define SMP_ATOMIC_N 256u
-_Static_assert(512u + 64u <= LM_MMU_PAGE, "SMP atomic scratch bounds");
+_Static_assert(512u + 8u * sizeof(uint64_t) <= LM_MMU_PAGE, "SMP gate bounds");
 static uint64_t atomic_start;
 
 uint64_t __attribute__((noinline, used, externally_visible))
@@ -208,22 +209,25 @@ smp_work_atomic(uint64_t cpu, uint64_t n)
     uint64_t before, after, daif, mmfr, spsel;
     __asm__ volatile("mrs %0,sctlr_el3; mrs %1,daif; mrs %2,id_aa64mmfr0_el1; mrs %3,spsel"
                      : "=r"(before), "=r"(daif), "=r"(mmfr), "=r"(spsel));
-    if (n != SMP_ATOMIC_N ||
+    uint64_t ctr;
+    __asm__ volatile("mrs %0,ctr_el0" : "=r"(ctr));
+    if (n != SMP_ATOMIC_N || ((ctr >> 16) & 15u) != 4u ||
         (before & ((1u << 25) | (1u << 19) | (1u << 12) | 5u)) ||
         (daif & 0x3c0u) != 0x3c0u || spsel != 1u ||
         ((mmfr >> 28) & 15u) == 15u)
         return 0;
     uint64_t result[10] = {0};
+    result[8] = SMP_ATOMIC_GATE;
     result[9] = atomic_start;
     int ok = loader_mmu_probe(LM_MMU_TABLE_BASE, SMP_ATOMIC_ADDR, result,
-                              LM_MMU_TCR, LM_MMU_MAIR, 3);
+                              LM_MMU_TCR, LM_MMU_MAIR, 4);
     __asm__ volatile("mrs %0,sctlr_el3" : "=r"(after));
     smp_work_slots[cpu].outer_sp = result[0];
     smp_work_slots[cpu].local_addr = result[6];
     smp_work_slots[cpu].inner_sp = result[4];
     return ok && before == after && !(result[0] & 1u) &&
-           (result[0] & 0x0000fffffffff000ULL) == LM_MMU_TEST_BASE &&
-           (result[0] >> 56) == 0x44u && result[7] == n ? n : 0;
+           (result[0] & 0x0000fffffffff000ULL) == SMP_ATOMIC_ADDR &&
+           (result[0] >> 56) == 0xffu && result[7] == n ? n : 0;
 }
 
 static int stack_result_ok(unsigned cpu)
@@ -412,7 +416,7 @@ static void smp_test_mode(unsigned mode)
     uint64_t expected = (uint64_t)n * (n + 1u) / 2u;
     unsigned good = main_sum == (mode == 5u ? n : expected) ? 1u : 0u;
     os_log_dec("SMP work generation ", generation, "");
-    os_log_msg(mode == 5u ? "SMP mode: shared Normal NC LDAXR/STLXR\n" :
+    os_log_msg(mode == 5u ? "SMP mode: shared Normal WBWA LDAXR/STLXR\n" :
                mode == 4u ? "SMP mode: scoped EL3 MMU / Normal NC\n" :
                mode == 2u ? "SMP mode: C task / private stacks\n" :
                mode == 1u ? "SMP mode: temporary local ICache\n" : "SMP mode: original SCTLR\n");
@@ -989,12 +993,15 @@ void smp_atomic_test(void)
         return;
     }
     struct loader_mmu_tables *t = (struct loader_mmu_tables *)LM_MMU_TABLE_BASE;
-    if (!loader_mmu_build(t, LM_MMU_TABLE_BASE)) {
+    if (!loader_mmu_build_cache(t, LM_MMU_TABLE_BASE)) {
         os_log_msg("SMP atomic refused: table build failed\n");
         return;
     }
     volatile uint64_t *p = (volatile uint64_t *)SMP_ATOMIC_ADDR;
+    volatile uint64_t *gate = (volatile uint64_t *)SMP_ATOMIC_GATE;
     *p = 0;
+    for (unsigned i = 0; i < 8; ++i)
+        gate[i] = 0;
     smp_work_slots[0].outer_sp = 0;
     smp_work_slots[0].local_addr = 0;
     smp_work_slots[0].inner_sp = 0;
@@ -1007,6 +1014,12 @@ void smp_atomic_test(void)
         return;
     }
     uint64_t total = *p;
+    for (unsigned i = 0; i < 8; ++i)
+        if (gate[i] != 2u) {
+            work_failed = 1;
+            os_log_msg("SMP atomic rendezvous FAIL; physical reset required\n");
+            return;
+        }
     os_log_dec("SMP atomic counter ", total, "");
     os_log_dec("SMP atomic expected ", 8u * SMP_ATOMIC_N, "");
     if (total != 8u * SMP_ATOMIC_N) {
