@@ -68,6 +68,24 @@ _Static_assert(__builtin_offsetof(struct smp_slot, ready) == 40, "SMP slot ready
 volatile struct smp_slot smp_slots[8] __attribute__((aligned(64)));
 extern void smp_secondary_entry(void);
 static unsigned attempted;
+/* Separate worker mailbox: request written by CPU0, done by its worker.
+ * M=C=0 on every CPU; barriers order payload and sequence publication.
+ * A timeout poisons the experiment until physical reset. */
+struct smp_work_slot {
+    uint32_t request, done;
+    uint64_t sum, begin, end;
+    uint32_t iterations, reserved[7];
+};
+_Static_assert(sizeof(struct smp_work_slot) == 64, "SMP work slot size");
+_Static_assert(__builtin_offsetof(struct smp_work_slot, done) == 4, "SMP work done");
+_Static_assert(__builtin_offsetof(struct smp_work_slot, sum) == 8, "SMP work sum");
+_Static_assert(__builtin_offsetof(struct smp_work_slot, begin) == 16, "SMP work begin");
+_Static_assert(__builtin_offsetof(struct smp_work_slot, end) == 24, "SMP work end");
+_Static_assert(__builtin_offsetof(struct smp_work_slot, iterations) == 32, "SMP work iterations");
+volatile struct smp_work_slot smp_work_slots[8] __attribute__((aligned(64)));
+extern uint64_t smp_work_sum(uint64_t cpu, uint64_t iterations);
+static uint32_t generation;
+static unsigned work_failed;
 
 int smp_experiment_active(void)
 {
@@ -164,5 +182,81 @@ void smp_start(void)
         if (online_mask() == 0xffu || ticks() - start >= 12000000u)
             break;
     smp_status();
-    os_log_msg("SMP one-shot complete; physical reset before update or repeat\n");
+    os_log_msg("SMP startup complete; physical reset before update or another start\n");
+}
+
+/* Same assembly arithmetic on all CPUs; no cache/MMU changes.
+ * Common 24 MHz architectural counter, not CPU clock cycles. */
+void smp_test(void)
+{
+    const uint32_t n = 100000u;
+    if (!attempted || work_failed || !app_cpu_ok() || online_mask() != 0xffu ||
+        generation == UINT32_MAX) {
+        os_log_msg("SMP test refused: requires eight online CPUs and no previous fault\n");
+        return;
+    }
+    barrier();
+    for (unsigned i = 1; i < 8; ++i) {
+        if (smp_slots[i].el != 3 ||
+            (smp_slots[i].mpidr & 0xffffffu) != (i << 8) ||
+            (smp_slots[i].sctlr & 5u) ||
+            smp_slots[i].result != 524800u + 1024u * i ||
+            smp_work_slots[i].done != generation) {
+            work_failed = 1;
+            os_log_msg("SMP test refused: invalid worker state; physical reset\n");
+            return;
+        }
+    }
+    ++generation;
+    for (unsigned i = 1; i < 8; ++i)
+        smp_work_slots[i].iterations = n;
+    barrier();
+    uint64_t start = ticks();
+    for (unsigned i = 1; i < 8; ++i)
+        smp_work_slots[i].request = generation;
+    __asm__ volatile("dsb sy; sev" ::: "memory");
+    uint64_t main_start = ticks();
+    uint64_t main_sum = smp_work_sum(0, n);
+    uint64_t main_end = ticks();
+    unsigned mask = 1;
+    for (unsigned poll = 0; poll < 10000000u; ++poll) {
+        mask = 1;
+        for (unsigned i = 1; i < 8; ++i)
+            if (smp_work_slots[i].done == generation)
+                mask |= 1u << i;
+        if (mask == 0xffu || ticks() - start >= 24000000u)
+            break;
+    }
+    barrier();
+    uint64_t elapsed = ticks() - start;
+    uint64_t expected = (uint64_t)n * (n + 1u) / 2u;
+    unsigned good = main_sum == expected ? 1u : 0u;
+    os_log_dec("SMP work generation ", generation, "");
+    os_log_dec("SMP iterations/core ", n, "");
+    os_log_val("SMP work done mask ", mask);
+    os_log_dec("CPU0 ticks ", main_end - main_start, "");
+    os_log_val("CPU0 sum ", main_sum);
+    for (unsigned i = 1; i < 8; ++i) {
+        if (!(mask & (1u << i)))
+            continue;
+        uint64_t sum = smp_work_slots[i].sum;
+        uint64_t dt = smp_work_slots[i].end - smp_work_slots[i].begin;
+        os_log_dec("SMP work CPU ", i, "");
+        os_log_val("  SUM ", sum);
+        os_log_dec("  ticks ", dt, "");
+        if (sum == expected + (uint64_t)n * i) {
+            good |= 1u << i;
+            os_log_msg("  WORK PASS\n");
+        } else {
+            os_log_msg("  WORK FAIL\n");
+        }
+    }
+    os_log_val("SMP work pass mask ", good);
+    os_log_dec("SMP dispatch ticks ", elapsed, "");
+    if (good != 0xffu) {
+        work_failed = 1;
+        os_log_msg("SMP WORK FAIL; physical reset required\n");
+    } else {
+        os_log_msg("SMP WORK PASS 8/8; test can repeat\n");
+    }
 }

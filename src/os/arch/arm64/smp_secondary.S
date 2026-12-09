@@ -1,6 +1,6 @@
 /* Stackless EL3 cold-boot experiment. No primary entry, no peripheral access.
  * Slot ABI: 64 bytes; ready is published only after all payload writes.
- * Each core computes sum(1..1024) + 1024 * Aff1 and parks in WFE. */
+ * Each core validates its entry, then accepts repeated work through a mailbox. */
 .section .text.smp_secondary,"ax",%progbits
 .balign 16
 .global smp_secondary_entry
@@ -41,7 +41,56 @@ smp_secondary_entry:
     movk w5, #0x534d, lsl #16
     str w5, [x4, #40]
     dsb sy
+    b smp_worker_loop
 2:
     wfe
     b 2b
 .size smp_secondary_entry, .-smp_secondary_entry
+
+/* ID, mailbox and sequence in callee-saved registers.
+ * No stack or C calls; smp_work_sum only clobbers x0-x2 and NZCV. */
+.type smp_worker_loop,%function
+smp_worker_loop:
+    mov x20, x3
+    adrp x19, smp_work_slots
+    add x19, x19, :lo12:smp_work_slots
+    add x19, x19, x20, lsl #6
+    mov w21, #0
+3:
+    ldr w22, [x19]
+    cmp w22, w21
+    b.ne 4f
+    wfe
+    b 3b
+4:
+    dsb sy
+    ldr w1, [x19, #32]
+    mov x0, x20
+    isb
+    mrs x23, cntpct_el0
+    bl smp_work_sum
+    isb
+    mrs x24, cntpct_el0
+    str x0, [x19, #8]
+    stp x23, x24, [x19, #16]
+    dsb sy
+    str w22, [x19, #4]
+    dsb sy
+    mov w21, w22
+    b 3b
+.size smp_worker_loop, .-smp_worker_loop
+
+.global smp_work_sum
+.type smp_work_sum,%function
+smp_work_sum:
+    mov x2, #0
+    cbz x1, 6f
+5:
+    add x2, x2, x1
+    add x2, x2, x0
+    subs x1, x1, #1
+    b.ne 5b
+6:
+    mov x0, x2
+    ret
+.size smp_work_sum, .-smp_work_sum

@@ -10,3 +10,18 @@
 - fs：FAT32 文件系统。
 
 入口 entry.S 直接调用 os_main；USB 只提供 init/poll/stop 接口。USB 重启、应用运行、热更新在 CSW 完成后发布内核消息，串口重启和运行应用使用同一邮箱。内核负责实际重启、应用运行、跳转；USB 负责释放 DMA 和确认暂存镜像。邮箱仅支持当前主核，尚无 SMP 同步。共享 eMMC 实现位于 drivers/storage/emmc/service.c，存储就绪状态归 kernel/system.c。USB 无法停机确认时仍停止 OS，避免使用可能仍被 DMA 访问的内存。RockUSB 保留唯一正式实现，不提供重复的空实现或独立禁用构建。USB 初始化失败且 DMA 安全时继续 UART。需实机验证。
+
+## SMP 冷启动实机基线
+
+2026-12-09，RK3588S，提交 `c21715f3`：
+EL3、MMU/DCache 关闭。冷态 PMU2_CLUSTER_ST=0x0f087800，
+SYSGRF_SOC_STATUS3=0xf00e，两个 BIGCORE reset=0x330。
+解除 A76 复位后 WFE=0xfe，复位读回均为 0；SRAM 邮箱 + SEV
+释放七个从核，online mask=0xff，七个从核的 MPIDR、MIDR、EL3
+和独立求和均通过。A55 MIDR=0x412fd050，A76 MIDR=0x414fd0b0。
+主核 Shell 返回正常。USB/eMMC 在释放之后的功能与长期稳定性尚需验证。
+
+后续实验增加 `smp test`：CPU0 和七个从核执行相同的 100000 次
+汇编循环，分别检查结果与任务序号；可重复执行。该 worker 版本待实机验证。
+启动后禁止热跳转、应用运行及 Shell MMU 实验，升级前物理复位。
+当前未实现从核电源关闭、GIC IPI、通用调度或 Cache 一致性测试。
