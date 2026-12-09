@@ -38,7 +38,7 @@ static void shell_apps(void) {
 /* Manual short MMU-only probe; production runtime still requires M=C=0. */
 static void shell_mmu_test(unsigned cache) {
     uint64_t sctlr;
-    if (!app_cpu_ok() || !storage_ready || app_display_touched() ||
+    if (smp_experiment_active() || !app_cpu_ok() || !storage_ready || app_display_touched() ||
         kernel_message_pending() || !rockusb_mmu_available()) {
         raw_text("MMU test refused: busy or incompatible state\r\n");
         return;
@@ -93,7 +93,7 @@ void shell_command(const char *s) {
 #endif
                  "log info | log debug | log status | reboot\r\n"
                  "usb regs | usb probe\r\n"
-                 "cpu | smp info | mmu status | mmu test | cache test\r\n"
+                 "cpu | smp info | smp start | smp status | mmu status | cache test\r\n"
 #if EMMC_WL_TUNED_VERIFY
                  "cache emmc (read-only DMA verification experiment)\r\n"
 #endif
@@ -125,7 +125,14 @@ void shell_command(const char *s) {
         mmu_cpu_status();
     else if (same(s, "smp info"))
         smp_info();
-    else if (same(s, "mmu test"))
+    else if (same(s, "smp status"))
+        smp_status();
+    else if (same(s, "smp start")) {
+        if (kernel_message_pending() || !rockusb_mmu_available() || app_display_touched())
+            raw_text("SMP start refused: busy or display touched\r\n");
+        else
+            smp_start();
+    } else if (same(s, "mmu test"))
         shell_mmu_test(0);
     else if (same(s, "cache test"))
         shell_mmu_test(1);
@@ -153,8 +160,8 @@ void shell_command(const char *s) {
         }
     } else if (same(s, "run app") || same(s, "run emmc") || same(s, "run mipi") ||
                same(s, "mipi")) {
-        if (rockusb_busy()) {
-            raw_text("usb busy; retry when idle\r\n");
+        if (smp_experiment_active() || rockusb_busy()) {
+            raw_text("app refused: SMP experiment or USB busy\r\n");
             return;
         }
         unsigned id = same(s, "run app") ? 0 : same(s, "run emmc") ? 2 : 1;

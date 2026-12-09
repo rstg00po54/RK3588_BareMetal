@@ -3,5 +3,8 @@
 
 /* Primary-core, read-only hardware snapshot. */
 void smp_info(void);
+void smp_start(void);
+void smp_status(void);
+int smp_experiment_active(void);
 
 #endif

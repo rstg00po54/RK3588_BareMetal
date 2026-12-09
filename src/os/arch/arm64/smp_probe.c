@@ -1,9 +1,10 @@
 #include <stdint.h>
 #include "smp_probe.h"
 #include "log/log.h"
+#include "arch/arm64/cpu.h"
 
 /* RK3588 PMU/GRF/CRU offsets from Rockchip's upstream TF-A platform.
- * Snapshot only: do not release reset, trigger events or change power state. */
+ * smp_info is read-only; smp_start is an explicit one-shot lab operation. */
 #define PMU2_CPU_AUTO_PWR(n) (0xfd8d8010UL + 4UL * (n))
 #define PMU2_CLUSTER_ST      0xfd8d8080UL
 #define SYSGRF_SOC_STATUS3   0xfd58c38cUL
@@ -54,4 +55,114 @@ void smp_info(void)
         os_log_val("  AUTO_PWR_CON ", read32(PMU2_CPU_AUTO_PWR(i)));
     }
     os_log_msg("SMP snapshot complete (read-only; not online test)\n");
+}
+
+/* ABI shared with smp_secondary.S: 64 bytes per CPU, no shared stack. */
+struct smp_slot {
+    uint64_t mpidr, midr, el, sctlr, result;
+    uint32_t ready;
+    uint32_t reserved[5];
+};
+_Static_assert(sizeof(struct smp_slot) == 64, "SMP slot size");
+_Static_assert(__builtin_offsetof(struct smp_slot, ready) == 40, "SMP slot ready");
+volatile struct smp_slot smp_slots[8] __attribute__((aligned(64)));
+extern void smp_secondary_entry(void);
+static unsigned attempted;
+
+int smp_experiment_active(void)
+{
+    return attempted != 0;
+}
+
+static void write32(uintptr_t addr, uint32_t v)
+{
+    *(volatile uint32_t *)addr = v;
+}
+
+static unsigned online_mask(void)
+{
+    unsigned mask = 1;
+    for (unsigned i = 1; i < 8; ++i)
+        if (smp_slots[i].ready == 0x534d5031u)
+            mask |= 1u << i;
+    return mask;
+}
+
+void smp_status(void)
+{
+    unsigned mask = online_mask();
+    os_log_val("SMP online mask ", mask);
+    for (unsigned i = 1; i < 8; ++i) {
+        if (!(mask & (1u << i)))
+            continue;
+        barrier();
+        os_log_dec("SMP secondary CPU ", i, "");
+        os_log_val("  MPIDR ", smp_slots[i].mpidr);
+        os_log_val("  MIDR ", smp_slots[i].midr);
+        os_log_val("  CurrentEL ", smp_slots[i].el);
+        os_log_val("  SCTLR ", smp_slots[i].sctlr);
+        os_log_val("  SUM ", smp_slots[i].result);
+        os_log_msg(smp_slots[i].result == (524800u + 1024u * i) &&
+                   (smp_slots[i].mpidr & 0xffffffu) == (i << 8) &&
+                   smp_slots[i].el == 3 ? "  EXEC PASS\n" : "  EXEC FAIL\n");
+    }
+}
+
+/* The TF-A cold path releases both big-core reset groups, waits for WFE,
+ * publishes a 32-bit entry at SRAM+8, then the magic at SRAM+4 and SEV.
+ * We never power-cycle CPUs or change the global reset mapping here.
+ * After any write, require physical reset before repeating or hot-jumping. */
+void smp_start(void)
+{
+    uint64_t mpidr;
+    __asm__ volatile("mrs %0, mpidr_el1" : "=r"(mpidr));
+    uintptr_t entry = (uintptr_t)smp_secondary_entry;
+    if (attempted || !app_cpu_ok() || (mpidr & 0xffffffu) ||
+        entry > UINT32_MAX || (entry & 3u) ||
+        (read32(PMU2_CLUSTER_ST) & 0xffu) ||
+        (read32(PMU0SGRF_SOC_CON2) & 3u) ||
+        (read32(SYSGRF_SOC_STATUS3) & 0xeu) != 0xeu ||
+        (read32(BIGCORE0_RST_CON0) & 0x330u) != 0x330u ||
+        (read32(BIGCORE1_RST_CON0) & 0x330u) != 0x330u ||
+        read32(ROM_MAILBOX_MAGIC) == 0xdeadbeafu) {
+        os_log_msg("SMP start refused: not validated cold state; power cycle\n");
+        return;
+    }
+    for (unsigned i = 0; i < 8; ++i)
+        if (read32(PMU2_CPU_AUTO_PWR(i)) & 0xfu) {
+            os_log_msg("SMP start refused: auto power control active\n");
+            return;
+        }
+    attempted = 1;
+    barrier();
+    os_log_val("SMP secondary entry ", entry);
+    write32(BIGCORE0_RST_CON0, 0x03300000u);
+    write32(BIGCORE1_RST_CON0, 0x03300000u);
+    barrier();
+    uint32_t state = 0;
+    uint64_t start = ticks();
+    for (unsigned i = 0; i < 2000000u; ++i) {
+        state = read32(SYSGRF_SOC_STATUS3);
+        if ((state & 0xfeu) == 0xfeu || ticks() - start >= 2400000u)
+            break;
+    }
+    os_log_val("SMP WFE after reset release ", state);
+    os_log_val("SMP BIGCORE0 reset after ", read32(BIGCORE0_RST_CON0));
+    os_log_val("SMP BIGCORE1 reset after ", read32(BIGCORE1_RST_CON0));
+    if ((state & 0xfeu) != 0xfeu ||
+        (read32(BIGCORE0_RST_CON0) & 0x330u) ||
+        (read32(BIGCORE1_RST_CON0) & 0x330u)) {
+        os_log_msg("SMP WFE timeout or reset readback failed; no mailbox release; power cycle\n");
+        return;
+    }
+    write32(ROM_MAILBOX_ENTRY, (uint32_t)entry);
+    barrier();
+    write32(ROM_MAILBOX_MAGIC, 0xdeadbeafu);
+    __asm__ volatile("dsb sy; isb; sev" ::: "memory");
+    start = ticks();
+    for (unsigned i = 0; i < 4000000u; ++i)
+        if (online_mask() == 0xffu || ticks() - start >= 12000000u)
+            break;
+    smp_status();
+    os_log_msg("SMP one-shot complete; physical reset before update or repeat\n");
 }

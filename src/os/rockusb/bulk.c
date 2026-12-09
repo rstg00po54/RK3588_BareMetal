@@ -1,4 +1,5 @@
 #include "internal.h"
+#include "arch/arm64/smp_probe.h"
 
 /* BOT and upload state. */
 #if EMMC_WL_SECTORS
@@ -117,6 +118,10 @@ static int hot_command(const volatile unsigned char *p, unsigned op) {
     }
     if (S.residue)
         return 0;
+    if (smp_experiment_active() && (op == 0xd3 || op == 0xd6 || op == 0xdd || op == 0xdf)) {
+        msg("SMP experiment active: operation refused; physical reset required\n");
+        return rock_csw();
+    }
 #if LOADER_DISPLAY
     if (op == 0xdd) {
         unsigned action = get_le(p + 16);

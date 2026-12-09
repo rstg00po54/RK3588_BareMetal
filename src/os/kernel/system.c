@@ -3,6 +3,7 @@
 #include "reboot.h"
 #include "app_manager.h"
 #include "arch/arm64/cpu.h"
+#include "arch/arm64/smp_probe.h"
 #include "log/log.h"
 #include "loader_memory_map.h"
 #include "loader_emmc.h"
@@ -139,6 +140,10 @@ int kernel_dispatch(void) {
         return active ? kernel_usb_fault() : 0;
     }
     case KERNEL_MSG_OS_UPDATE: {
+        if (smp_experiment_active()) {
+            msg("SMP experiment active: hot jump refused\n");
+            return kernel_usb_fault();
+        }
         uintptr_t entry = rockusb_prepare_update();
         if (entry)
             jump_image(entry);
