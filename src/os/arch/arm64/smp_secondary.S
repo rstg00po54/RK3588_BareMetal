@@ -68,7 +68,13 @@ smp_worker_loop:
     mov x0, x20
     isb
     mrs x23, cntpct_el0
+    ldr w25, [x19, #36]
+    cbz w25, 7f
+    bl smp_work_sum_cached
+    b 8f
+7:
     bl smp_work_sum
+8:
     isb
     mrs x24, cntpct_el0
     str x0, [x19, #8]
@@ -94,3 +100,29 @@ smp_work_sum:
     mov x0, x2
     ret
 .size smp_work_sum, .-smp_work_sum
+
+/* Temporarily enable only local EL3 instruction caching. Preserve exact
+ * original SCTLR; no MMU, DCache, clock, shared memory or peripheral changes.
+ * x9/x10 hold SCTLR/LR across the known leaf smp_work_sum (x0-x2 only). */
+.global smp_work_sum_cached
+.type smp_work_sum_cached,%function
+smp_work_sum_cached:
+    mrs x9, sctlr_el3
+    mov x10, x30
+    dsb sy
+    ic iallu
+    dsb sy
+    isb
+    orr x11, x9, #0x1000
+    msr sctlr_el3, x11
+    isb
+    bl smp_work_sum
+    dsb sy
+    msr sctlr_el3, x9
+    isb
+    ic iallu
+    dsb sy
+    isb
+    mov x30, x10
+    ret
+.size smp_work_sum_cached, .-smp_work_sum_cached

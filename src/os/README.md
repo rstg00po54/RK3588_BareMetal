@@ -25,3 +25,10 @@ SYSGRF_SOC_STATUS3=0xf00e，两个 BIGCORE reset=0x330。
 汇编循环，分别检查结果与任务序号；可重复执行。该 worker 版本待实机验证。
 启动后禁止热跳转、应用运行及 Shell MMU 实验，升级前物理复位。
 当前未实现从核电源关闭、GIC IPI、通用调度或 Cache 一致性测试。
+
+2026-12-09，提交 `9d44fd00` 实机三轮 worker 测试全部 8/8 PASS。
+A55 约 48000 个 24 MHz 计数器 tick（2 ms），A76 约 11400280 tick
+（475 ms）；大核异常慢，不能据此判定主频。新增 `smp clocks` 只读
+CRU/PLL/PVTPLL 快照，`smp icache` 临时启用每核本地指令缓存后执行同一
+任务，再恢复原 SCTLR。MMU/DCache 不变，未调整 CPU 电压及频率。
+新增诊断待编译与实机验证。

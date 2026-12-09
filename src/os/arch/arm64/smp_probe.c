@@ -74,7 +74,7 @@ static unsigned attempted;
 struct smp_work_slot {
     uint32_t request, done;
     uint64_t sum, begin, end;
-    uint32_t iterations, reserved[7];
+    uint32_t iterations, mode, reserved[6];
 };
 _Static_assert(sizeof(struct smp_work_slot) == 64, "SMP work slot size");
 _Static_assert(__builtin_offsetof(struct smp_work_slot, done) == 4, "SMP work done");
@@ -82,8 +82,10 @@ _Static_assert(__builtin_offsetof(struct smp_work_slot, sum) == 8, "SMP work sum
 _Static_assert(__builtin_offsetof(struct smp_work_slot, begin) == 16, "SMP work begin");
 _Static_assert(__builtin_offsetof(struct smp_work_slot, end) == 24, "SMP work end");
 _Static_assert(__builtin_offsetof(struct smp_work_slot, iterations) == 32, "SMP work iterations");
+_Static_assert(__builtin_offsetof(struct smp_work_slot, mode) == 36, "SMP work mode");
 volatile struct smp_work_slot smp_work_slots[8] __attribute__((aligned(64)));
 extern uint64_t smp_work_sum(uint64_t cpu, uint64_t iterations);
+extern uint64_t smp_work_sum_cached(uint64_t cpu, uint64_t iterations);
 static uint32_t generation;
 static unsigned work_failed;
 
@@ -187,7 +189,7 @@ void smp_start(void)
 
 /* Same assembly arithmetic on all CPUs; no cache/MMU changes.
  * Common 24 MHz architectural counter, not CPU clock cycles. */
-void smp_test(void)
+static void smp_test_mode(unsigned cache)
 {
     const uint32_t n = 100000u;
     if (!attempted || work_failed || !app_cpu_ok() || online_mask() != 0xffu ||
@@ -208,15 +210,17 @@ void smp_test(void)
         }
     }
     ++generation;
-    for (unsigned i = 1; i < 8; ++i)
+    for (unsigned i = 1; i < 8; ++i) {
         smp_work_slots[i].iterations = n;
+        smp_work_slots[i].mode = cache;
+    }
     barrier();
     uint64_t start = ticks();
     for (unsigned i = 1; i < 8; ++i)
         smp_work_slots[i].request = generation;
     __asm__ volatile("dsb sy; sev" ::: "memory");
     uint64_t main_start = ticks();
-    uint64_t main_sum = smp_work_sum(0, n);
+    uint64_t main_sum = cache ? smp_work_sum_cached(0, n) : smp_work_sum(0, n);
     uint64_t main_end = ticks();
     unsigned mask = 1;
     for (unsigned poll = 0; poll < 10000000u; ++poll) {
@@ -232,6 +236,7 @@ void smp_test(void)
     uint64_t expected = (uint64_t)n * (n + 1u) / 2u;
     unsigned good = main_sum == expected ? 1u : 0u;
     os_log_dec("SMP work generation ", generation, "");
+    os_log_msg(cache ? "SMP mode: temporary local ICache\n" : "SMP mode: original SCTLR\n");
     os_log_dec("SMP iterations/core ", n, "");
     os_log_val("SMP work done mask ", mask);
     os_log_dec("CPU0 ticks ", main_end - main_start, "");
@@ -259,4 +264,57 @@ void smp_test(void)
     } else {
         os_log_msg("SMP WORK PASS 8/8; test can repeat\n");
     }
+}
+
+void smp_test(void) { smp_test_mode(0); }
+void smp_icache_test(void) { smp_test_mode(1); }
+
+/* Raw clock snapshot, no rate changes. TF-A rk3588_clk.c and soc.h.
+ * Do not infer PLL output from dividers alone; PVTPLL and bypass matter. */
+void smp_clocks(void)
+{
+    if (!app_cpu_ok()) {
+        os_log_msg("SMP clocks refused: requires EL3 M=C=0\n");
+        return;
+    }
+    static const uintptr_t big[2] = {0xfd810000UL, 0xfd812000UL};
+    static const uintptr_t grf[2] = {0xfd590000UL, 0xfd592000UL};
+    barrier();
+    for (unsigned i = 0; i < 2; ++i) {
+        uintptr_t b = big[i], p = b + i * 0x20u;
+        uint32_t sel0 = read32(b + 0x300);
+        uint32_t sel1 = read32(b + 0x304);
+        uint32_t sel2 = read32(b + 0x308);
+        os_log_dec("SMP BIGCORE ", i, "");
+        os_log_val("  MODE_CON0 ", read32(b + 0x280));
+        os_log_val("  CLKSEL_CON0 ", sel0);
+        os_log_val("  CLKSEL_CON1 ", sel1);
+        os_log_val("  CLKSEL_CON2 ", sel2);
+        os_log_val("  CLKGATE_CON0 ", read32(b + 0x800));
+        os_log_val("  PLL_CON0 ", read32(p));
+        os_log_val("  PLL_CON1 ", read32(p + 4));
+        os_log_val("  PLL_CON2 ", read32(p + 8));
+        os_log_val("  PLL_CON6 ", read32(p + 24));
+        os_log_val("  PVTPLL_CON0_L ", read32(grf[i]));
+        os_log_val("  PVTPLL_STATUS ", read32(grf[i] + 0x18));
+        os_log_dec("  normal parent (0=XIN,1=GPLL,2=BPLL) ", (sel0 >> 6) & 3u, "");
+        os_log_dec("  path CPU pair first ", (sel0 >> 13) & 3u, "");
+        os_log_dec("  path CPU pair second ", (sel1 >> 5) & 3u, "");
+        os_log_dec("  normal divider first ", ((sel0 >> 8) & 31u) + 1u, "");
+        os_log_dec("  normal divider second ", (sel1 & 31u) + 1u, "");
+    }
+    os_log_val("SMP DSU MODE_CON0 ", read32(0xfd818280UL));
+    os_log_val("SMP DSU CLKSEL_CON0 ", read32(0xfd818300UL));
+    os_log_val("SMP DSU CLKSEL_CON1 ", read32(0xfd818304UL));
+    os_log_val("SMP DSU CLKSEL_CON4 ", read32(0xfd818310UL));
+    os_log_val("SMP DSU CLKSEL_CON5 ", read32(0xfd818314UL));
+    os_log_val("SMP DSU CLKSEL_CON6 ", read32(0xfd818318UL));
+    os_log_val("SMP DSU CLKSEL_CON7 ", read32(0xfd81831cUL));
+    os_log_val("SMP LPLL_CON0 ", read32(0xfd818040UL));
+    os_log_val("SMP LPLL_CON1 ", read32(0xfd818044UL));
+    os_log_val("SMP LPLL_CON2 ", read32(0xfd818048UL));
+    os_log_val("SMP LPLL_CON6 ", read32(0xfd818058UL));
+    os_log_val("SMP LIT PVTPLL_STATUS ", read32(0xfd594060UL));
+    os_log_val("SMP DSU PVTPLL_STATUS ", read32(0xfd598080UL));
+    os_log_msg("SMP clocks snapshot complete (read-only)\n");
 }

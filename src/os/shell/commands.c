@@ -93,7 +93,7 @@ void shell_command(const char *s) {
 #endif
                  "log info | log debug | log status | reboot\r\n"
                  "usb regs | usb probe\r\n"
-                 "cpu | smp info | smp start | smp status | smp test | mmu status | cache test\r\n"
+                 "cpu | smp info | smp start | smp status | smp test | smp icache | smp clocks | mmu status | cache test\r\n"
 #if EMMC_WL_TUNED_VERIFY
                  "cache emmc (read-only DMA verification experiment)\r\n"
 #endif
@@ -127,9 +127,13 @@ void shell_command(const char *s) {
         smp_info();
     else if (same(s, "smp status"))
         smp_status();
-    else if (same(s, "smp test")) {
+    else if (same(s, "smp clocks"))
+        smp_clocks();
+    else if (same(s, "smp test") || same(s, "smp icache")) {
         if (kernel_message_pending() || !rockusb_mmu_available() || app_display_touched())
             raw_text("SMP test refused: busy or display touched\r\n");
+        else if (same(s, "smp icache"))
+            smp_icache_test();
         else
             smp_test();
     } else if (same(s, "smp start")) {
