@@ -24,6 +24,68 @@ static int same(const char *a, const char *b) {
     }
     return *a == *b;
 }
+static int prefix(const char *s, const char *p) {
+    while (*p)
+        if (*s++ != *p++)
+            return 0;
+    return 1;
+}
+/* Strict decimal arguments, bounded before multiplication. */
+static int smp_number(const char **p, unsigned *v) {
+    const char *s = *p;
+    while (*s == ' ')
+        ++s;
+    unsigned n = 0;
+    if (*s < '0' || *s > '9')
+        return 0;
+    while (*s >= '0' && *s <= '9') {
+        unsigned d = (unsigned)(*s++ - '0');
+        if (n > (100000u - d) / 10u)
+            return 0;
+        n = n * 10u + d;
+    }
+    *p = s;
+    *v = n;
+    return 1;
+}
+
+static void shell_smp_submit(const char *s) {
+    unsigned cpu, n, fn;
+    if (!smp_number(&s, &cpu) || *s != ' ')
+        goto usage;
+    while (*s == ' ')
+        ++s;
+    if (prefix(s, "sum ")) {
+        fn = 0u;
+        s += 4;
+    } else if (prefix(s, "csum ")) {
+        fn = 2u;
+        s += 5;
+    } else if (prefix(s, "square ")) {
+        fn = 3u;
+        s += 7;
+    } else
+        goto usage;
+    if (!smp_number(&s, &n))
+        goto usage;
+    while (*s == ' ')
+        ++s;
+    if (*s || cpu < 1u || cpu > 7u || !n ||
+        n > (fn == 0u ? 100000u : 1024u))
+        goto usage;
+    if (kernel_message_pending() || !rockusb_mmu_available() || app_display_touched()) {
+        raw_text("SMP submit refused: busy or display touched\r\n");
+        return;
+    }
+    if (!smp_experiment_active())
+        smp_start();
+    smp_async_submit(cpu, fn, n);
+    return;
+usage:
+    raw_text("usage: smp submit <1-7> <sum|csum|square> <n>\r\n"
+             "sum: 1-100000; csum/square: 1-1024\r\n");
+}
+
 static void shell_apps(void) {
     for (unsigned id = 0; id < DDR_APP_COUNT; ++id) {
         raw_text(app_name(id));
@@ -97,6 +159,7 @@ void shell_command(const char *s) {
 #if EMMC_WL_TUNED_VERIFY
                  "cache emmc (read-only DMA verification experiment)\r\n"
 #endif
+                 "smp submit <1-7> <sum|csum|square> <n>\r\n"
                  "usb fw (read-only DMA firewall snapshot)\r\n"
                  "usb retry8 | usb retry16 | usb retry8free | usb retry16free\r\n"
                  "usb retrybsp (16bit / no freeclk / GRF PIPE status)\r\n"
@@ -129,6 +192,8 @@ void shell_command(const char *s) {
         smp_status();
     else if (same(s, "smp clocks"))
         smp_clocks();
+    else if (prefix(s, "smp submit "))
+        shell_smp_submit(s + 11);
     else if (same(s, "smp async status"))
         smp_async_status();
     else if (same(s, "smp async")) {

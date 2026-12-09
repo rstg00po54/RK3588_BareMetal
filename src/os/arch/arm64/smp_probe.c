@@ -511,13 +511,15 @@ void smp_jobs_test(void)
 struct smp_queue {
     struct smp_job pending[SMP_QUEUE_CAP];
     struct smp_job running;
-    unsigned head, count, busy, completed;
-    uint64_t started;
+    unsigned head, count, busy, completed, submitted;
+    uint64_t started, last_result;
+    struct smp_job last_job;
 };
 static struct smp_queue queues[8];
 static unsigned async_total, async_completed, async_pending_polls;
 static uint64_t async_start;
 static unsigned async_result; /* 0=not run, 1=passed, 2=failed */
+static unsigned async_demo;
 
 static int async_enqueue(unsigned cpu, unsigned function, unsigned argument)
 {
@@ -532,6 +534,7 @@ static int async_enqueue(unsigned cpu, unsigned function, unsigned argument)
     q->pending[tail].function = function;
     q->pending[tail].argument = argument;
     ++q->count;
+    ++q->submitted;
     ++async_total;
     return 1;
 }
@@ -565,9 +568,17 @@ void smp_async_poll(void)
                     async_fail(i);
                     return;
                 }
+                q->last_result = slot->sum;
+                q->last_job = q->running;
                 q->busy = 0;
                 ++q->completed;
                 ++async_completed;
+                if (!async_demo) {
+                    os_log_dec("SMP async done CPU ", i, "");
+                    os_log_dec("  function ", q->last_job.function, "");
+                    os_log_dec("  argument ", q->last_job.argument, "");
+                    os_log_dec("  result ", q->last_result, "");
+                }
             } else {
                 if (ticks() - q->started >= SMP_ASYNC_TIMEOUT) {
                     async_fail(i);
@@ -612,7 +623,8 @@ void smp_async_poll(void)
         return;
     }
     for (unsigned i = 1; i < 8; ++i)
-        if (queues[i].completed != 3u || !stack_guards_ok(i)) {
+        if (queues[i].completed != queues[i].submitted ||
+            (async_demo && queues[i].completed != 3u) || !stack_guards_ok(i)) {
             async_fail(i);
             return;
         }
@@ -621,7 +633,7 @@ void smp_async_poll(void)
     os_log_dec("SMP async completed ", async_completed, " jobs");
     os_log_dec("SMP async pending poll passes ", async_pending_polls, "");
     os_log_dec("SMP async elapsed ticks ", ticks() - async_start, "");
-    os_log_msg("SMP ASYNC QUEUE PASS 21/21\n");
+    os_log_msg(async_demo ? "SMP ASYNC QUEUE PASS 21/21\n" : "SMP ASYNC JOBS PASS\n");
 }
 
 void smp_async_status(void)
@@ -636,15 +648,20 @@ void smp_async_status(void)
         os_log_dec("  queued ", queues[i].count, "");
         os_log_dec("  busy ", queues[i].busy, "");
         os_log_dec("  completed ", queues[i].completed, "");
+        if (queues[i].completed) {
+            os_log_dec("  last function ", queues[i].last_job.function, "");
+            os_log_dec("  last argument ", queues[i].last_job.argument, "");
+            os_log_dec("  last result ", queues[i].last_result, "");
+        }
     }
 }
 
-void smp_async_test(void)
+static int async_begin(unsigned demo)
 {
     if (!attempted || work_failed || async_active || !app_cpu_ok() ||
         online_mask() != 0xffu || generation > UINT32_MAX - 21u) {
         os_log_msg("SMP async refused: invalid worker state or already running\n");
-        return;
+        return 0;
     }
     barrier();
     for (unsigned i = 1; i < 8; ++i)
@@ -652,12 +669,23 @@ void smp_async_test(void)
             smp_work_slots[i].done != issued[i] || !stack_guards_ok(i)) {
             work_failed = 1;
             os_log_msg("SMP async refused: mailbox or stack fault\n");
-            return;
+            return 0;
         }
     async_total = async_completed = async_pending_polls = async_result = 0;
+    async_demo = demo;
     for (unsigned i = 1; i < 8; ++i) {
         struct smp_queue *q = &queues[i];
-        q->head = q->count = q->busy = q->completed = 0;
+        q->head = q->count = q->busy = q->completed = q->submitted = 0;
+    }
+    async_start = ticks();
+    return 1;
+}
+
+void smp_async_test(void)
+{
+    if (!async_begin(1u))
+        return;
+    for (unsigned i = 1; i < 8; ++i) {
         /* Long assembly task, nested C sum, C square: three FIFO jobs. */
         if (!async_enqueue(i, 0u, 100000u) ||
             !async_enqueue(i, 2u, 32u + i * 17u) ||
@@ -666,10 +694,34 @@ void smp_async_test(void)
             return;
         }
     }
-    async_start = ticks();
     async_active = 1;
     os_log_msg("SMP async queued 21 jobs; returning to main loop\n");
     /* Main loop owns dispatch and completion; no waiting in Shell. */
+}
+
+/* CPU0-only public submission API. Manual jobs may join a running manual
+ * session, but not a self-test. Queue full is a normal refusal, not a fault. */
+void smp_async_submit(unsigned cpu, unsigned function, unsigned argument)
+{
+    if (!cpu || cpu > 7u ||
+        (function != 0u && function != 2u && function != 3u) ||
+        !argument || argument > (function == 0u ? 100000u : 1024u)) {
+        os_log_msg("SMP submit refused: invalid CPU, function or argument\n");
+        return;
+    }
+    if (work_failed || generation > UINT32_MAX - 36u ||
+        (async_active && (async_demo || async_total == UINT32_MAX))) {
+        os_log_msg("SMP submit refused: fault, sequence limit or self-test active\n");
+        return;
+    }
+    if (!async_active && !async_begin(0u))
+        return;
+    if (!async_enqueue(cpu, function, argument)) {
+        os_log_msg("SMP submit refused: queue full\n");
+        return;
+    }
+    async_active = 1;
+    os_log_dec("SMP submit accepted CPU ", cpu, "");
 }
 
 /* Raw clock snapshot, no rate changes. TF-A rk3588_clk.c and soc.h.

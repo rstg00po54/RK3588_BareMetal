@@ -12,6 +12,7 @@ void smp_jobs_test(void);
 void smp_async_test(void);
 void smp_async_poll(void);
 void smp_async_status(void);
+void smp_async_submit(unsigned cpu, unsigned function, unsigned argument);
 void smp_clocks(void);
 void smp_speed_trial(void);
 int smp_experiment_active(void);
