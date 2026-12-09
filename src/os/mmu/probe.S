@@ -1,7 +1,8 @@
 /* Scoped EL3 MMU/cache probe. No UART/MMIO while translated.
  * x5: 0 original MMU probe, 1 WB benchmark, 2 NC benchmark,
  * 3 shared NC atomic counter, 4 shared WBWA atomic counter,
- * 5 WBWA spinlock protecting ordinary counter/owner/complement.
+ * 5 WBWA spinlock protecting ordinary counter/owner/complement,
+ * 6 WBWA C task pool, using the entire dedicated scratch page.
  * Atomic result[9]=start tick; WB mode result[8]=NC rendezvous base.
  * Only the dedicated test block may be cacheable. The WB path
  * invalidates before C=1, cleans+invalidates before restoring C=0.
@@ -120,7 +121,19 @@ loader_mmu_probe:
  * All code, stacks, page tables, DMA buffers and flags remain NC. */
 mmu_probe_atomic_wb:
     tbnz x16, #0, mmu_atomic_bad
+    cmp x5, #6
+    b.ne mmu_wb_invalidate_line
+    mov x6, x1
+    mov x17, #64
+mmu_wb_invalidate_page:
+    dc ivac, x6
+    add x6, x6, #64
+    subs x17, x17, #1
+    b.ne mmu_wb_invalidate_page
+    b mmu_wb_invalidate_done
+mmu_wb_invalidate_line:
     dc ivac, x1
+mmu_wb_invalidate_done:
     dsb sy
     orr x16, x9, #1
     orr x16, x16, #4
@@ -182,6 +195,8 @@ mmu_atomic_gate:
     mov x8, #0
     cmp x5, #5
     b.eq mmu_lock_loop
+    cmp x5, #6
+    b.eq mmu_pool_call
 mmu_atomic_loop:
     ldaxr x16, [x1]
     add x16, x16, #1
@@ -250,6 +265,43 @@ mmu_atomic_success:
 mmu_atomic_complete:
     str x7, [x2,#48]
     str x8, [x2,#56]
+    b mmu_shared_finish
+
+/* Preserve probe state over the AAPCS64 C callback. Its stack and result
+ * area are NC. A fault inside arbitrary C cannot safely use the probe's
+ * register-based recovery, so install dedicated fail-stop vectors. */
+mmu_pool_call:
+    sub sp, sp, #112
+    stp x1, x2, [sp,#0]
+    stp x3, x4, [sp,#16]
+    stp x5, x15, [sp,#32]
+    stp x9, x10, [sp,#48]
+    stp x11, x12, [sp,#64]
+    stp x13, x14, [sp,#80]
+    str x30, [sp,#96]
+    adr x16, mmu_pool_vectors
+    msr vbar_el3, x16
+    isb
+    mov x0, x1
+    mov x1, x4
+    mov x3, x2
+    mov x2, x15
+    bl smp_pool_worker
+    ldp x1, x2, [sp,#0]
+    ldp x3, x4, [sp,#16]
+    ldp x5, x15, [sp,#32]
+    ldp x9, x10, [sp,#48]
+    ldp x11, x12, [sp,#64]
+    ldp x13, x14, [sp,#80]
+    ldr x30, [sp,#96]
+    add sp, sp, #112
+    adr x16, mmu_probe_vectors
+    msr vbar_el3, x16
+    isb
+    ldr x7, [x2,#48]
+    ldr x8, [x2,#56]
+    cbz x0, mmu_atomic_bad
+mmu_shared_finish:
     cmp x5, #4
     b.lo mmu_atomic_done
     /* No further counter access after publishing phase 2. Wait for
@@ -287,11 +339,24 @@ mmu_probe_cleanup:
     b.lo mmu_probe_restore
     mrs x16, sctlr_el3
     tbz x16, #2, mmu_probe_restore
-    /* Only the counter line could be dirty. If maintenance faults,
-     * fail-stop rather than turning off C with unknown dirty state. */
+    /* If maintenance faults, fail-stop rather than disabling C.
+     * Mode 6 dirties the scratch page; older modes only its first line. */
+    cmp x5, #6
     mov x5, #1
+    b.ne mmu_wb_clean_line
+    dsb sy
+    mov x6, x1
+    mov x17, #64
+mmu_wb_clean_page:
+    dc civac, x6
+    add x6, x6, #64
+    subs x17, x17, #1
+    b.ne mmu_wb_clean_page
+    b mmu_wb_clean_done
+mmu_wb_clean_line:
     dsb sy
     dc civac, x1
+mmu_wb_clean_done:
     dsb sy
 mmu_probe_restore:
     dsb sy
@@ -334,6 +399,13 @@ mmu_probe_vectors:
     b mmu_probe_sync
     .space 124
 .rept 11
+    b mmu_probe_unexpected
+    .space 124
+.endr
+
+.balign 2048
+mmu_pool_vectors:
+.rept 16
     b mmu_probe_unexpected
     .space 124
 .endr

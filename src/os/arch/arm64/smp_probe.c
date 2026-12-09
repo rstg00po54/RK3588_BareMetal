@@ -1,5 +1,6 @@
 #include <stdint.h>
 #include "smp_probe.h"
+#include "smp_pool.h"
 #include "log/log.h"
 #include "arch/arm64/cpu.h"
 #include "shell/shell.h"
@@ -203,14 +204,14 @@ smp_work_mmu(uint64_t cpu, uint64_t unused)
 _Static_assert(512u + 8u * sizeof(uint64_t) <= LM_MMU_PAGE, "SMP gate bounds");
 static uint64_t atomic_start;
 
-static uint64_t smp_work_shared(uint64_t cpu, uint64_t n, unsigned lock)
+static uint64_t smp_work_shared(uint64_t cpu, uint64_t n, unsigned kind)
 {
     uint64_t before, after, daif, mmfr, spsel;
     __asm__ volatile("mrs %0,sctlr_el3; mrs %1,daif; mrs %2,id_aa64mmfr0_el1; mrs %3,spsel"
                      : "=r"(before), "=r"(daif), "=r"(mmfr), "=r"(spsel));
     uint64_t ctr;
     __asm__ volatile("mrs %0,ctr_el0" : "=r"(ctr));
-    if (n != SMP_ATOMIC_N || ((ctr >> 16) & 15u) != 4u ||
+    if (n != (kind == 2u ? 1u : SMP_ATOMIC_N) || ((ctr >> 16) & 15u) != 4u ||
         (before & ((1u << 25) | (1u << 19) | (1u << 12) | 5u)) ||
         (daif & 0x3c0u) != 0x3c0u || spsel != 1u ||
         ((mmfr >> 28) & 15u) == 15u)
@@ -219,14 +220,15 @@ static uint64_t smp_work_shared(uint64_t cpu, uint64_t n, unsigned lock)
     result[8] = SMP_ATOMIC_GATE;
     result[9] = atomic_start;
     int ok = loader_mmu_probe(LM_MMU_TABLE_BASE, SMP_ATOMIC_ADDR, result,
-                              LM_MMU_TCR, LM_MMU_MAIR, lock ? 5u : 4u);
+                              LM_MMU_TCR, LM_MMU_MAIR, 4u + kind);
     __asm__ volatile("mrs %0,sctlr_el3" : "=r"(after));
     smp_work_slots[cpu].outer_sp = result[0];
     smp_work_slots[cpu].local_addr = result[6];
     smp_work_slots[cpu].inner_sp = result[4];
     return ok && before == after && !(result[0] & 1u) &&
            (result[0] & 0x0000fffffffff000ULL) == SMP_ATOMIC_ADDR &&
-           (result[0] >> 56) == 0xffu && result[7] == n ? n : 0;
+           (result[0] >> 56) == 0xffu &&
+           (kind == 2u ? result[7] > 0 && result[7] <= SMP_POOL_JOBS : result[7] == n) ? n : 0;
 }
 
 uint64_t __attribute__((noinline, used, externally_visible))
@@ -239,6 +241,12 @@ uint64_t __attribute__((noinline, used, externally_visible))
 smp_work_lock(uint64_t cpu, uint64_t n)
 {
     return smp_work_shared(cpu, n, 1);
+}
+
+uint64_t __attribute__((noinline, used, externally_visible))
+smp_work_pool(uint64_t cpu, uint64_t n)
+{
+    return smp_work_shared(cpu, n, 2);
 }
 
 static int stack_result_ok(unsigned cpu)
@@ -367,7 +375,7 @@ void smp_start(void)
  * Common 24 MHz architectural counter, not CPU clock cycles. */
 static void smp_test_mode(unsigned mode)
 {
-    const uint32_t n = mode >= 5u ? SMP_ATOMIC_N : mode == 4u ? 1u : mode == 2u ? 256u : 100000u;
+    const uint32_t n = mode == 7u ? 1u : mode >= 5u ? SMP_ATOMIC_N : mode == 4u ? 1u : mode == 2u ? 256u : 100000u;
     if (!attempted || work_failed || async_active || !app_cpu_ok() || online_mask() != 0xffu ||
         generation == UINT32_MAX) {
         os_log_msg("SMP test refused: requires eight online CPUs and no previous fault\n");
@@ -406,7 +414,8 @@ static void smp_test_mode(unsigned mode)
     }
     __asm__ volatile("dsb sy; sev" ::: "memory");
     uint64_t main_start = ticks();
-    uint64_t main_sum = mode == 6u ? smp_work_lock(0, n) :
+    uint64_t main_sum = mode == 7u ? smp_work_pool(0, n) :
+                        mode == 6u ? smp_work_lock(0, n) :
                         mode == 5u ? smp_work_atomic(0, n) :
                         mode == 4u ? smp_work_mmu(0, n) :
                         mode == 2u ? smp_work_c(0, n) :
@@ -428,7 +437,8 @@ static void smp_test_mode(unsigned mode)
     uint64_t expected = (uint64_t)n * (n + 1u) / 2u;
     unsigned good = main_sum == (mode >= 5u ? n : expected) ? 1u : 0u;
     os_log_dec("SMP work generation ", generation, "");
-    os_log_msg(mode == 6u ? "SMP mode: WBWA spinlock / ordinary shared updates\n" :
+    os_log_msg(mode == 7u ? "SMP mode: WBWA shared task pool\n" :
+               mode == 6u ? "SMP mode: WBWA spinlock / ordinary shared updates\n" :
                mode == 5u ? "SMP mode: shared Normal WBWA LDAXR/STLXR\n" :
                mode == 4u ? "SMP mode: scoped EL3 MMU / Normal NC\n" :
                mode == 2u ? "SMP mode: C task / private stacks\n" :
@@ -1059,6 +1069,45 @@ static void smp_shared_test(unsigned lock)
 
 void smp_atomic_test(void) { smp_shared_test(0); }
 void smp_lock_test(void) { smp_shared_test(1); }
+
+void smp_pool_test(void)
+{
+    if (!workers_idle() || generation == UINT32_MAX) {
+        os_log_msg("SMP pool refused: workers not idle or fault\n");
+        return;
+    }
+    struct loader_mmu_tables *t = (struct loader_mmu_tables *)LM_MMU_TABLE_BASE;
+    if (!loader_mmu_build_cache(t, LM_MMU_TABLE_BASE)) {
+        os_log_msg("SMP pool refused: table build failed\n");
+        return;
+    }
+    volatile uint64_t *gate = (volatile uint64_t *)SMP_ATOMIC_GATE;
+    for (unsigned i = 0; i < 8; ++i)
+        gate[i] = 0;
+    smp_pool_prepare(SMP_ATOMIC_ADDR);
+    smp_work_slots[0].outer_sp = 0;
+    smp_work_slots[0].local_addr = 0;
+    smp_work_slots[0].inner_sp = 0;
+    barrier();
+    smp_test_mode(7u);
+    if (!workers_idle()) {
+        work_failed = 1;
+        os_log_msg("SMP POOL FAIL; physical reset required\n");
+        return;
+    }
+    for (unsigned i = 0; i < 8; ++i)
+        if (gate[i] != 2u) {
+            work_failed = 1;
+            os_log_msg("SMP POOL rendezvous FAIL; physical reset required\n");
+            return;
+        }
+    if (!smp_pool_verify(SMP_ATOMIC_ADDR)) {
+        work_failed = 1;
+        os_log_msg("SMP POOL result FAIL; physical reset required\n");
+        return;
+    }
+    os_log_msg("SMP SHARED POOL PASS 64/64; M=C=0 restored\n");
+}
 
 static int smp_speed_stage(uint64_t rate, unsigned div)
 {

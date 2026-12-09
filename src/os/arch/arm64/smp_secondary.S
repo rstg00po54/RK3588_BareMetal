@@ -89,6 +89,8 @@ smp_worker_loop:
     b.eq 13f
     cmp w25, #6
     b.eq 14f
+    cmp w25, #7
+    b.eq 15f
     mov x0, #-1
     b 8f
 9:
@@ -108,6 +110,9 @@ smp_worker_loop:
     b 8f
 14:
     bl smp_work_lock
+    b 8f
+15:
+    bl smp_work_pool
     b 8f
 7:
     bl smp_work_sum

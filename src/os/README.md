@@ -128,3 +128,11 @@ Inner Shareable 映射，C 临时启用；其他内存仍 NC。八核各自 inva
 complement，校验互斥与数据关系，最终 lock=owner=0、count=2048、
 complement=~2048。限时/限重试，异常停止试验；不是通用内核锁，
 不修改运行期队列、时钟或 DMA 属性。尚未编译及实机验证。
+
+实机 `10b509c`：spinlock 2048/2048 PASS，lock=owner=0，complement=~2048，
+ESR 全 0，620800 tick。新增 `smp pool`：专用 WBWA scratch 页中的 64 项
+共享任务池，八核 C worker 使用自旋锁领取任务（每核先领一项，随后动态竞争），
+锁外计算平方和，每项记录 owner/result/done，CPU0 在所有核完成且恢复后校验。
+复用双 rendezvous，清理完整 4KiB scratch；C callback 使用独立 fail-stop
+异常向量，超时返回失败。此试验是有限批次，不是持续运行的通用任务队列；
+不修改正式 USB/eMMC、时钟、MMU 常驻策略。待编译及实机验证。
